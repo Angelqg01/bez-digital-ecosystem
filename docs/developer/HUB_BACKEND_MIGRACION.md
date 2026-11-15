@@ -28,7 +28,7 @@ ya está hecha a medias, y dejar el backend donde está.
 1. **Sin dinero ni custodia:** ~~`contact`~~, ~~`affiliateEvent`~~, ~~`B2BLead`~~ (hechos). **`Share`** se migró junto a `Post` (ver arriba). **`validation`** también está migrada (ver arriba). Una ruta cada uno; se prueban con la suite del Hub.
 2. **Puente/OpenClaw:** `BridgeApiKey` y `OpenClawClient`. Llevan claves: migrar con hash y no volver a escribir el valor en claro.
 3. **Publicidad:** ~~`adBalance`~~, ~~`campaign`~~, ~~`advertiserProfile`~~ (hechos). Los saldos de Mongo no se copian: sólo existían si alguien había recargado, y habría que comprobar si hay saldos reales en producción antes de cortar.
-4. **DAO/DeFi:** al final y sólo si la gobernanza sigue en uso; la fuente de verdad es la cadena, esto es caché.
+4. ~~**DAO/DeFi**~~ retirado (era código muerto; ver arriba). **Queda `routes/treasury.routes.js`** (activa, sólo administradores): define dos modelos de Mongoose en línea (`TreasuryConfig` con cuenta bancaria y firmantes, `WithdrawalRequest` con firmas) y es el siguiente dominio con dinero.
 
 Regla de cada paso: modelo nuevo en `models/pg` + migración SQL + el test de la ruta antes y después, y retirar el modelo de Mongoose al
 pasar a producción. Mientras haya un modelo de Mongoose en uso, `MONGODB_URI` tiene que seguir definida en producción.
@@ -80,6 +80,16 @@ pasar a producción. Mientras haya un modelo de Mongoose en uso, `MONGODB_URI` t
 - **El motor de automatizaciones NO arranca hoy**: `server.js` lo carga desde `./services/automationEngine.service`, que no existe (el fichero es `automation-engine.service.js`); el error se
   captura y se registra. Tampoco se llama a `oracle.startAutoProcessing()` (está comentado). Corregir esa ruta **empezaría a emitir BEZ** (bonos diarios y logros): es una decisión de emisión
   del negocio, no un arreglo técnico; las barreras ya están puestas para cuando se tome.
+
+| DAO y DeFi (`DAODelegate`, `DAOProposal`, `DAOSettings`, `DAOVote`, `DeFiProposal`, `TreasuryTransaction`) | 2026-11-15 | **Retirados, no migrados.** Eran código muerto: `routes/daoRoutes.js` y `routes/deFi.routes.js` no se montan en ningún sitio (`/api/dao` y `/api/defi` responden con `deprecatedSubappRoute` hacia BZ Wallet y BZ Capital). Borrados las dos rutas, `daoMockData.js`, `seeds/daoSeed.js` (+ el script `seed:dao`), `services/defi-integration.service.js` (sólo lo usaba esa ruta) y los seis modelos de Mongoose. |
+
+**Por qué se retiró en vez de migrar DAO y DeFi** (lo que había dentro, por si alguien lo echa de menos):
+- Las lecturas servían **datos de ejemplo fijos** (`USE_MOCK_DATA = true`: «1.250 miembros», propuestas y delegados inventados) y las escrituras no funcionaban: usaban `User` (comentado) y
+  `user.wallet.bezBalance`, que el usuario de Postgres no tiene.
+- **No tenían autenticación** (el middleware estaba comentado «temporalmente»): crear propuestas, votar, ejecutar («solo admin»), delegar, ingresar en tesorería, reclamar recompensas y **cambiar la
+  configuración del DAO** (`PUT /settings`) estaban abiertos, y el voto tomaba el votante del cuerpo. Mientras no estaban montadas no eran explotables; migrarlas habría sido publicarlas.
+- La gobernanza real es on-chain (`BeZhasDAO`) y la interfaz vive en BZ Wallet (`/dao`) y BZ Capital. Si algún día hace falta una caché off-chain de propuestas y votos, hay que diseñarla con el poder de
+  voto leído de la cadena en una instantánea (no del saldo en el momento de votar) y con sesión; no reanimar este prototipo.
 
 **Lo que se encontró al migrar la validación de contenido:**
 - **Pagos validados guardados en memoria:** el modelo `Validation` usaba Mongo sólo si había conexión y, si no, un `Map` del proceso. En producción sin Mongo, el registro de una validación **pagada**

@@ -25,7 +25,6 @@
     "check-updates": "pnpm outdated",
     "update-safe": "pnpm update",
     "clean": "rm -rf node_modules && pnpm install",
-    "seed:dao": "node seeds/daoSeed.js",
     "health": "curl -s http://localhost:3001/api/health | node -e \"console.log(JSON.parse(require('fs').readFileSync('/dev/stdin').toString()))\"",
     "openapi:export": "node scripts/export-openapi.cjs"
   },
