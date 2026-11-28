@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""
+Sustituye una clave de IA por la nueva en TODOS los .env locales donde aparece, sin que el valor pase por ninguna conversación ni por argumentos
+de la línea de comandos (se pide por teclado, oculto), y comprueba contra el proveedor que la nueva funciona.
+
+    python3 scripts/dev/rotar-clave-ia.py OPENAI_API_KEY      # también DEEPSEEK_API_KEY, GEMINI_API_KEY, ANTHROPIC_API_KEY...
+
+Antes de pegar la nueva: créala en el panel del proveedor y REVOCA la antigua allí (es lo que de verdad la invalida).
+Se copian los ficheros originales a ~/secretos-bezhas/rotacion-AAAA-MM-DD/ (carpeta 700, ficheros 600).
+Variables de prueba: ROTAR_RAIZ (otra raíz), ROTAR_NUEVA (valor sin pedirlo), ROTAR_SIN_PROBAR=1 (no llama al proveedor).
+"""
+import datetime, getpass, glob, os, re, shutil, sys, urllib.error, urllib.request
+
+PROVEEDORES = {
+    'OPENAI': lambda v: urllib.request.Request('https://api.openai.com/v1/models', headers={'Authorization': 'Bearer ' + v}),
+    'DEEPSEEK': lambda v: urllib.request.Request('https://api.deepseek.com/models', headers={'Authorization': 'Bearer ' + v}),
+    'GEMINI': lambda v: urllib.request.Request('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1', headers={'x-goog-api-key': v}),
+    'ANTHROPIC': lambda v: urllib.request.Request('https://api.anthropic.com/v1/models?limit=1', headers={'x-api-key': v, 'anthropic-version': '2023-06-01'}),
+}
+
+
+def probar(nombre, valor):
+    clave = next((p for p in PROVEEDORES if nombre.startswith(p)), None)
+    if not clave:
+        return None, 'proveedor no reconocido: no se puede comprobar'
+    try:
+        with urllib.request.urlopen(PROVEEDORES[clave](valor), timeout=20) as r:
+            return True, f'activa (HTTP {r.status})'
+    except urllib.error.HTTPError as e:
+        return False, f'rechazada por el proveedor (HTTP {e.code})'
+    except Exception as e:  # red caída, etc.
+        return None, f'no se pudo comprobar ({type(e).__name__})'
+
+
+def main():
+    if len(sys.argv) != 2 or not re.fullmatch(r'[A-Z][A-Z0-9_]*', sys.argv[1]):
+        sys.exit('Uso: rotar-clave-ia.py NOMBRE_DE_LA_VARIABLE (p. ej. OPENAI_API_KEY)')
+    nombre = sys.argv[1]
+    raiz = os.environ.get('ROTAR_RAIZ') or os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
+    os.chdir(raiz)
+    ficheros = [p for p in glob.glob('**/.env*', recursive=True, include_hidden=True)
+                if 'node_modules' not in p and '.claude/worktrees' not in p and 'secretos-bezhas' not in p
+                and not p.endswith(('.example', '.md')) and os.path.isfile(p)]
+    # Se trabaja LÍNEA A LÍNEA y sólo con espacios y tabuladores ([ \t]): un `\s*` cruzaría el salto de línea y, con el valor vacío
+    # (`CLAVE=`), se tragaría la línea siguiente.
+    patron = re.compile(r'^([ \t]*(?:export[ \t]+)?' + re.escape(nombre) + r'[ \t]*=[ \t]*)(["\']?)([^"\'\s#]*)(["\']?)(.*)$')
+
+    def contiene(f):
+        return any(patron.match(l) for l in open(f, errors='ignore', newline='').read().split('\n'))
+    afectados = [f for f in ficheros if contiene(f)]
+    if not afectados:
+        sys.exit(f'{nombre} no aparece en ningún .env local.')
+    print(f'{nombre} está en {len(afectados)} fichero(s):')
+    for f in afectados:
+        print('  -', f)
+
+    nueva = os.environ.get('ROTAR_NUEVA') or getpass.getpass('Pega la clave NUEVA (no se muestra): ').strip()
+    if len(nueva) < 12 or re.search(r'\s', nueva):
+        sys.exit('La clave nueva no parece válida (muy corta o con espacios). No se ha cambiado nada.')
+    if not os.environ.get('ROTAR_SIN_PROBAR'):
+        ok, detalle = probar(nombre, nueva)
+        print('Comprobación con el proveedor:', detalle)
+        if ok is False:
+            sys.exit('El proveedor rechaza la clave nueva: no se ha cambiado nada.')
+
+    destino = os.path.expanduser(f'~/secretos-bezhas/rotacion-{datetime.date.today().isoformat()}')
+    os.makedirs(destino, mode=0o700, exist_ok=True)
+    os.chmod(destino, 0o700)
+    for f in afectados:
+        copia = os.path.join(destino, f.replace('/', '__') + f'.antes-{nombre}')
+        shutil.copy2(f, copia)
+        os.chmod(copia, 0o600)
+        # newline='' conserva los finales de línea del fichero (CRLF o LF); el \r final queda dentro de group(5).
+        lineas = open(f, errors='ignore', newline='').read().split('\n')
+        lineas = [patron.sub(lambda m: m.group(1) + m.group(2) + nueva + m.group(4) + m.group(5), l) if patron.match(l) else l for l in lineas]
+        open(f, 'w', newline='').write('\n'.join(lineas))
+    print(f'Hecho: {nombre} sustituida en {len(afectados)} fichero(s). Originales en {destino}.')
+    print('Recuerda: la clave ANTIGUA sólo queda invalidada cuando la revocas en el panel del proveedor.')
+
+
+main()
