@@ -2,8 +2,8 @@
  * routes/ai-billing.js — AI billing & subscription endpoints
  *
  * Public:   GET  /prices, /subscriptions, POST /estimate
- * Authed:   POST /record-usage, /pay-invoice, /subscribe
- *           GET  /invoices, /stats, /subscription
+ * Authed:   GET  /invoices, /stats, /subscription
+ * Retiradas (410): POST /record-usage, /pay-invoice, /subscribe
  */
 const { Router } = require('express');
 const { body, query: qv, validationResult } = require('express-validator');

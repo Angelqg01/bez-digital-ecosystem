@@ -7,11 +7,8 @@ const { mockQuery, mockCacheGet, mockCacheSet, makeToken, mockContractService } 
 
 // ─── AI Billing service mock ────────────────────────────────────────
 const mockBilling = {
-    recordUsage: jest.fn(),
     getActiveSubscriptionTier: jest.fn().mockResolvedValue('free'),
-    purchaseSubscription: jest.fn(),
     getUserInvoices: jest.fn().mockResolvedValue([]),
-    payInvoice: jest.fn(),
     getUserStats: jest.fn().mockResolvedValue({
         total_requests: 0, total_input: 0, total_output: 0,
         total_api_cost: 0, total_commission: 0, total_discount: 0, total_spent: 0,
@@ -26,6 +23,11 @@ jest.mock('../../services/ai-workspace/principal', () => ({ resolverPrincipal: (
 const app = require('../../index');
 
 const VALID_ADDR = '0x' + 'f'.repeat(40);
+
+// Una ruta retirada no debe llegar a ninguna función del servicio.
+function expectServicioSinTocar() {
+    for (const fn of Object.values(mockBilling)) expect(fn).not.toHaveBeenCalled();
+}
 
 describe('Routes: /api/ai-billing', () => {
     beforeEach(() => jest.clearAllMocks());
@@ -130,7 +132,7 @@ describe('Routes: /api/ai-billing', () => {
                 .send({ enterpriseAddress: VALID_ADDR, provider: 'claude', model: 'claude-4-opus', inputTokens: 1000, outputTokens: 500 });
             expect(res.status).toBe(410);
             expect(res.body.code).toBe('AI_BILLING_RETIRED');
-            expect(mockBilling.recordUsage).not.toHaveBeenCalled();
+            expectServicioSinTocar();
         });
 
         it('returns 401 without token', async () => {
@@ -176,7 +178,7 @@ describe('Routes: /api/ai-billing', () => {
                 .send({ invoiceId: 1, enterpriseAddress: VALID_ADDR });
             expect(res.status).toBe(410);
             expect(res.body.code).toBe('AI_BILLING_RETIRED');
-            expect(mockBilling.payInvoice).not.toHaveBeenCalled();
+            expectServicioSinTocar();
         });
 
         it('returns 401 without token', async () => {
@@ -236,7 +238,7 @@ describe('Routes: /api/ai-billing', () => {
                 .send({ tier: 'enterprise' });
             expect(res.status).toBe(410);
             expect(res.body.code).toBe('AI_BILLING_RETIRED');
-            expect(mockBilling.purchaseSubscription).not.toHaveBeenCalled();
+            expectServicioSinTocar();
         });
 
         it('returns 401 without token', async () => {
