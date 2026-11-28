@@ -9,9 +9,16 @@ import {ReentrancyGuard} from "openzeppelin-contracts/contracts/utils/Reentrancy
 /**
  * @title BeZhas Paymaster (Gas Sponsor)
  * @dev Permite a empresas pagar el gas de sus usuarios con BEZ depositados.
- * Cada empresa deposita BEZ → el Paymaster patrocina transacciones → descuenta del saldo.
- * NO CUSTODIAL: la empresa puede retirar su saldo en cualquier momento.
+ * Cada empresa deposita BEZ → el Paymaster patrocina transacciones → descuenta del saldo
+ * y transfiere ese importe a `gasTreasury`, que es quien adelantó el gas.
+ * La empresa puede retirar su saldo no gastado en cualquier momento, aunque esté desactivada.
  * Integra: límites por tx, por día, whitelist de contratos, y pausa de emergencia.
+ *
+ * Contabilidad (SEC-10): siempre se cumple
+ *     bezToken.balanceOf(this) >= totalEnterpriseBalances
+ * y el exceso (BEZ enviados por error) sólo lo puede sacar el owner con `rescueTokens`.
+ * Antes, `sponsorGas` restaba del saldo sin transferir nada y esos BEZ quedaban
+ * atrapados para siempre en el contrato.
  */
 contract Paymaster is Ownable, ReentrancyGuard {
     using SafeERC20 for IERC20;
@@ -41,6 +48,15 @@ contract Paymaster is Ownable, ReentrancyGuard {
     
     bool public paused;
 
+    // ─── Contabilidad (SEC-10) ────────────────────────────────────────
+    /// @notice Destino de los BEZ patrocinados (quien adelanta el gas).
+    address public gasTreasury;
+    /// @notice Suma de los saldos de todas las empresas: lo que el contrato les debe.
+    uint256 public totalEnterpriseBalances;
+    /// @notice Si true, la empresa acepta patrocinar llamadas sin contrato destino (target == 0).
+    /// Por defecto false: antes cualquier relayer usaba target == 0 para saltarse la whitelist.
+    mapping(address => bool) public allowAnyTarget;
+
     // ─── Eventos ──────────────────────────────────────────────────────
     event EnterpriseRegistered(address indexed enterprise);
     event EnterpriseDeactivated(address indexed enterprise);
@@ -55,6 +71,9 @@ contract Paymaster is Ownable, ReentrancyGuard {
     event RelayerRemoved(address indexed relayer);
     event EmergencyPaused(address indexed by);
     event EmergencyUnpaused(address indexed by);
+    event GasTreasuryUpdated(address indexed previous, address indexed current);
+    event AllowAnyTargetSet(address indexed enterprise, bool allowed);
+    event TokensRescued(address indexed token, address indexed to, uint256 amount);
 
     // ─── Modificadores ────────────────────────────────────────────────
     modifier onlyRelayer() {
@@ -73,8 +92,13 @@ contract Paymaster is Ownable, ReentrancyGuard {
     }
 
     // ─── Constructor ──────────────────────────────────────────────────
+    /// @dev Firma sin cambios para no romper los scripts de despliegue: la tesorería
+    /// empieza siendo el admin y el owner la puede cambiar con `setGasTreasury`.
     constructor(address _bezToken, address admin) Ownable(admin) {
+        require(_bezToken != address(0), "PM: zero token");
         bezToken = IERC20(_bezToken);
+        gasTreasury = admin;
+        emit GasTreasuryUpdated(address(0), admin);
     }
 
     // ═══════════════════════════════════════════════════════════════════
@@ -91,7 +115,7 @@ contract Paymaster is Ownable, ReentrancyGuard {
             balance: 0,
             dailyLimit: _dailyLimit,
             dailySpent: 0,
-            lastDayReset: block.timestamp,
+            lastDayReset: block.timestamp / 1 days, // número de día, igual que en sponsorGas
             maxGasPerTx: _maxGasPerTx,
             isActive: true
         });
@@ -109,6 +133,7 @@ contract Paymaster is Ownable, ReentrancyGuard {
         require(amount > 0, "PM: zero amount");
         bezToken.safeTransferFrom(msg.sender, address(this), amount);
         enterprises[msg.sender].balance += amount;
+        totalEnterpriseBalances += amount;
         emit Deposited(msg.sender, amount);
     }
 
@@ -119,6 +144,7 @@ contract Paymaster is Ownable, ReentrancyGuard {
         EnterpriseAccount storage acct = enterprises[msg.sender];
         require(acct.balance >= amount, "PM: insufficient balance");
         acct.balance -= amount;
+        totalEnterpriseBalances -= amount;
         bezToken.safeTransfer(msg.sender, amount);
         emit Withdrawn(msg.sender, amount);
     }
@@ -136,7 +162,11 @@ contract Paymaster is Ownable, ReentrancyGuard {
         EnterpriseAccount storage acct = enterprises[enterprise];
         
         require(isEnterpriseUser[enterprise][user], "PM: user not authorized");
-        require(whitelistedContracts[enterprise][target] || target == address(0), "PM: contract not whitelisted");
+        if (target == address(0)) {
+            require(allowAnyTarget[enterprise], "PM: target required");
+        } else {
+            require(whitelistedContracts[enterprise][target], "PM: contract not whitelisted");
+        }
         require(gasCost <= acct.maxGasPerTx, "PM: exceeds max gas per tx");
         require(acct.balance >= gasCost, "PM: insufficient balance");
         
@@ -151,7 +181,10 @@ contract Paymaster is Ownable, ReentrancyGuard {
         require(acct.dailySpent <= acct.dailyLimit, "PM: daily limit exceeded");
         
         acct.balance -= gasCost;
+        totalEnterpriseBalances -= gasCost;
         emit GasSponsored(enterprise, user, gasCost, target);
+        // Los BEZ salen del contrato hacia quien adelantó el gas; no se quedan atrapados.
+        bezToken.safeTransfer(gasTreasury, gasCost);
     }
 
     // ═══════════════════════════════════════════════════════════════════
@@ -189,6 +222,12 @@ contract Paymaster is Ownable, ReentrancyGuard {
         enterprises[msg.sender].maxGasPerTx = _maxGas;
     }
 
+    /// @notice La empresa decide si acepta patrocinar llamadas sin contrato destino.
+    function setAllowAnyTarget(bool allowed) external onlyActiveEnterprise(msg.sender) {
+        allowAnyTarget[msg.sender] = allowed;
+        emit AllowAnyTargetSet(msg.sender, allowed);
+    }
+
     // ═══════════════════════════════════════════════════════════════════
     //  ADMIN
     // ═══════════════════════════════════════════════════════════════════
@@ -206,6 +245,23 @@ contract Paymaster is Ownable, ReentrancyGuard {
     function deactivateEnterprise(address enterprise) external onlyOwner {
         enterprises[enterprise].isActive = false;
         emit EnterpriseDeactivated(enterprise);
+    }
+
+    function setGasTreasury(address newTreasury) external onlyOwner {
+        require(newTreasury != address(0), "PM: zero treasury");
+        emit GasTreasuryUpdated(gasTreasury, newTreasury);
+        gasTreasury = newTreasury;
+    }
+
+    /// @notice Recupera tokens enviados por error. Para BEZ sólo el exceso sobre lo que se
+    /// debe a las empresas: el owner nunca puede tocar sus saldos.
+    function rescueTokens(address token, address to, uint256 amount) external onlyOwner nonReentrant {
+        require(to != address(0), "PM: zero recipient");
+        if (token == address(bezToken)) {
+            require(amount <= rescuableBez(), "PM: exceeds rescuable");
+        }
+        IERC20(token).safeTransfer(to, amount);
+        emit TokensRescued(token, to, amount);
     }
 
     function emergencyPause() external onlyOwner {
@@ -228,8 +284,8 @@ contract Paymaster is Ownable, ReentrancyGuard {
 
     function getEnterpriseRemainingDaily(address enterprise) external view returns (uint256) {
         EnterpriseAccount storage acct = enterprises[enterprise];
-        if (block.timestamp >= acct.lastDayReset + 1 days) {
-            return acct.dailyLimit;
+        if (block.timestamp / 1 days != acct.lastDayReset) {
+            return acct.dailyLimit; // día nuevo: el gasto se reinicia en el próximo patrocinio
         }
         if (acct.dailySpent >= acct.dailyLimit) return 0;
         return acct.dailyLimit - acct.dailySpent;
@@ -241,5 +297,11 @@ contract Paymaster is Ownable, ReentrancyGuard {
 
     function getEnterpriseCount() external view returns (uint256) {
         return enterpriseList.length;
+    }
+
+    /// @notice BEZ en el contrato que no pertenecen a ninguna empresa.
+    function rescuableBez() public view returns (uint256) {
+        uint256 held = bezToken.balanceOf(address(this));
+        return held > totalEnterpriseBalances ? held - totalEnterpriseBalances : 0;
     }
 }
