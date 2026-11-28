@@ -9,6 +9,16 @@ const { v4: uuidv4 } = require('uuid');
 // Helper para verificar conexión a DB
 const isMongoConnected = () => mongoose.connection.readyState === 1;
 
+/**
+ * ¿La clave es del usuario autenticado (o es administrador)? Rotar, revocar, probar y ver estadísticas o webhooks de una clave ajena eran posibles
+ * para cualquier usuario con sesión (no se comprobaba la propiedad) y la rotación devolvía la clave nueva completa: toma de control de la clave.
+ */
+const esPropietario = (apiKey, req) => {
+    const yo = String((req.user && (req.user.id || req.user._id)) || '');
+    return !!yo && (String(apiKey.user) === yo || (req.user && req.user.role === 'admin'));
+};
+
+
 // Helper para generar key sin modelo
 const generateKey = (environment, sector) => {
     const prefix = environment === 'production' ? 'bzh_live' : 'bzh_test';
@@ -237,6 +247,7 @@ exports.deleteApiKey = asyncHandler(async (req, res, next) => {
     if (isMongoConnected()) {
         const apiKey = await ApiKey.findById(req.params.id);
         if (!apiKey) return next(new ErrorResponse('API Key no encontrada', 404));
+        if (!esPropietario(apiKey, req)) return next(new ErrorResponse('No autorizado', 403));
 
         // Soft delete
         apiKey.status = 'revoked';
@@ -244,6 +255,7 @@ exports.deleteApiKey = asyncHandler(async (req, res, next) => {
     } else {
         const apiKey = db.apiKeys.get(req.params.id);
         if (!apiKey) return next(new ErrorResponse('API Key no encontrada', 404));
+        if (!esPropietario(apiKey, req)) return next(new ErrorResponse('No autorizado', 403));
 
         apiKey.status = 'revoked';
         apiKey.updatedAt = new Date();
@@ -270,12 +282,14 @@ exports.rotateApiKey = asyncHandler(async (req, res, next) => {
     if (isMongoConnected()) {
         const apiKey = await ApiKey.findById(req.params.id);
         if (!apiKey) return next(new ErrorResponse('API Key no encontrada', 404));
+        if (!esPropietario(apiKey, req)) return next(new ErrorResponse('No autorizado', 403));
 
         newKey = await apiKey.rotateKey(); // Implementado en el modelo
         responseData = apiKey.toJSON();
     } else {
         const apiKey = db.apiKeys.get(req.params.id);
         if (!apiKey) return next(new ErrorResponse('API Key no encontrada', 404));
+        if (!esPropietario(apiKey, req)) return next(new ErrorResponse('No autorizado', 403));
 
         newKey = generateKey(apiKey.environment, apiKey.sector);
         apiKey.keyHash = hashKey(newKey);
@@ -308,11 +322,13 @@ exports.getApiKeyUsageStats = asyncHandler(async (req, res, next) => {
     if (isMongoConnected()) {
         const apiKey = await ApiKey.findById(req.params.id);
         if (!apiKey) return next(new ErrorResponse('Not found', 404));
+        if (!esPropietario(apiKey, req)) return next(new ErrorResponse('No autorizado', 403));
         stats = apiKey.usage;
         stats.rateLimit = apiKey.rateLimit;
     } else {
         const apiKey = db.apiKeys.get(req.params.id);
         if (!apiKey) return next(new ErrorResponse('Not found', 404));
+        if (!esPropietario(apiKey, req)) return next(new ErrorResponse('No autorizado', 403));
         stats = { ...apiKey.usage, rateLimit: apiKey.rateLimit };
     }
 
@@ -335,6 +351,7 @@ exports.testApiKey = asyncHandler(async (req, res, next) => {
     }
 
     if (!apiKey) return next(new ErrorResponse('API Key no encontrada', 404));
+    if (!esPropietario(apiKey, req)) return next(new ErrorResponse('No autorizado', 403));
 
     // In-memory helper for permission check
     const hasPermission = (permission) => apiKey.permissions.includes(permission);
@@ -498,6 +515,7 @@ exports.getWebhooks = asyncHandler(async (req, res, next) => {
     }
 
     if (!apiKey) return next(new ErrorResponse('API Key no encontrada', 404));
+    if (!esPropietario(apiKey, req)) return next(new ErrorResponse('No autorizado', 403));
 
     res.status(200).json({
         success: true,

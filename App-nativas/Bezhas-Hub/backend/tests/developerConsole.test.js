@@ -307,12 +307,12 @@ describe('Auth Middleware Integration', () => {
         expect(res.status).not.toBe(401);
     });
 
-    it('should accept valid wallet address header', async () => {
+    // SEGURIDAD: la cabecera x-wallet-address NO autentica (sin firma, la direcciones son públicas): sólo vale un JWT firmado.
+    it('should NOT authenticate with a wallet address header alone', async () => {
         const res = await request(app)
             .get('/api/developer/keys')
             .set('x-wallet-address', '0x52Df82920CBAE522880dD7657e43d1A754eD044E');
-        // Should NOT be 401
-        expect(res.status).not.toBe(401);
+        expect(res.status).toBe(401);
     });
 
     it('should reject invalid wallet address format', async () => {
@@ -329,14 +329,19 @@ describe('Auth Middleware Integration', () => {
         expect(res.status).toBe(401);
     });
 
-    it('should accept expired JWT but fallback to wallet header', async () => {
+    it('should NOT fall back to the wallet header when the JWT is expired', async () => {
         const token = jwt.sign({ id: 'test-user' }, 'test-secret-key-for-jwt', { expiresIn: '-1s' });
         const res = await request(app)
             .get('/api/developer/keys')
             .set('Authorization', `Bearer ${token}`)
             .set('x-wallet-address', '0x52Df82920CBAE522880dD7657e43d1A754eD044E');
-        // JWT is expired but wallet address should work as fallback
-        expect(res.status).not.toBe(401);
+        expect(res.status).toBe(401);
+    });
+
+    it('should reject a temporary 2FA-progression token', async () => {
+        const token = jwt.sign({ id: 'test-user', isTemp: true }, 'test-secret-key-for-jwt', { expiresIn: '5m' });
+        const res = await request(app).get('/api/developer/keys').set('Authorization', `Bearer ${token}`);
+        expect(res.status).toBe(401);
     });
 
     it('should allow public access to usage-stats/:address', async () => {
@@ -351,5 +356,56 @@ describe('Auth Middleware Integration', () => {
             .get('/api/developer/keys')
             .set('Authorization', 'Bearer invalid.token.here');
         expect(res.status).toBe(401);
+    });
+});
+
+describe('Developer Console — propiedad de las claves (IDOR)', () => {
+    const express = require('express');
+    const request = require('supertest');
+    let app; let idDeA;
+    const token = (id) => jwt.sign({ id }, 'test-secret-key-for-jwt', { expiresIn: '1h' });
+    const conA = (r) => r.set('Authorization', `Bearer ${token('usuario-a')}`);
+    const conB = (r) => r.set('Authorization', `Bearer ${token('usuario-b')}`);
+
+    beforeAll(async () => {
+        process.env.JWT_SECRET = 'test-secret-key-for-jwt';
+        app = express();
+        app.use(express.json());
+        app.use('/api/developer', require('../routes/developerConsole.routes'));
+        const r = await conA(request(app).post('/api/developer/keys')).send({ name: 'Clave de A', sector: 'ecommerce' });
+        idDeA = (r.body.data && (r.body.data._id || r.body.data.id));
+    });
+
+    it('el dueño crea y ve su clave', async () => {
+        expect(idDeA).toBeTruthy();
+        const lista = await conA(request(app).get('/api/developer/keys'));
+        expect(lista.body.data.map((k) => k._id || k.id)).toContain(idDeA);
+        expect((await conB(request(app).get('/api/developer/keys'))).body.data.map((k) => k._id || k.id)).not.toContain(idDeA);
+    });
+
+    it.each([
+        ['rotar', (r, id) => r.post(`/api/developer/keys/${id}/rotate`)],
+        ['revocar', (r, id) => r.delete(`/api/developer/keys/${id}`)],
+        ['ver estadísticas de uso', (r, id) => r.get(`/api/developer/keys/${id}/usage`)],
+        ['probar', (r, id) => r.post(`/api/developer/keys/${id}/test`).send({})],
+        ['listar webhooks', (r, id) => r.get(`/api/developer/keys/${id}/webhooks`)],
+        ['ver el detalle', (r, id) => r.get(`/api/developer/keys/${id}`)],
+    ])('otro usuario NO puede %s una clave ajena (403) y no obtiene ninguna clave nueva', async (_, accion) => {
+        const r = await accion(request(app), idDeA).set('Authorization', `Bearer ${token('usuario-b')}`);
+        expect(r.status).toBe(403);
+        expect(JSON.stringify(r.body)).not.toMatch(/"key"\s*:/);
+    });
+
+    it('la clave sigue intacta tras los intentos ajenos: el dueño rota y recibe la nueva; luego puede revocar', async () => {
+        const rota = await conA(request(app).post(`/api/developer/keys/${idDeA}/rotate`));
+        expect(rota.status).toBe(200);
+        expect(rota.body.data.key).toEqual(expect.any(String));
+        expect((await conA(request(app).get(`/api/developer/keys/${idDeA}/usage`))).status).toBe(200);
+        expect((await conA(request(app).delete(`/api/developer/keys/${idDeA}`))).status).toBe(200);
+    });
+
+    it('sin sesión no se puede nada', async () => {
+        expect((await request(app).post(`/api/developer/keys/${idDeA}/rotate`)).status).toBe(401);
+        expect((await request(app).delete(`/api/developer/keys/${idDeA}`)).status).toBe(401);
     });
 });

@@ -220,6 +220,7 @@ jobs:
           tests/price-oracle-twap.test.js
           tests/bez-deposit-verifier.test.js
           tests/treasury-verifier.test.js
+          tests/developerConsole.test.js
         env:
           NODE_ENV: test
 

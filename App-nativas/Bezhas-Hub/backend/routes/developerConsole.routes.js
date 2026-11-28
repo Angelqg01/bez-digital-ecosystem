@@ -18,71 +18,40 @@ const {
 } = require('../controllers/developerConsole.controller');
 
 /**
- * Flexible auth middleware for Developer Console.
- * Supports both:
- *   1. JWT Bearer token (traditional login)
- *   2. Wallet address via x-wallet-address header (Web3 native)
- * 
- * This allows Web3 users to use the developer console without
- * needing to go through the full JWT login flow.
+ * Auth del Developer Console: SÓLO JWT firmado (Bearer).
+ *
+ * SEGURIDAD: antes también aceptaba la cabecera `x-wallet-address` SIN firma ni JWT: cualquiera que conociera una dirección (son públicas)
+ * actuaba como su dueño, y con eso podía listar, crear y —por la falta de comprobación de propiedad de los manejadores— rotar o revocar claves
+ * ajenas. La sesión de wallet se obtiene firmando (SIWE) y da un JWT: eso es lo que se acepta. Tampoco vale un token temporal de 2FA.
  */
 const requireWalletOrJwt = async (req, res, next) => {
-    // 1. Try JWT first
     const authHeader = req.headers.authorization;
     if (authHeader && authHeader.startsWith('Bearer ')) {
         try {
-            const token = authHeader.split(' ')[1];
-            const decoded = jwt.verify(token, require('../config/authSecrets').JWT_SECRET);
+            const decoded = jwt.verify(authHeader.split(' ')[1], require('../config/authSecrets').JWT_SECRET);
+            if (decoded.isTemp) throw new Error('token temporal');
+            const id = decoded.id || decoded._id || decoded.sub;
+            if (!id) throw new Error('token sin identidad');
 
-            // Try to load user from DB if available
+            // Con base de datos se carga el usuario real; si no, la identidad firmada del token.
             if (mongoose.connection.readyState === 1) {
                 const User = require('../models/pg/User');
-                const user = await User.findById(decoded.id).select('-password');
+                const user = await User.findById(id);
                 if (user) {
                     req.user = user;
                     return next();
                 }
             }
-
-            // Fallback: use decoded JWT data directly
-            req.user = { _id: decoded.id, id: decoded.id };
+            req.user = { _id: id, id, role: decoded.role };
             return next();
         } catch (err) {
-            // JWT failed, try wallet auth below
+            // JWT inválido, caducado o temporal: no hay otra vía de autenticación.
         }
     }
 
-    // 2. Try wallet address header (Web3 auth)
-    const walletAddress = req.headers['x-wallet-address'];
-    if (walletAddress && /^0x[a-fA-F0-9]{40}$/.test(walletAddress)) {
-        // If DB is available, try to find the user
-        if (mongoose.connection.readyState === 1) {
-            try {
-                const User = require('../models/pg/User');
-                const user = await User.findByWallet(walletAddress.toLowerCase());
-                if (user) {
-                    req.user = user;
-                    return next();
-                }
-            } catch (err) {
-                // DB lookup failed, use wallet-only context
-            }
-        }
-
-        // Fallback: create minimal user context from wallet address
-        req.user = {
-            _id: walletAddress.toLowerCase(),
-            id: walletAddress.toLowerCase(),
-            walletAddress: walletAddress.toLowerCase(),
-            role: 'USER'
-        };
-        return next();
-    }
-
-    // 3. No auth provided
     return res.status(401).json({
         success: false,
-        error: 'Authentication required. Connect your wallet or provide a Bearer token.'
+        error: 'Authentication required. Provide a valid Bearer token (wallet sessions use the signed login).'
     });
 };
 
