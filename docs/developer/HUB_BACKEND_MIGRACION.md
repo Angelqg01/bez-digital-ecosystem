@@ -28,7 +28,7 @@ ya está hecha a medias, y dejar el backend donde está.
 1. **Sin dinero ni custodia:** ~~`contact`~~, ~~`affiliateEvent`~~, ~~`B2BLead`~~ (hechos). **`Share`** se migró junto a `Post` (ver arriba). **`validation`** también está migrada (ver arriba). Una ruta cada uno; se prueban con la suite del Hub.
 2. **Puente/OpenClaw:** `BridgeApiKey` y `OpenClawClient`. Llevan claves: migrar con hash y no volver a escribir el valor en claro.
 3. **Publicidad:** ~~`adBalance`~~, ~~`campaign`~~, ~~`advertiserProfile`~~ (hechos). Los saldos de Mongo no se copian: sólo existían si alguien había recargado, y habría que comprobar si hay saldos reales en producción antes de cortar.
-4. ~~**DAO/DeFi**~~ retirado (era código muerto; ver arriba). **Queda `routes/treasury.routes.js`** (activa, sólo administradores): define dos modelos de Mongoose en línea (`TreasuryConfig` con cuenta bancaria y firmantes, `WithdrawalRequest` con firmas) y es el siguiente dominio con dinero.
+4. ~~**DAO/DeFi**~~ retirado (era código muerto; ver arriba). ~~`routes/treasury.routes.js`~~ migrada (ver arriba).
 
 Regla de cada paso: modelo nuevo en `models/pg` + migración SQL + el test de la ruta antes y después, y retirar el modelo de Mongoose al
 pasar a producción. Mientras haya un modelo de Mongoose en uso, `MONGODB_URI` tiene que seguir definida en producción.
@@ -82,6 +82,30 @@ pasar a producción. Mientras haya un modelo de Mongoose en uso, `MONGODB_URI` t
   del negocio, no un arreglo técnico; las barreras ya están puestas para cuando se tome.
 
 | DAO y DeFi (`DAODelegate`, `DAOProposal`, `DAOSettings`, `DAOVote`, `DeFiProposal`, `TreasuryTransaction`) | 2026-11-15 | **Retirados, no migrados.** Eran código muerto: `routes/daoRoutes.js` y `routes/deFi.routes.js` no se montan en ningún sitio (`/api/dao` y `/api/defi` responden con `deprecatedSubappRoute` hacia BZ Wallet y BZ Capital). Borrados las dos rutas, `daoMockData.js`, `seeds/daoSeed.js` (+ el script `seed:dao`), `services/defi-integration.service.js` (sólo lo usaba esa ruta) y los seis modelos de Mongoose. |
+
+| Tesorería (`routes/treasury.routes.js`: `TreasuryConfig`, `WithdrawalRequest` definidos en línea) | 2026-11-28 | Tablas `treasury_config`, `treasury_signers`, `treasury_withdrawals`, `treasury_withdrawal_signatures` y `treasury_audit_log` (migración 028), `models/pg/Treasury.js`, `services/treasuryVault.js` y `services/treasuryVerifier.js`; la ruta sobre Postgres. 19 casos contra Postgres real (`tests/integration/treasury-pg.test.js`) y 12 sin base en el CI (`tests/treasury-verifier.test.js`). |
+
+**Tesorería: qué estaba mal y qué cambia (la parte más delicada: mueve dinero).** Montada sólo para administradores, pero:
+- **La multifirma no funcionaba:** el firmante era `req.user?.address || 'admin'`, y `verifyAdminToken` pone `req.admin`, no `req.user`: toda firma era del literal `'admin'`, así que se firmaba una vez y la segunda
+  daba «Already signed». Y de haber tenido identidad, la `signature` se guardaba **sin verificar** y el firmante no se comparaba con `authorizedSigners`. Ahora aprobar = firmas EIP-191 de firmantes autorizados distintos,
+  **recuperadas por el servidor** (la dirección no se declara), sobre un mensaje que incluye importe, moneda, destino y solicitante (la API lo devuelve en `signingMessage`); quien solicita no puede firmar, nadie firma dos
+  veces (UNIQUE) y una firma de una retirada no vale en otra.
+- **Cerrar una retirada era un acto de fe:** `execute` marcaba `completed` con el `txHash` que enviara el cliente. Ahora se comprueba en cadena (`treasuryVerifier`): sale de la wallet de la tesorería, va al destino aprobado, por
+  el importe y con 12 confirmaciones (ETH nativo o transferencias de BEZ); USD exige la referencia bancaria. Un hash sólo puede cerrar una retirada y el cierre es atómico (5 ejecuciones simultáneas → una).
+- **Un solo administrador podía saltarse la multifirma:** `PUT /config` permitía a cualquier admin reescribir los firmantes autorizados, la wallet, los límites y el banco. Ahora sólo un `SUPER_ADMIN` con identidad propia, y todo queda
+  auditado. El token heredado (`ADMIN_TOKEN`, compartido) sigue pudiendo **leer** pero ya no escribe ni mueve dinero.
+- **Límites sólo por petición:** se comprobaba cada retirada contra el tope diario, así que bastaba pedir varias. Ahora los límites de ETH son **acumulados** (24 h y 30 días, contando lo pendiente, aprobado y completado) bajo
+  bloqueo; una retirada rechazada libera el cupo.
+- **Datos bancarios en claro** (con un comentario «encrypted»): ahora AES-256-GCM con `TREASURY_VAULT_KEY`; sin clave no se guarda ni lee ningún dato bancario (503). El panel reenvía la configuración tal como la recibió, con el número de
+  cuenta enmascarado: **ese reenvío pisaba la cuenta real con `****1234`**; ahora se ignoran los valores enmascarados.
+- **Auditoría reescribible:** era un array dentro del documento de configuración que cada `PUT /config` podía alterar y que guardaba el cuerpo entero (datos bancarios incluidos). Ahora es una tabla de **sólo añadir** (un trigger rechaza
+  UPDATE, DELETE y TRUNCATE) que registra los nombres de los campos cambiados, no sus valores bancarios.
+- **`/stats` devolvía cifras fijas inventadas** (`currentEthBalance: 50.5`, `totalReceived: 100.25`…) en un panel financiero. Ahora salen de la base y, si hay wallet y RPC, el saldo real en cadena; si no, `null`.
+- Nuevo `POST /withdrawals/:id/reject` (el estado `rejected` existía pero no había ruta).
+
+**Para producción (tesorería):** definir `TREASURY_VAULT_KEY` (32 bytes en hex o base64; si se pierde, los datos bancarios guardados no se recuperan), registrar en la configuración la wallet de la tesorería y los firmantes autorizados (hoy no hay
+ninguno: hasta entonces no se puede aprobar nada, que es lo seguro), y aplicar la migración 028. Los datos de Mongo no se copian. El panel (`TreasuryManagement.jsx`) no tiene todavía pantalla para firmar y ejecutar: firmar exige que cada firmante
+firme `signingMessage` con su wallet.
 
 **Por qué se retiró en vez de migrar DAO y DeFi** (lo que había dentro, por si alguien lo echa de menos):
 - Las lecturas servían **datos de ejemplo fijos** (`USE_MOCK_DATA = true`: «1.250 miembros», propuestas y delegados inventados) y las escrituras no funcionaban: usaban `User` (comentado) y
