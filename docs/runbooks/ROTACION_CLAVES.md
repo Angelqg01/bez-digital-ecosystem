@@ -1,0 +1,39 @@
+---
+estado: vigente
+dominio: seguridad
+revisado: 2026-11-28
+---
+
+# Rotación de claves (sin valores)
+
+Estado de la ronda del 2026-11-28. Aquí sólo hay **nombres de variables**, nunca valores. Los valores antiguos de lo rotado en local están en `~/secretos-bezhas/rotacion-2026-11-28/` (carpeta 700, ficheros 600).
+
+## Hecho en local (secretos propios del entorno de desarrollo)
+
+| Fichero | Variables |
+|---|---|
+| `.env` | `REDIS_PASSWORD`, `JWT_SECRET`, `OPERANT_ADMIN_KEY` |
+| `api/.env` | `JWT_SECRET` |
+| `business-ops/.env` | `INTERNAL_API_KEY` (igual que `OPERANT_ADMIN_KEY`, como exige el compose) |
+| `App-nativas/Bezhas-Hub/.env` | `JWT_SECRET`, `ADMIN_TOKEN`, `SESSION_SECRET` |
+| `App-nativas/Bezhas-Hub/backend/.env` y `deployed-backend/.env` | `JWT_SECRET`, `ADMIN_TOKEN`, `COOKIE_SECRET`, `ADMIN_SECRET` |
+| `App-nativas/bez-vision-scan/backend/.env` | `API_KEY` |
+
+Verificado: Redis exige la clave nueva, la API, el MCP core y business-ops arrancan sanos. Efecto: las sesiones locales abiertas dejan de valer (hay que volver a entrar).
+**Esto no toca producción**: los secretos de Cloud Run viven en Secret Manager y se rotan allí (ver `rotacion-jwt-secret-2026-10`: al rotar `JWT_SECRET` hay que conservar `VAULT_KEY` y `WALLET_VAULT_LEGACY_SECRET`).
+
+## Pendiente: lo hace el propietario en cada proveedor
+
+Orden recomendado (de más a menos urgente). Para cada una: crear la nueva en el panel del proveedor, ponerla en Secret Manager y en el `.env` local, **y revocar la antigua**.
+
+1. **Secretos de webhook de terceros** (`whsec_3p_…`, seis, de las integraciones de partners; estuvieron en `BEZHAS_CONEXION_TERCEROS_OPENCLAW_AEGIS.txt` y se imprimieron en una sesión): regenerar cada uno en la integración correspondiente y avisar al partner.
+2. **Claves de IA**: `OPENAI_API_KEY` y `OPENAI_API_KEY_2` (OpenAI; sin créditos, pero activas: revocarlas), `DEEPSEEK_API_KEY`, `GEMINI_API_KEY`/`GEMINI_API_KEY_ALT` (la de Gemini ya es inválida), `ANTHROPIC_API_KEY`. Aparecen repetidas en `.env`, `openclaw/.env` y `Bezhas-Hub/backend/.env`: al rotar, cambiar las tres copias.
+3. **Stripe**: `STRIPE_SECRET_KEY` (cuenta de BeZhas), `STRIPE_WEBHOOK_SECRET` (el endpoint activo; ver `stripe-dos-cuentas`) y `DIDIT_API_KEY`/`DIDIT_WEBHOOK_SECRET` (KYC). Rotar la clave en el dashboard y el secreto del webhook creando uno nuevo y borrando el viejo.
+4. **Tokens de bots y OAuth**: `TELEGRAM_BOT_TOKEN` y los `TELEGRAM_TOKEN_*` (BotFather → `/revoke`), `GOOGLE_CLIENT_SECRET`, `GITHUB_CLIENT_SECRET`, `LINKEDIN_CLIENT_SECRET`/`LINKEDIN_ACCESS_TOKEN`, `FACEBOOK_APP_SECRET`, `X_CLIENT_SECRET`, `HUBSPOT_ACCESS_TOKEN`, `MOONPAY_SECRET_KEY`, `PINATA_*`, `SMTP_PASS` (Hostinger Email), `ETHERSCAN_API_KEY`/`POLYGONSCAN_API_KEY`.
+5. **Claves de cadena (decisión de negocio, no sólo rotación)**: `DEPLOYER_PRIVATE_KEY` de `smart-contracts/.env.amoy` (testnet Amoy), `BATCHER_PRIVATE_KEY`, `EDGE_NODE_PRIVATE_KEY`, `RELAYER_PRIVATE_KEY`, `AUTOMATION_PRIVATE_KEY`, `HOT_WALLET_PRIVATE_KEY`, `PRIVATE_KEY`. Cambiar una clave es **crear otra wallet**: antes hay que mover los fondos y, si la clave es propietaria de un contrato (la Hot Wallet lo es del RWAFactory y es dirección protegida), **transferir la propiedad** (Safe 2-de-3 pendiente). No rotar a ciegas.
+6. **Claves de cifrado de datos** (`VAULT_KEY`, `TOTP_ENCRYPTION_KEY`, `CONTACT_ENCRYPTION_KEY`, `DID_ISSUER_KEY`, `TREASURY_VAULT_KEY`): rotarlas **sin migrar** lo cifrado lo deja ilegible. Requiere re-cifrar con la clave antigua y la nueva a la vez.
+7. **Credenciales de infraestructura local**: `POSTGRES_PASSWORD`, `OPERANT_POSTGRES_PASSWORD`, `OPERANT_APP_PASSWORD`, `GRAFANA_PASSWORD`, `WEBUI_SECRET_KEY`, `CORE_API_KEY`, `GATEWAY_KEY_*`, `EDGE_NODE_API_KEY`, `MONITOR_ACCESS_TOKEN`: cambian con la base o el servicio ya creados (`ALTER ROLE`, panel de Grafana) y se comparten entre servicios; se rotan juntas.
+
+## Comprobación
+
+`node scripts/security/scan-secrets.cjs` lista las credenciales de los `.env` locales como avisos; **no distingue una rotada de una que no** (cualquier valor largo cuenta), así que no sirve como prueba de rotación. La prueba es que la antigua deje de funcionar en el proveedor.
