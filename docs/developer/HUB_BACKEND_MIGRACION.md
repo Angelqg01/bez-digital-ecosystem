@@ -51,6 +51,8 @@ pasar a producción. Mientras haya un modelo de Mongoose en uso, `MONGODB_URI` t
 
 | Consola de desarrollador: claves de API (`ApiKey`, `controllers/developerConsole.controller.js`) | 2026-11-29 | Migración 031 (la clave deja de guardarse: `key` pasa a NULL y se añade `key_prefix`; índice único por `key_hash`), `models/pg/ApiKey.js` ampliado, `config/sectorPermissions.js`, `utils/webhookUrl.js`; el controlador sin la rama de Mongo ni el `Map` en memoria. 46 casos contra Postgres real (`tests/integration/developer-console-pg.test.js`) y los de configuración sin base en el CI (`tests/developerConsole.test.js`). |
 
+| Perfil y actividad de usuario (`routes/users.routes.js`) y el modelo `User` de Postgres | 2026-11-29 | Migración 032 (columnas `first_name`, `last_name`, `interests`; tablas `user_stats` y `user_activity`; índice único de `username` sin distinguir mayúsculas), `models/pg/UserActivity.js`, `User.findProfileByWallet/updateProfile`, `findById` encadenable y `save()` corregido; `lib/validations/user.validation.js`. 35 casos contra Postgres real (`tests/integration/users-pg.test.js`). |
+
 **Lo que se encontró al migrar el feed y los compartidos (varios son vulnerabilidades):**
 - **Suplantación:** crear un post, dar «me gusta» y comentar tomaban el `author` del cuerpo **sin exigir sesión**: cualquiera podía publicar, comentar o dar like en nombre de
   cualquier dirección. Ahora exigen sesión y el autor es la wallet (o el usuario) del token; el `author` del cuerpo se ignora. El frontend (`lib/api.js`) ya envía el token.
@@ -233,7 +235,30 @@ Borrados los modelos de Mongoose `BridgeOrder`, `BridgeShipment` y `BridgeSynced
   ahora son atómicas, con un máximo de 20 por clave.
 - `GET /api/developer/usage-stats/:address` es público (sin sesión) y buscaba por un campo `owner` que el modelo pg no tiene; ahora suma las claves vivas de la wallet (`users.wallet_address`) y exige una dirección válida.
 
+**Para producción (usuarios):** aplicar la migración 032.
+
 **Para producción (consola):** aplicar la migración 031 antes de desplegar. Es irreversible por diseño (borra las claves en claro); las claves existentes siguen siendo válidas.
+
+**Lo que se encontró al migrar perfil, actividad y el modelo `User` (varios son vulnerabilidades):**
+- **Cualquiera podía editar el perfil de cualquiera:** `PUT /api/users/profile/:address` no pedía sesión (importaba `requireAuth` y `requireOwnership` y no los usaba): nombre, email, avatar y portada de cualquier wallet.
+  Ahora hace falta un JWT firmado y que la dirección sea la de la sesión (un administrador tampoco edita por esta vía). El cuerpo sólo puede llevar campos de perfil; rol, wallet, contraseña y suscripción se ignoran.
+- **El email de cualquiera era público, y consultar un perfil creaba un usuario:** `GET /profile/:address` devolvía email, rol y suscripción, y daba de alta una cuenta por cada dirección consultada. Ahora el perfil público no lleva
+  datos privados (sólo el dueño los ve), no crea nada (404 si no existe; el frontend ya tolera el 404 con un perfil local) y la búsqueda no distingue mayúsculas.
+- **XSS almacenado en avatar y portada:** `z.string().url()` acepta `javascript:alert(1)` y `data:text/html,…`. Ahora sólo http(s). Intereses acotados (30 de 50 caracteres).
+- **`requireAuth` y `protect` daban 500 en TODA petición autenticada:** `await User.findById(id).select('-password')` encadenaba `.select` sobre una promesa (el modelo pg es `async`). Con usuarios de Postgres ninguna ruta protegida
+  por esos middlewares podía funcionar. `User.findById` devuelve ahora una consulta perezosa con `.select()` (exclusiones e inclusiones), `.lean()` y `.populate()`; arregla también los otros ocho sitios con el mismo patrón
+  (`auth.routes`, `admin.auth.routes`, `social.routes`, `vip.controller`, `subscription.service`). Un id que no es UUID da «no existe», no un error de Postgres.
+- **`user.save()` fallaba siempre:** volcaba todos los campos del objeto, incluidos alias como `is2FAEnabled` (→ columna inexistente `is2_f_a_enabled`). Entre otras cosas, el ascenso automático de las wallets de `ADMIN_WALLETS`
+  (`ensureSuperAdminRole`) lanzaba un error SQL en cada inicio de sesión de esas cuentas. Ahora guarda sólo lo que cambió y que es columna real, y los alias heredados (`isVIP`, `vipTier`…) van a su columna; los campos de
+  Mongoose sin columna (`isVerified`, `isBanned`) se ignoran.
+- **Actividad y estadísticas en memoria, sin dueño ni tope:** tres `Map` de proceso (se perdían al reiniciar y crecían sin límite: cada petición anónima añadía una entrada) y `track-visit`/`sync-activity`/`track-interaction` aceptaban
+  cualquier dirección sin sesión. Ahora exigen sesión y la dirección de la cuenta, validan y acotan lo que reciben (segundos por llamada, interacciones, longitud de textos, tamaño de `metadata`), los contadores son atómicos
+  (25 visitas simultáneas suman 25) y el historial guarda las últimas 500 entradas por usuario. Historial y estadísticas son sólo del dueño.
+- Un email cambiado queda sin verificar. `username` pasa a ser único sin distinguir mayúsculas (409 si choca); si una base ya tiene duplicados, el índice no se crea y la migración avisa.
+
+**Pendiente de usuarios:** `routes/admin.users.routes.js` (lista, ban, contraseña, verificación) y `middleware/authAdmin` usan el `User` en memoria de `mockModels`, y `requireAdmin` compara `req.user.role`, que el usuario de Postgres
+no tiene (sólo `roles`): hay que decidir cómo se modelan roles, baneo y verificación en Postgres (`DEVELOPER` pasa hoy por administrador en `requireAdmin`). `subscription.service` escribe columnas (`subscription_tier`, `token_lock_data`…)
+de una migración antigua que no están en todas las bases.
 
 **Lo que se encontró al migrar afiliados y leads B2B:**
 - `/api/affiliate/me` leía y escribía `user.affiliate.referralCode`, un campo de Mongo que el usuario de Postgres no tiene (el código vive en

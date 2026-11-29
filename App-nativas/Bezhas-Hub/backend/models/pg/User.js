@@ -1,8 +1,47 @@
 const pool = require('../../db/pool');
 
+// Nombres que el código heredado (Mongoose) usa para columnas que en Postgres se llaman distinto.
+const ALIAS_COLUMNAS = {
+    walletAddress: 'wallet_address',
+    accountType: 'account_type',
+    isEmailVerified: 'is_email_verified',
+    isVIP: 'is_vip',
+    vipTier: 'vip_tier',
+    encryptedPrivateKey: 'encrypted_private_key',
+    smartAccountAddress: 'smart_account_address'
+};
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const igual = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+const aSnake = (k) => k.replace(/[A-Z]/g, (l) => `_${l.toLowerCase()}`);
+
+/** Copia sin funciones (lo que devuelve `.lean()` en Mongoose). */
+const plano = (u) => (u ? Object.fromEntries(Object.entries(u).filter(([, v]) => typeof v !== 'function')) : u);
+
+/**
+ * `.select()` de Mongoose sobre un usuario ya cargado:
+ *   '-password -x'  → quita esos campos          'email walletAddress' → deja sólo esos (más _id/id)
+ *   '+twoFactorSecret' → no hace nada (aquí todas las columnas se cargan siempre)
+ */
+function aplicarSelect(user, spec) {
+    if (!user) return user;
+    const fichas = String(spec || '').split(/\s+/).filter(Boolean);
+    const incluir = fichas.filter((f) => !/^[+-]/.test(f));
+    const quitar = fichas.filter((f) => f.startsWith('-')).map((f) => f.slice(1));
+    if (incluir.length) {
+        const permitidos = new Set(['id', '_id', ...incluir, ...incluir.map(aSnake)]);
+        return Object.fromEntries(Object.entries(plano(user)).filter(([k]) => permitidos.has(k)));
+    }
+    for (const campo of quitar) { delete user[campo]; delete user[aSnake(campo)]; }
+    return user;
+}
+
+const COLUMNAS_PERFIL = `id, wallet_address, username, first_name, last_name, bio, email, profile_image, cover_image, interests,
+                    roles, subscription, is_email_verified, created_at, updated_at`;
+
 class UserPG {
     static hydrate(row) {
         if (!row) return null;
+        const original = { ...row };
         const user = {
             ...row,
             _id: row.id,
@@ -15,14 +54,25 @@ class UserPG {
             select() {
                 return this;
             },
+            /**
+             * Guarda SÓLO lo que cambió y que es una columna real. Antes volcaba todos los campos del objeto (incluidos alias como `is2FAEnabled`,
+             * que se convertía en la columna inexistente `is2_f_a_enabled`), así que cualquier `user.save()` fallaba con un error SQL: por ejemplo el
+             * alta automática de administradores de `ensureSuperAdminRole` rompía el inicio de sesión de esas cuentas. Los campos de Mongoose que no
+             * existen en Postgres (`isVerified`, `isBanned`…) se ignoran en vez de romper.
+             */
             async save() {
                 const updates = {};
                 for (const [key, value] of Object.entries(this)) {
                     if (typeof value === 'function') continue;
                     if (['_id', 'id'].includes(key)) continue;
-                    updates[key] = value;
+                    const columna = Object.prototype.hasOwnProperty.call(original, key) ? key : ALIAS_COLUMNAS[key];
+                    if (!columna || !Object.prototype.hasOwnProperty.call(original, columna)) continue;
+                    if (igual(value, original[columna])) continue;
+                    updates[columna] = value;
                 }
-                return UserPG.update(this.id || this._id, updates);
+                const guardado = await UserPG.update(this.id || this._id, updates);
+                if (guardado) Object.assign(original, updates);
+                return guardado;
             }
         };
         return user;
@@ -60,9 +110,72 @@ class UserPG {
         }
     }
 
-    static async findById(id) {
-        const result = await pool.query('SELECT * FROM users WHERE id = $1', [id]);
-        return this.hydrate(result.rows[0]);
+    /**
+     * Devuelve una consulta «perezosa» (se ejecuta al hacer `await`/`.then`, como un Query de Mongoose) con los métodos encadenables que el código
+     * heredado usa sobre `findById`: `.select()`, `.lean()` y `.populate()` (que aquí no hace nada). Sin ellos, `await User.findById(id).select('-password')`
+     * —el middleware de autenticación, entre otros— lanzaba «select is not a function» y TODA petición autenticada devolvía 500.
+     */
+    static findById(id) {
+        const cargar = async () => {
+            if (!UUID.test(String(id))) return null; // un id que no es UUID (p. ej. de Mongo) es «no existe», no un error de Postgres
+            const result = await pool.query('SELECT * FROM users WHERE id = $1', [id]);
+            return UserPG.hydrate(result.rows[0]);
+        };
+        const consulta = {
+            _pasos: [],
+            select(spec) { this._pasos.push((u) => aplicarSelect(u, spec)); return this; },
+            lean() { this._pasos.push(plano); return this; },
+            populate() { return this; },
+            then(resolver, rechazar) { return cargar().then((u) => this._pasos.reduce((acc, f) => f(acc), u)).then(resolver, rechazar); },
+            catch(rechazar) { return this.then(undefined, rechazar); }
+        };
+        return consulta;
+    }
+
+    /** Perfil de una wallet (sin contraseña ni claves). `null` si no existe. La búsqueda no distingue mayúsculas. */
+    static async findProfileByWallet(walletAddress) {
+        const { rows } = await pool.query(`SELECT ${COLUMNAS_PERFIL} FROM users WHERE lower(wallet_address) = lower($1)`, [String(walletAddress)]);
+        return rows[0] || null;
+    }
+
+    static async findProfileById(id) {
+        if (!UUID.test(String(id))) return null;
+        const { rows } = await pool.query(`SELECT ${COLUMNAS_PERFIL} FROM users WHERE id = $1::uuid`, [id]);
+        return rows[0] || null;
+    }
+
+    /**
+     * Actualiza el perfil con una lista cerrada de campos. Cambiar el email lo deja sin verificar. Una colisión de username o email (UNIQUE)
+     * lanza un error con `code: 'CONFLICT'` y el campo en `field`.
+     */
+    static async updateProfile(id, fields = {}) {
+        if (!UUID.test(String(id))) return null;
+        const mapa = { username: 'username', firstName: 'first_name', lastName: 'last_name', bio: 'bio', email: 'email', avatarUrl: 'profile_image', coverUrl: 'cover_image' };
+        const sets = [];
+        const params = [];
+        for (const [campo, columna] of Object.entries(mapa)) {
+            if (fields[campo] === undefined) continue;
+            params.push(fields[campo] === '' ? null : fields[campo]);
+            sets.push(`${columna} = $${params.length}::text`);
+            // En un UPDATE la parte derecha ve la fila ANTERIOR: comparar `email` con el valor nuevo detecta el cambio.
+            if (campo === 'email') sets.push(`is_email_verified = CASE WHEN email IS DISTINCT FROM $${params.length}::text THEN false ELSE is_email_verified END`);
+        }
+        if (fields.interests !== undefined) {
+            params.push(JSON.stringify(fields.interests));
+            sets.push(`interests = $${params.length}::jsonb`);
+        }
+        if (!sets.length) return UserPG.findProfileById(id);
+        params.push(id);
+        try {
+            const { rows } = await pool.query(`UPDATE users SET ${sets.join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = $${params.length}::uuid RETURNING id`, params);
+            return rows[0] ? UserPG.findProfileById(id) : null;
+        } catch (err) {
+            if (err.code === '23505') {
+                const field = /email/.test(`${err.constraint || ''} ${err.detail || ''}`) ? 'email' : 'username';
+                throw Object.assign(new Error(`${field} ya está en uso`), { code: 'CONFLICT', field });
+            }
+            throw err;
+        }
     }
 
     static async findByWallet(walletAddress) {
