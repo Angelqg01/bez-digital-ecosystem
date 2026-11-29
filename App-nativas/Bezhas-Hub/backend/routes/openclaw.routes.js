@@ -14,7 +14,8 @@
 const express = require('express');
 const router = express.Router();
 const logger = require('../utils/logger');
-const OpenClawClient = require('../models/OpenClawClient.model');
+const OpenClawClient = require('../models/pg/OpenClawClient');
+const { requireOpenClawKey } = require('../middleware/openclawKey');
 const {
   OpenClawAgent,
   AegisValidator,
@@ -23,19 +24,6 @@ const {
   deliverWebhook
 } = require('../services/payment-openclaw-bridge');
 
-// ─── MIDDLEWARE: API Key validation ──────────────────────────────────────────
-function requireOpenClawKey(req, res, next) {
-  const apiKey = req.headers['x-api-key'] || req.headers['x-openclaw-key'];
-  const validKey = process.env.OPENCLAW_API_KEY;
-
-  if (process.env.NODE_ENV !== 'production') return next();
-
-  if (!apiKey || apiKey !== validKey) {
-    return res.status(401).json({ success: false, error: 'Invalid or missing OpenCLaw API key' });
-  }
-  next();
-}
-
 // ─── POST /api/openclaw/provision — Provisionar credenciales ─────────────────
 router.post('/provision', requireOpenClawKey, async (req, res) => {
   try {
@@ -43,6 +31,15 @@ router.post('/provision', requireOpenClawKey, async (req, res) => {
 
     if (!clientWallet) {
       return res.status(400).json({ success: false, error: 'clientWallet required' });
+    }
+    if (!/^0x[0-9a-fA-F]{40}$/.test(String(clientWallet))) {
+      return res.status(400).json({ success: false, error: 'clientWallet must be a valid address' });
+    }
+    if (plan && !OpenClawClient.PLANES.includes(plan)) {
+      return res.status(400).json({ success: false, error: `plan must be one of: ${OpenClawClient.PLANES.join(', ')}` });
+    }
+    if (platforms !== undefined && (!Array.isArray(platforms) || platforms.some((p) => typeof p !== 'string'))) {
+      return res.status(400).json({ success: false, error: 'platforms must be a list of strings' });
     }
 
     const info = await OpenClawAgent.getAvailablePlatforms(plan || 'starter');
@@ -122,7 +119,7 @@ router.get('/client/:address', requireOpenClawKey, async (req, res) => {
         status: client.status,
         expiresAt: client.expiresAt,
         usage: client.usage,
-        credentials: process.env.NODE_ENV !== 'production' ? client.credentials : '[REDACTED]',
+        credentials: '[REDACTED]', // nunca se devuelven: se entregan una sola vez al provisionar o rotar
       },
     });
   } catch (err) {
@@ -172,15 +169,7 @@ router.post('/payment-hook', requireOpenClawKey, async (req, res) => {
 // ─── GET /api/openclaw/stats — Estadísticas ─────────────────────────────────
 router.get('/stats', requireOpenClawKey, async (req, res) => {
   try {
-    const totalClients = await OpenClawClient.countDocuments();
-    const activeClients = await OpenClawClient.countDocuments({ status: 'active' });
-    const revokedClients = await OpenClawClient.countDocuments({ status: 'revoked' });
-
-    const plans = ['starter', 'pro', 'enterprise', 'vip'];
-    const planBreakdown = {};
-    for (const p of plans) {
-        planBreakdown[p] = await OpenClawClient.countDocuments({ plan: p, status: 'active' });
-    }
+    const { totalClients, activeClients, revokedClients, planBreakdown } = await OpenClawClient.stats();
 
     return res.json({
         success: true,

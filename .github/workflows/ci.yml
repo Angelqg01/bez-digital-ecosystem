@@ -221,6 +221,7 @@ jobs:
           tests/bez-deposit-verifier.test.js
           tests/treasury-verifier.test.js
           tests/developerConsole.test.js
+          tests/openclawKey.test.js
         env:
           NODE_ENV: test
 

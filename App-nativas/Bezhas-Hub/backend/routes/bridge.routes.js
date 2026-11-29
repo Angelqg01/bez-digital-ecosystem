@@ -1,21 +1,33 @@
 /**
  * BeZhas Universal Bridge - API Routes
  * Endpoints para integración con plataformas externas (Vinted, Amazon, Maersk, etc.)
- * 
+ *
  * Estas rutas permiten que plataformas externas se sincronicen con BeZhas
  * siguiendo NUESTRO estándar (ellas se adaptan a nosotros)
+ *
+ * Persistencia: PostgreSQL (migración 029 y modelos en models/pg/Bridge*).
+ *
+ * SEGURIDAD (lo que cambió al migrar desde Mongo):
+ *  - La clave sólo viaja en la cabecera X-API-Key (antes también en `?apiKey=`, que acaba en los logs de acceso y de los proxies).
+ *  - Cada ruta exige el permiso de la clave que le corresponde (inventory, logistics, payments, orders). Antes `permissions` se
+ *    guardaba pero no se comprobaba en ninguna ruta.
+ *  - La plataforma sale de la propia clave. Antes la cabecera X-Platform-Name permitía a cualquier clave hacerse pasar por otra.
+ *    Sólo una clave de plataforma `other` puede declarar la suya.
+ *  - Si la clave tiene `ipWhitelist`, sólo se acepta desde esas IP.
+ *  - Un envío pertenece a la clave que lo creó: otra clave no puede reescribirlo.
+ *  - Los errores 500 no devuelven el mensaje interno.
  */
 
 const express = require('express');
+const crypto = require('crypto');
 const router = express.Router();
 const logger = require('../utils/logger');
-const { verifyToken } = require('../middleware/auth.middleware');
 
 // Modelos
-const BridgeApiKey = require('../models/BridgeApiKey.model');
+const BridgeApiKey = require('../models/pg/BridgeApiKey');
 const BridgeSyncedItem = require('../models/pg/BridgeSyncedItem');
 const BridgeShipment = require('../models/pg/BridgeShipment');
-const BridgeOrder = require('../models/BridgeOrder.model');
+const BridgeOrder = require('../models/pg/BridgeOrder');
 
 // Rate limiting específico para Bridge API
 const rateLimit = require('express-rate-limit');
@@ -27,16 +39,38 @@ const bridgeLimiter = rateLimit({
     legacyHeaders: false,
 });
 
+const MAX_ITEMS_POR_SYNC = 500;
+const MAX_EVENTOS_POR_ENVIO = 100;
+const PLATAFORMAS_DE_PEDIDO = ['vinted', 'amazon', 'ebay']; // el enum bridge_platform de la tabla; el resto se guarda como 'other'
+const ESTADOS_DE_ENVIO = ['pending', 'picked_up', 'in_transit', 'out_for_delivery', 'delivered', 'exception', 'cancelled'];
+
+const esObjeto = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const numeroNoNegativo = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
+const textoNoVacio = (v, max = 255) => typeof v === 'string' && v.trim().length > 0 && v.length <= max;
+
+function falloInterno(res, error, contexto, titulo) {
+    logger.error({ err: error, ...contexto }, `Bridge: ${titulo}`);
+    return res.status(500).json({ success: false, error: titulo, message: 'Internal error' });
+}
+
+/** Cuenta la petición sin bloquear la respuesta ni romperla si falla el contador. */
+function contar(req, ok, mensajeError = null) {
+    if (!req.apiKey) return;
+    BridgeApiKey.recordRequest(req.apiKey.id, ok, mensajeError).catch((err) => {
+        logger.warn({ err: err.message }, 'Bridge: no se pudo contar la petición');
+    });
+}
+
 // Middleware de validación de API Key
 const validateApiKey = async (req, res, next) => {
     try {
-        const apiKeyString = req.headers['x-api-key'] || req.query.apiKey;
+        const apiKeyString = req.headers['x-api-key'];
 
         if (!apiKeyString) {
             return res.status(401).json({
                 success: false,
                 error: 'API key required',
-                message: 'Include X-API-Key header or apiKey query parameter'
+                message: 'Include the X-API-Key header'
             });
         }
 
@@ -49,8 +83,8 @@ const validateApiKey = async (req, res, next) => {
             });
         }
 
-        // Buscar en base de datos
-        const apiKey = await BridgeApiKey.findOne({ key: apiKeyString });
+        // Buscar en base de datos (por hash: la clave no se guarda)
+        const apiKey = await BridgeApiKey.findByKey(apiKeyString);
 
         if (!apiKey) {
             return res.status(401).json({
@@ -69,10 +103,25 @@ const validateApiKey = async (req, res, next) => {
             });
         }
 
-        // Guardar en request
+        // Lista blanca de IP (opcional por clave)
+        if (apiKey.ipWhitelist.length > 0 && !apiKey.ipWhitelist.includes(req.ip)) {
+            logger.warn({ apiKeyId: apiKey.id, ip: req.ip }, 'Bridge: IP fuera de la lista blanca de la clave');
+            return res.status(403).json({
+                success: false,
+                error: 'IP not allowed',
+                message: 'This API key cannot be used from this IP address'
+            });
+        }
+
+        // La plataforma la fija la clave. Sólo una clave `other` puede declarar la suya, y con un formato acotado.
+        let plataforma = apiKey.platform;
+        if (plataforma === 'other') {
+            const declarada = String(req.headers['x-platform-name'] || '').toLowerCase();
+            if (/^[a-z0-9_-]{2,30}$/.test(declarada)) plataforma = declarada;
+        }
+
         req.apiKey = apiKey;
-        req.apiKeyString = apiKeyString;
-        req.externalPlatform = req.headers['x-platform-name'] || apiKey.platform;
+        req.externalPlatform = plataforma;
 
         next();
     } catch (error) {
@@ -80,15 +129,27 @@ const validateApiKey = async (req, res, next) => {
         res.status(500).json({
             success: false,
             error: 'API key validation failed',
-            message: error.message
+            message: 'Internal error'
         });
     }
+};
+
+/** Exige que la clave tenga el permiso indicado. Va después de validateApiKey. */
+const requirePermission = (permiso) => (req, res, next) => {
+    if (!req.apiKey?.hasPermission(permiso)) {
+        return res.status(403).json({
+            success: false,
+            error: 'Permission denied',
+            message: `This API key does not have the "${permiso}" permission`
+        });
+    }
+    next();
 };
 
 /**
  * POST /api/v1/bridge/inventory/sync
  * Sincronizar inventario desde plataforma externa
- * 
+ *
  * Body:
  * {
  *   "items": [
@@ -110,7 +171,7 @@ const validateApiKey = async (req, res, next) => {
  *   ]
  * }
  */
-router.post('/inventory/sync', bridgeLimiter, validateApiKey, async (req, res) => {
+router.post('/inventory/sync', bridgeLimiter, validateApiKey, requirePermission('inventory'), async (req, res) => {
     try {
         const { items } = req.body;
 
@@ -121,71 +182,71 @@ router.post('/inventory/sync', bridgeLimiter, validateApiKey, async (req, res) =
                 message: 'items array is required and must not be empty'
             });
         }
+        if (items.length > MAX_ITEMS_POR_SYNC) {
+            return res.status(400).json({
+                success: false,
+                error: 'Too many items',
+                message: `At most ${MAX_ITEMS_POR_SYNC} items per request`
+            });
+        }
 
         // Validar estructura de cada item
         const invalidItems = [];
         const validItems = [];
 
         items.forEach((item, index) => {
-            const { externalId, title, price, currency } = item;
+            const { externalId, title, price, currency } = item || {};
 
-            if (!externalId || !title || !price || !currency) {
+            if (!textoNoVacio(externalId, 200) || !textoNoVacio(title, 500) || !numeroNoNegativo(price) || !textoNoVacio(currency, 10)) {
                 invalidItems.push({
                     index,
-                    item: externalId || `item_${index}`,
-                    error: 'Missing required fields: externalId, title, price, currency'
+                    item: (item && item.externalId) || `item_${index}`,
+                    error: 'Missing or invalid fields: externalId, title, price (number >= 0), currency'
                 });
             } else {
-                validItems.push({
-                    ...item,
-                    platform: req.externalPlatform,
-                    syncedAt: new Date(),
-                    beZhasId: `BEZ_${req.externalPlatform}_${externalId}` // ID interno BeZhas
-                });
+                validItems.push(item);
             }
         });
 
-        // Guardar items válidos en MongoDB
+        // Guardar items válidos (alta o actualización atómica por beZhasId)
         const savedItems = [];
         const saveErrors = [];
 
         for (const item of validItems) {
             try {
-                // Intentar actualizar o crear
-                const syncedItem = await BridgeSyncedItem.findOneAndUpdate(
-                    {
-                        platform: req.externalPlatform,
-                        externalId: item.externalId
+                const syncedItem = await BridgeSyncedItem.upsert({
+                    beZhasId: `BEZ_${req.externalPlatform}_${item.externalId}`, // ID interno BeZhas
+                    externalId: item.externalId,
+                    platform: req.externalPlatform,
+                    title: item.title,
+                    description: typeof item.description === 'string' ? item.description : null,
+                    price: { amount: item.price, currency: String(item.currency).toUpperCase() },
+                    stock: item.stock,
+                    metadata: {
+                        ...(esObjeto(item.metadata) ? item.metadata : {}),
+                        images: Array.isArray(item.images) ? item.images : [],
+                        category: item.category,
+                        condition: item.condition
                     },
-                    {
-                        ...item,
-                        apiKey: req.apiKey._id,
-                        syncedBy: req.apiKey.userId,
-                        syncStatus: 'synced',
-                        lastSyncAt: new Date()
-                    },
-                    {
-                        upsert: true,
-                        new: true,
-                        setDefaultsOnInsert: true
-                    }
-                );
+                    apiKeyId: req.apiKey.id,
+                    syncedBy: req.apiKey.userId
+                });
 
                 savedItems.push({
-                    externalId: syncedItem.externalId,
-                    beZhasId: syncedItem.beZhasId,
-                    _id: syncedItem._id
+                    externalId: syncedItem.external_id,
+                    beZhasId: syncedItem.bezhas_id,
+                    _id: syncedItem.id
                 });
             } catch (saveError) {
+                logger.warn({ err: saveError.message, externalId: item.externalId }, 'Bridge: no se pudo guardar un ítem');
                 saveErrors.push({
                     externalId: item.externalId,
-                    error: saveError.message
+                    error: 'Could not be saved'
                 });
             }
         }
 
-        // Incrementar estadísticas de API key
-        await req.apiKey.incrementStats(true);
+        contar(req, saveErrors.length === 0);
 
         logger.info({
             platform: req.externalPlatform,
@@ -210,26 +271,15 @@ router.post('/inventory/sync', bridgeLimiter, validateApiKey, async (req, res) =
         });
 
     } catch (error) {
-        // Incrementar estadísticas de error
-        if (req.apiKey) {
-            await req.apiKey.incrementStats(false);
-            req.apiKey.stats.lastError = error.message;
-            await req.apiKey.save();
-        }
-
-        logger.error({ err: error, platform: req.externalPlatform }, 'Bridge: Inventory sync error');
-        res.status(500).json({
-            success: false,
-            error: 'Inventory sync failed',
-            message: error.message
-        });
+        contar(req, false, error.message);
+        return falloInterno(res, error, { platform: req.externalPlatform }, 'Inventory sync failed');
     }
 });
 
 /**
  * POST /api/v1/bridge/logistics/update
  * Actualizar estado de envío desde proveedor logístico
- * 
+ *
  * Body:
  * {
  *   "trackingNumber": "MAERSK-123456789",
@@ -251,11 +301,11 @@ router.post('/inventory/sync', bridgeLimiter, validateApiKey, async (req, res) =
  *   ]
  * }
  */
-router.post('/logistics/update', bridgeLimiter, validateApiKey, async (req, res) => {
+router.post('/logistics/update', bridgeLimiter, validateApiKey, requirePermission('logistics'), async (req, res) => {
     try {
         const { trackingNumber, status, location, estimatedDelivery, events } = req.body;
 
-        if (!trackingNumber || !status) {
+        if (!textoNoVacio(trackingNumber, 100) || !status) {
             return res.status(400).json({
                 success: false,
                 error: 'Invalid request',
@@ -263,98 +313,80 @@ router.post('/logistics/update', bridgeLimiter, validateApiKey, async (req, res)
             });
         }
 
-        const validStatuses = ['pending', 'picked_up', 'in_transit', 'out_for_delivery', 'delivered', 'exception', 'cancelled'];
-        if (!validStatuses.includes(status)) {
+        if (!ESTADOS_DE_ENVIO.includes(status)) {
             return res.status(400).json({
                 success: false,
                 error: 'Invalid status',
-                message: `Status must be one of: ${validStatuses.join(', ')}`
+                message: `Status must be one of: ${ESTADOS_DE_ENVIO.join(', ')}`
+            });
+        }
+        if (location !== undefined && location !== null && !esObjeto(location)) {
+            return res.status(400).json({ success: false, error: 'Invalid location', message: 'location must be an object' });
+        }
+        if (estimatedDelivery && Number.isNaN(new Date(estimatedDelivery).getTime())) {
+            return res.status(400).json({ success: false, error: 'Invalid estimatedDelivery', message: 'estimatedDelivery must be a date' });
+        }
+        if (events !== undefined && (!Array.isArray(events) || events.length > MAX_EVENTOS_POR_ENVIO || events.some((e) => !esObjeto(e)))) {
+            return res.status(400).json({
+                success: false,
+                error: 'Invalid events',
+                message: `events must be a list of at most ${MAX_EVENTOS_POR_ENVIO} objects`
             });
         }
 
-        const shipmentUpdate = {
+        const { envio, conflicto } = await BridgeShipment.upsertStatus({
             trackingNumber: trackingNumber.toUpperCase(),
+            carrier: req.externalPlatform,
             status,
-            currentLocation: location,
+            location,
             estimatedDelivery,
             events: events || [],
-            provider: req.externalPlatform,
-            apiKey: req.apiKey._id,
-            updatedAt: new Date()
-        };
+            apiKeyId: req.apiKey.id
+        });
 
-        // Buscar o crear el shipment
-        let shipment = await BridgeShipment.findOne({ trackingNumber: trackingNumber.toUpperCase() });
-
-        if (shipment) {
-            // Actualizar existente
-            await shipment.updateStatus(status, location?.city || location?.country,
-                `Status updated from ${req.externalPlatform}`);
-
-            if (location) {
-                shipment.currentLocation = location;
-            }
-            if (estimatedDelivery) {
-                shipment.estimatedDelivery = estimatedDelivery;
-            }
-            if (events && events.length > 0) {
-                shipment.events.push(...events);
-            }
-            await shipment.save();
-        } else {
-            // Crear nuevo
-            shipment = await BridgeShipment.create({
-                ...shipmentUpdate,
-                statusHistory: [{ status, timestamp: new Date() }]
+        if (conflicto) {
+            contar(req, false, 'shipment owned by another key');
+            return res.status(403).json({
+                success: false,
+                error: 'Shipment belongs to another API key',
+                message: 'This tracking number was created by a different integration'
             });
         }
 
         // TODO: Notificar al comprador/vendedor vía WebSocket si está conectado
         // wss.notifyShipmentUpdate(trackingNumber, shipment);
 
-        // Incrementar estadísticas de API key
-        await req.apiKey.incrementStats(true);
+        contar(req, true);
 
         logger.info({
             trackingNumber,
             status,
             provider: req.externalPlatform,
-            shipmentId: shipment._id
+            shipmentId: envio.id
         }, 'Bridge: Logistics update processed');
 
         res.status(200).json({
             success: true,
             message: 'Shipment status updated',
             data: {
-                trackingNumber: shipment.trackingNumber,
-                status: shipment.status,
-                currentLocation: shipment.currentLocation,
-                estimatedDelivery: shipment.estimatedDelivery,
-                updatedAt: shipment.updatedAt
+                trackingNumber: envio.tracking_number,
+                status: envio.status,
+                currentLocation: envio.current_location,
+                estimatedDelivery: envio.estimated_delivery,
+                updatedAt: envio.updated_at
             }
         });
 
     } catch (error) {
-        // Incrementar estadísticas de error
-        if (req.apiKey) {
-            await req.apiKey.incrementStats(false);
-            req.apiKey.stats.lastError = error.message;
-            await req.apiKey.save();
-        }
-
-        logger.error({ err: error, platform: req.externalPlatform }, 'Bridge: Logistics update error');
-        res.status(500).json({
-            success: false,
-            error: 'Logistics update failed',
-            message: error.message
-        });
+        contar(req, false, error.message);
+        return falloInterno(res, error, { platform: req.externalPlatform }, 'Logistics update failed');
     }
 });
 
 /**
  * POST /api/v1/bridge/payments/webhook
  * Webhook para notificaciones de pagos (Stripe, PayPal, etc.)
- * 
+ *
  * Body:
  * {
  *   "eventType": "payment.succeeded",
@@ -373,9 +405,9 @@ router.post('/logistics/update', bridgeLimiter, validateApiKey, async (req, res)
  *   }
  * }
  */
-router.post('/payments/webhook', bridgeLimiter, validateApiKey, async (req, res) => {
+router.post('/payments/webhook', bridgeLimiter, validateApiKey, requirePermission('payments'), async (req, res) => {
     try {
-        const { eventType, paymentId, orderId, amount, currency, paymentMethod, customer, metadata } = req.body;
+        const { eventType, paymentId, orderId, amount, currency } = req.body;
 
         if (!eventType || !paymentId || !amount || !currency) {
             return res.status(400).json({
@@ -401,25 +433,12 @@ router.post('/payments/webhook', bridgeLimiter, validateApiKey, async (req, res)
             });
         }
 
-        const paymentData = {
-            eventType,
-            paymentId,
-            orderId,
-            amount,
-            currency,
-            paymentMethod,
-            customer,
-            metadata,
-            provider: req.externalPlatform,
-            receivedAt: new Date()
-        };
+        const receivedAt = new Date();
 
-        // TODO: Procesar el pago según el tipo de evento
+        // TODO: Procesar el pago según el tipo de evento. Hoy sólo se registra: el pedido NO se marca como pagado desde aquí.
         // if (eventType === 'payment.succeeded') {
-        //     await Order.findOneAndUpdate(
-        //         { orderId },
-        //         { $set: { paymentStatus: 'paid', paidAt: new Date() } }
-        //     );
+        //     const pedido = await BridgeOrder.findByOrderId(orderId);
+        //     if (pedido) await BridgeOrder.markPaid(pedido.id);
         //     // Liberar fondos del escrow, notificar vendedor, etc.
         // }
 
@@ -432,30 +451,28 @@ router.post('/payments/webhook', bridgeLimiter, validateApiKey, async (req, res)
             provider: req.externalPlatform
         }, 'Bridge: Payment webhook processed');
 
+        contar(req, true);
+
         res.status(200).json({
             success: true,
             message: 'Payment webhook processed',
             data: {
                 paymentId,
                 eventType,
-                processedAt: paymentData.receivedAt
+                processedAt: receivedAt
             }
         });
 
     } catch (error) {
-        logger.error({ err: error, platform: req.externalPlatform }, 'Bridge: Payment webhook error');
-        res.status(500).json({
-            success: false,
-            error: 'Payment webhook processing failed',
-            message: error.message
-        });
+        contar(req, false, error.message);
+        return falloInterno(res, error, { platform: req.externalPlatform }, 'Payment webhook processing failed');
     }
 });
 
 /**
  * POST /api/v1/bridge/orders/create
  * Crear orden desde plataforma externa
- * 
+ *
  * Body:
  * {
  *   "externalOrderId": "VINTED-ORD-123456",
@@ -488,11 +505,11 @@ router.post('/payments/webhook', bridgeLimiter, validateApiKey, async (req, res)
  *   "shippingCost": 5.00
  * }
  */
-router.post('/orders/create', bridgeLimiter, validateApiKey, async (req, res) => {
+router.post('/orders/create', bridgeLimiter, validateApiKey, requirePermission('orders'), async (req, res) => {
     try {
         const { externalOrderId, buyer, seller, items, shippingAddress, totalAmount, shippingCost } = req.body;
 
-        if (!externalOrderId || !buyer || !seller || !items || !totalAmount) {
+        if (!textoNoVacio(externalOrderId) || !buyer || !seller || !items || !totalAmount) {
             return res.status(400).json({
                 success: false,
                 error: 'Invalid request',
@@ -500,20 +517,46 @@ router.post('/orders/create', bridgeLimiter, validateApiKey, async (req, res) =>
             });
         }
 
-        if (!Array.isArray(items) || items.length === 0) {
+        if (!esObjeto(buyer) || !esObjeto(seller) || !textoNoVacio(buyer.externalId, 200) || !textoNoVacio(seller.externalId, 200)) {
+            return res.status(400).json({
+                success: false,
+                error: 'Invalid parties',
+                message: 'buyer and seller must be objects with an externalId'
+            });
+        }
+
+        if (!Array.isArray(items) || items.length === 0 || items.length > MAX_ITEMS_POR_SYNC) {
             return res.status(400).json({
                 success: false,
                 error: 'Invalid items',
                 message: 'items must be a non-empty array'
             });
         }
+        const itemsValidos = items.every((i) => esObjeto(i) && textoNoVacio(i.externalId, 200) && textoNoVacio(i.title, 500)
+            && Number.isInteger(i.quantity) && i.quantity >= 1 && numeroNoNegativo(i.price));
+        if (!itemsValidos) {
+            return res.status(400).json({
+                success: false,
+                error: 'Invalid items',
+                message: 'each item needs externalId, title, quantity (integer >= 1) and price (number >= 0)'
+            });
+        }
+        if (typeof totalAmount !== 'number' || !Number.isFinite(totalAmount) || totalAmount <= 0) {
+            return res.status(400).json({ success: false, error: 'Invalid totalAmount', message: 'totalAmount must be a positive number' });
+        }
+        if (shippingCost !== undefined && !numeroNoNegativo(shippingCost)) {
+            return res.status(400).json({ success: false, error: 'Invalid shippingCost', message: 'shippingCost must be a number >= 0' });
+        }
 
-        const beZhasOrderId = `BEZ_ORD_${req.externalPlatform}_${Date.now()}`;
+        const plataformaPedido = PLATAFORMAS_DE_PEDIDO.includes(req.externalPlatform) ? req.externalPlatform : 'other';
+        // El sufijo aleatorio evita que dos pedidos en el mismo milisegundo choquen con la restricción única.
+        const beZhasOrderId = `BEZ_ORD_${req.externalPlatform}_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+        const moneda = String(items[0].currency || 'EUR').toUpperCase().slice(0, 10);
 
-        const orderData = {
+        const savedOrder = await BridgeOrder.create({
             beZhasOrderId,
             externalOrderId,
-            platform: req.externalPlatform,
+            platform: plataformaPedido,
             buyer: {
                 ...buyer,
                 beZhasId: `BEZ_USER_${req.externalPlatform}_${buyer.externalId}`
@@ -527,71 +570,61 @@ router.post('/orders/create', bridgeLimiter, validateApiKey, async (req, res) =>
                 beZhasId: `BEZ_${req.externalPlatform}_${item.externalId}`,
                 currency: item.currency || 'EUR'
             })),
-            shippingAddress,
+            shippingAddress: esObjeto(shippingAddress) ? shippingAddress : {},
             totalAmount,
             shippingCost: shippingCost || 0,
-            currency: items[0]?.currency || 'EUR',
+            currency: moneda,
             status: 'pending',
             paymentStatus: 'pending',
-            apiKey: req.apiKey._id,
-            escrowStatus: 'pending',
-            createdAt: new Date(),
-            updatedAt: new Date()
-        };
-
-        // Guardar orden en base de datos
-        const savedOrder = await BridgeOrder.create(orderData);
+            apiKey: req.apiKey.id,
+            escrowStatus: 'pending'
+        });
 
         // TODO: Crear escrow para la transacción
         // const escrow = await createEscrow({
         //     orderId: beZhasOrderId,
         //     amount: totalAmount,
-        //     buyer: orderData.buyer.beZhasId,
-        //     seller: orderData.seller.beZhasId
+        //     buyer: buyer beZhasId,
+        //     seller: seller beZhasId
         // });
-        // savedOrder.escrowId = escrow._id;
-        // await savedOrder.save();
 
-        // Incrementar estadísticas de API key
-        await req.apiKey.incrementStats(true);
+        contar(req, true);
 
         logger.info({
             beZhasOrderId,
             externalOrderId,
             platform: req.externalPlatform,
             totalAmount,
-            orderId: savedOrder._id
+            orderId: savedOrder.id
         }, 'Bridge: Order created');
 
         res.status(201).json({
             success: true,
             message: 'Order created successfully',
             data: {
-                beZhasOrderId: savedOrder.beZhasOrderId,
-                externalOrderId: savedOrder.externalOrderId,
+                beZhasOrderId: savedOrder.bezhas_order_id,
+                externalOrderId: savedOrder.external_order_id,
                 status: savedOrder.status,
-                paymentStatus: savedOrder.paymentStatus,
-                escrowStatus: savedOrder.escrowStatus,
-                totalAmount: savedOrder.getTotalWithShipping(),
+                paymentStatus: savedOrder.payment_status,
+                escrowStatus: savedOrder.escrow_status,
+                totalAmount: Number(savedOrder.total_amount) + Number(savedOrder.shipping_cost || 0),
                 currency: savedOrder.currency,
-                createdAt: savedOrder.createdAt
+                createdAt: savedOrder.created_at
             }
         });
 
     } catch (error) {
-        // Incrementar estadísticas de error
-        if (req.apiKey) {
-            await req.apiKey.incrementStats(false);
-            req.apiKey.stats.lastError = error.message;
-            await req.apiKey.save();
+        // 23505 = violación de la restricción única (plataforma, pedido externo): el pedido ya existe.
+        if (error.code === '23505') {
+            contar(req, false, 'duplicate order');
+            return res.status(409).json({
+                success: false,
+                error: 'Order already exists',
+                message: 'An order with this externalOrderId was already created for this platform'
+            });
         }
-
-        logger.error({ err: error, platform: req.externalPlatform }, 'Bridge: Order creation error');
-        res.status(500).json({
-            success: false,
-            error: 'Order creation failed',
-            message: error.message
-        });
+        contar(req, false, error.message);
+        return falloInterno(res, error, { platform: req.externalPlatform }, 'Order creation failed');
     }
 });
 

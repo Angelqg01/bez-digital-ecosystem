@@ -1,19 +1,17 @@
 /**
- * Script para crear una API Key de prueba para el Bridge
+ * Script para crear una API Key de prueba para el Bridge (Postgres, migración 029).
+ *
+ * La clave NO se guarda en la base (sólo su hash): se imprime aquí una única vez. Sólo para desarrollo local.
+ * Uso:  node scripts/createTestApiKey.js
  */
 
 require('dotenv').config();
-const mongoose = require('mongoose');
-const BridgeApiKey = require('../models/BridgeApiKey.model');
+const BridgeApiKey = require('../models/pg/BridgeApiKey');
 const User = require('../models/pg/User');
+const pool = require('../db/pool');
 
 async function createTestApiKey() {
     try {
-        // Conectar a MongoDB
-        console.log('🔌 Conectando a MongoDB...');
-        await mongoose.connect(process.env.MONGODB_URI);
-        console.log('✅ Conectado a MongoDB');
-
         // Buscar un usuario admin
         const adminUser = await User.findOne({ role: 'admin' });
         if (!adminUser) {
@@ -22,13 +20,7 @@ async function createTestApiKey() {
         }
         console.log(`✅ Usuario admin encontrado: ${adminUser.username} (${adminUser._id})`);
 
-        // Generar nueva API key
-        const key = BridgeApiKey.generateKey();
-        console.log(`🔑 API Key generada: ${key}`);
-
-        // Crear la API key
-        const apiKey = await BridgeApiKey.create({
-            key,
+        const { record: apiKey, key } = await BridgeApiKey.create({
             name: 'Test Bridge API Key',
             description: 'API key de prueba para testing del Bridge Universal',
             userId: adminUser._id,
@@ -42,8 +34,7 @@ async function createTestApiKey() {
             rateLimit: {
                 requestsPerMinute: 100,
                 requestsPerDay: 10000
-            },
-            active: true
+            }
         });
 
         console.log('✅ API Key creada exitosamente!');
@@ -51,28 +42,23 @@ async function createTestApiKey() {
         console.log('===== DETALLES DE LA API KEY =====');
         console.log(`ID: ${apiKey._id}`);
         console.log(`Name: ${apiKey.name}`);
-        console.log(`Key: ${apiKey.key}`);
+        console.log(`Key: ${key}`);
         console.log(`Platform: ${apiKey.platform}`);
         console.log(`User: ${adminUser.username}`);
-        console.log(`Permissions:`);
-        console.log(`  - Inventory: ${apiKey.permissions.inventory}`);
-        console.log(`  - Logistics: ${apiKey.permissions.logistics}`);
-        console.log(`  - Payments: ${apiKey.permissions.payments}`);
-        console.log(`  - Orders: ${apiKey.permissions.orders}`);
-        console.log(`Rate Limit:`);
-        console.log(`  - Per Minute: ${apiKey.rateLimit.requestsPerMinute}`);
-        console.log(`  - Per Day: ${apiKey.rateLimit.requestsPerDay}`);
+        console.log(`Permissions: ${JSON.stringify(apiKey.permissions)}`);
+        console.log(`Rate Limit: ${apiKey.rateLimit.requestsPerMinute}/min, ${apiKey.rateLimit.requestsPerDay}/día`);
         console.log('==================================');
         console.log('');
-        console.log('💡 Usa esta API key en el header:');
-        console.log(`   X-Bridge-API-Key: ${apiKey.key}`);
+        console.log('💡 Esta es la única vez que se ve completa. Úsala en la cabecera:');
+        console.log(`   X-API-Key: ${key}`);
         console.log('');
 
         process.exit(0);
     } catch (error) {
         console.error('❌ Error:', error.message);
-        console.error(error);
         process.exit(1);
+    } finally {
+        await pool.end?.().catch(() => {});
     }
 }
 

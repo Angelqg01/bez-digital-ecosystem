@@ -26,7 +26,7 @@ ya está hecha a medias, y dejar el backend donde está.
 ## Orden recomendado (de menor a mayor riesgo)
 
 1. **Sin dinero ni custodia:** ~~`contact`~~, ~~`affiliateEvent`~~, ~~`B2BLead`~~ (hechos). **`Share`** se migró junto a `Post` (ver arriba). **`validation`** también está migrada (ver arriba). Una ruta cada uno; se prueban con la suite del Hub.
-2. **Puente/OpenClaw:** `BridgeApiKey` y `OpenClawClient`. Llevan claves: migrar con hash y no volver a escribir el valor en claro.
+2. ~~**Puente/OpenClaw:**~~ `BridgeApiKey` y `OpenClawClient` hechos (claves con hash, credenciales cifradas; ver abajo). Quedan los adaptadores, el core y `revenue.routes` (ver «Pendiente del puente»).
 3. **Publicidad:** ~~`adBalance`~~, ~~`campaign`~~, ~~`advertiserProfile`~~ (hechos). Los saldos de Mongo no se copian: sólo existían si alguien había recargado, y habría que comprobar si hay saldos reales en producción antes de cortar.
 4. ~~**DAO/DeFi**~~ retirado (era código muerto; ver arriba). ~~`routes/treasury.routes.js`~~ migrada (ver arriba).
 
@@ -46,6 +46,8 @@ pasar a producción. Mientras haya un modelo de Mongoose en uso, `MONGODB_URI` t
 | Campañas y anunciantes (`campaign`, `advertiserProfile`: rutas `campaigns`, `adminAds` y `advertiserProfile`) | 2026-11-15 | Tablas `advertiser_profiles` y `ad_campaigns` (migración 024, con los mínimos del esquema como CHECK), `models/pg/Campaign.js` y `models/pg/AdvertiserProfile.js`; las tres rutas sobre Postgres; borrados los dos modelos de Mongoose. 18 casos contra Postgres real (`tests/integration/campaigns-pg.test.js`). |
 
 | Posts, feed social y `Share` (`routes/feed.routes.js`, `routes/share.routes.js`, oráculo de calidad y automatizaciones) | 2026-11-15 | Columnas nuevas en `posts` y tabla `post_shares` (migración 025), `models/pg/Post.js` y `models/pg/Share.js`; las dos rutas y los servicios `oracle`, `automation-engine`, `diagnosticAgent` y `rewardSystem` sobre Postgres; borrados `post.model.js` y `Share.js`. 16 casos contra Postgres real (`tests/integration/posts-shares-pg.test.js`). |
+
+| Puente y OpenClaw: claves del Bridge (`BridgeApiKey`) y clientes de OpenClaw (`OpenClawClient`): rutas `bridge`, `bridgeAdmin` y `openclaw`, servicio `payment-openclaw-bridge` | 2026-11-29 | Tablas `bridge_api_keys` y `openclaw_clients` (migración 029, que además añade `api_key_id`/`synced_by` a `bridge_synced_items` y `api_key_id`/`current_location` a `bridge_shipments`), `models/pg/BridgeApiKey.js` y `models/pg/OpenClawClient.js`, `middleware/openclawKey.js`; borrados los dos modelos de Mongoose. 33 casos contra Postgres real (`tests/integration/bridge-pg.test.js`) y 10 sin base en el CI (`tests/openclawKey.test.js`). |
 
 **Lo que se encontró al migrar el feed y los compartidos (varios son vulnerabilidades):**
 - **Suplantación:** crear un post, dar «me gusta» y comentar tomaban el `author` del cuerpo **sin exigir sesión**: cualquiera podía publicar, comentar o dar like en nombre de
@@ -162,6 +164,37 @@ firme `signingMessage` con su wallet.
 - Nadie descuenta saldo todavía (el gasto de campañas no está implementado): `AdBalance.deduct` queda listo y probado para cuando se conecte.
 
 **Publicidad completa:** campañas y anunciantes se migraron después (fila siguiente). El historial de facturación sigue sin incluir el nombre de la campaña (`populate`): `billing_transactions.campaign_id` ya es compatible (UUID), falta añadir el JOIN cuando se conecte el cobro de campañas.
+
+**Lo que se encontró al migrar el puente y OpenClaw (varios son vulnerabilidades):**
+- **La migración anterior del router estaba a medias y no funcionaba:** `routes/bridge.routes.js` ya importaba `models/pg/BridgeSyncedItem` y `BridgeShipment`, pero llamaba a
+  `findOneAndUpdate` y `findOne`, que esos modelos no tienen. La sincronización de inventario respondía **200 sin guardar nada** (cada ítem fallaba y el error se metía en `saveErrors`) y
+  `/logistics/update` daba 500. Ahora los dos modelos tienen `upsert`/`upsertStatus` atómicos y las cuatro rutas guardan de verdad.
+- **Las claves del Bridge se guardaban en claro** (Mongo) y el listado de admin sólo las enmascaraba al mostrarlas. Ahora se guarda `sha256(clave)` y el prefijo; la clave completa se ve una
+  sola vez, al crearla o regenerarla. **Las claves que existieran en Mongo no se copian** (no hay forma de hashearlas sin leerlas): hay que emitir claves nuevas a los integradores.
+- **`permissions` no se comprobaba en ninguna ruta:** una clave con todo a `false` podía sincronizar inventario, crear pedidos y actualizar envíos. Ahora cada ruta exige su permiso
+  (`inventory`, `logistics`, `payments`, `orders`).
+- **Suplantación de plataforma:** la cabecera `X-Platform-Name` sustituía a la plataforma de la clave, así que una clave de Vinted podía escribir inventario y pedidos como Amazon. La plataforma sale
+  de la clave; sólo una de plataforma `other` puede declarar la suya (con formato acotado).
+- **Un proveedor podía reescribir los envíos de otro:** cualquier clave actualizaba cualquier número de seguimiento. Ahora el envío es de la clave que lo crea (otra recibe 403).
+- **La clave ya no viaja en la URL:** el router aceptaba `?apiKey=…`, que acaba en los logs de acceso. Sólo se acepta la cabecera `X-API-Key`.
+- `ipWhitelist` y `expiresAt` se guardaban pero la lista blanca no se aplicaba; ahora sí (si la clave la tiene).
+- **`/api/openclaw` quedaba abierto fuera de producción:** `if (NODE_ENV !== 'production') return next()` saltaba toda la autenticación, así que un staging, o cualquier despliegue sin `NODE_ENV`,
+  dejaba abiertas la provisión, la revocación y la rotación de credenciales de clientes. Ahora la clave es obligatoria salvo en `test` y en `development` sin clave configurada; sin clave en
+  otro entorno responde 503 (falla cerrado). Comparación en tiempo constante. **Hay que definir `OPENCLAW_API_KEY` en cada entorno que use estas rutas.**
+- **Credenciales de OpenClaw en claro, y copiadas al registro de auditoría:** `provisionClient` guardaba `apiKey` y `webhookSecret` sin cifrar y pasaba el cliente entero como `newState` al
+  `AuditLog`. Ahora van cifradas (AES-256-GCM, la misma `TREASURY_VAULT_KEY`; sin ella no se puede provisionar: falla cerrado), `client.credentials` no es enumerable (no sale en un
+  `JSON.stringify` ni en un log) y `GET /client/:address` devuelve siempre `[REDACTED]`.
+- **Rotaciones pisándose:** leer-modificar-guardar. Ahora la rotación corre con la fila bloqueada (`FOR UPDATE`): 8 rotaciones simultáneas dejan el contador en 8. Las estadísticas de las claves
+  son `UPDATE … total = total + 1`: 40 peticiones simultáneas suman 40.
+- Pedidos: el id usaba sólo `Date.now()` (dos pedidos en el mismo milisegundo chocaban con la restricción única); ahora lleva sufijo aleatorio. Un pedido repetido da 409 en vez de 500, y una plataforma fuera del enum
+  de la tabla (`maersk`, `dhl`…) se guarda como `other` en vez de reventar. Se validan partes, líneas e importes.
+- Los 500 ya no devuelven el mensaje interno de la excepción.
+
+**Para producción (puente):** aplicar la migración 029 antes de desplegar; definir `OPENCLAW_API_KEY` y `TREASURY_VAULT_KEY`; emitir claves nuevas del Bridge; y recordar que los
+clientes de OpenClaw provisionados en Mongo no se copian (se reprovisionan al renovar).
+
+**Pendiente del puente:** los adaptadores (`bridge/adapters/*`), `bridge/core/bridgeCore.js` y `routes/developer/revenue.routes.js` siguen usando `BridgeOrder.model` (Mongo) y llaman con
+sintaxis de Mongoose a los modelos pg (`findOneAndUpdate`): `tests/bridge.core.test.js` ya fallaba antes de este cambio en las dos pruebas de sincronización por esa razón.
 
 **Lo que se encontró al migrar afiliados y leads B2B:**
 - `/api/affiliate/me` leía y escribía `user.affiliate.referralCode`, un campo de Mongo que el usuario de Postgres no tiene (el código vive en
