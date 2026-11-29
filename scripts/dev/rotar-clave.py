@@ -11,6 +11,9 @@ Variables de prueba: ROTAR_RAIZ (otra raíz), ROTAR_NUEVA (valor sin pedirlo), R
 """
 import datetime, getpass, glob, os, re, shutil, sys, urllib.error, urllib.request
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _sondas  # Telegram, Etherscan/Polygonscan, HubSpot, Pinata (sondas de sólo lectura compartidas con estado-claves.py)
+
 PROVEEDORES = {
     'OPENAI': lambda v: urllib.request.Request('https://api.openai.com/v1/models', headers={'Authorization': 'Bearer ' + v}),
     'DEEPSEEK': lambda v: urllib.request.Request('https://api.deepseek.com/models', headers={'Authorization': 'Bearer ' + v}),
@@ -46,6 +49,9 @@ def probar(nombre, valor):
 
 
 def _probar(nombre, valor):
+    sonda = _sondas.sondear(nombre, valor)
+    if sonda:
+        return sonda
     clave = next((p for p in PROVEEDORES if nombre.startswith(p)), None)
     if not clave:
         return None, 'proveedor no reconocido: no se puede comprobar'

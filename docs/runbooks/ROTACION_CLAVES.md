@@ -22,6 +22,17 @@ Estado de la ronda del 2026-11-28. Aquí sólo hay **nombres de variables**, nun
 Verificado: Redis exige la clave nueva, la API, el MCP core y business-ops arrancan sanos. Efecto: las sesiones locales abiertas dejan de valer (hay que volver a entrar).
 **Esto no toca producción**: los secretos de Cloud Run viven en Secret Manager y se rotan allí (ver `rotacion-jwt-secret-2026-10`: al rotar `JWT_SECRET` hay que conservar `VAULT_KEY` y `WALLET_VAULT_LEGACY_SECRET`).
 
+## Actualización del 2026-11-29
+
+- **Stripe: los 5 webhooks desactivados ya están borrados** (confirmado con la lista de Stripe: sólo queda `we_1UOln1Fomr6oeXVgsYWMSs4C`).
+- **Didit:** `DIDIT_API_KEY` y `DIDIT_WEBHOOK_SECRET` se sustituyeron en `api/.env` y hay un webhook nuevo en `https://api.bezhas.com/api/webhooks/kyc/didit`. **Falta**: comprobar que lo guardado como secreto es el «Secret» del webhook y no su ID (36 caracteres = formato UUID; un ID haría que la API rechazase todos los eventos), revocar la clave y el webhook antiguos en el panel de Didit, y ponerlas en Secret Manager (`DIDIT_API_KEY`, `DIDIT_WEBHOOK_SECRET`) y desplegar.
+- **Consola de desarrollador (punto 1):** ya no usa memoria ni Mongo; las claves van a Postgres sólo con su hash (migración 031 del Hub). Las credenciales `bzh_3p_*` ya emitidas en un despliegue anterior siguen sin estar en ningún sitio que pueda revocarse desde aquí.
+- **Nuevo: `python3 scripts/dev/estado-claves.py`** (sólo lectura, nunca muestra un valor): por variable, en cuántos ficheros está, cuántos valores distintos tiene (con una huella `#abcd` de 4 hex para ver si dos ficheros comparten valor) y, con `--sin-red` ausente, si el proveedor la acepta (sondas de Telegram, Etherscan/Polygonscan, HubSpot y Pinata; `rotar-clave.py` usa las mismas para probar la clave nueva).
+- **Inventario del grupo 4 en local** (sin llamar a proveedores):
+  - Con valor: `TELEGRAM_BOT_TOKEN` (**2 valores distintos**, en 8 ficheros) y `TELEGRAM_TOKEN_DEVOPS/DIRECTOR/FINANCE/LEGAL/MARKETING` (2 ficheros cada uno); `GITHUB_CLIENT_SECRET`, `GOOGLE_CLIENT_SECRET`, `LINKEDIN_CLIENT_SECRET` (3 ficheros cada uno); `HUBSPOT_ACCESS_TOKEN` (1); `ETHERSCAN_API_KEY` y `POLYGONSCAN_API_KEY` (**el mismo valor**, 1 fichero).
+  - Vacías o de plantilla (nada que revocar): `FACEBOOK_APP_SECRET`, `LINKEDIN_ACCESS_TOKEN`, `MOONPAY_SECRET_KEY`, `PINATA_API_KEY`, `PINATA_SECRET_KEY`, `SMTP_PASS`, `X_CLIENT_SECRET`.
+  - Para saber cuáles siguen vivas: `python3 scripts/dev/estado-claves.py` (llama a cada proveedor con la propia clave, sólo lecturas). GitHub, Google y LinkedIn no tienen sonda: se miran en su panel.
+
 ## Pendiente: lo hace el propietario en cada proveedor
 
 Orden recomendado (de más a menos urgente). Para cada una: crear la nueva en el panel del proveedor, ponerla en Secret Manager y en el `.env` local, **y revocar la antigua**.
