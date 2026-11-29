@@ -41,7 +41,6 @@ const bridgeLimiter = rateLimit({
 
 const MAX_ITEMS_POR_SYNC = 500;
 const MAX_EVENTOS_POR_ENVIO = 100;
-const PLATAFORMAS_DE_PEDIDO = ['vinted', 'amazon', 'ebay']; // el enum bridge_platform de la tabla; el resto se guarda como 'other'
 const ESTADOS_DE_ENVIO = ['pending', 'picked_up', 'in_transit', 'out_for_delivery', 'delivered', 'exception', 'cancelled'];
 
 const esObjeto = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -548,7 +547,6 @@ router.post('/orders/create', bridgeLimiter, validateApiKey, requirePermission('
             return res.status(400).json({ success: false, error: 'Invalid shippingCost', message: 'shippingCost must be a number >= 0' });
         }
 
-        const plataformaPedido = PLATAFORMAS_DE_PEDIDO.includes(req.externalPlatform) ? req.externalPlatform : 'other';
         // El sufijo aleatorio evita que dos pedidos en el mismo milisegundo choquen con la restricción única.
         const beZhasOrderId = `BEZ_ORD_${req.externalPlatform}_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
         const moneda = String(items[0].currency || 'EUR').toUpperCase().slice(0, 10);
@@ -556,7 +554,7 @@ router.post('/orders/create', bridgeLimiter, validateApiKey, requirePermission('
         const savedOrder = await BridgeOrder.create({
             beZhasOrderId,
             externalOrderId,
-            platform: plataformaPedido,
+            platform: req.externalPlatform,
             buyer: {
                 ...buyer,
                 beZhasId: `BEZ_USER_${req.externalPlatform}_${buyer.externalId}`

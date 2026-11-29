@@ -51,6 +51,17 @@ class BridgeShipmentPG {
         return { conflicto: true };
     }
 
+    /** Fusiona `patch` en `metadata` (y opcionalmente cambia el estado) de un envío por número de seguimiento. */
+    static async mergeMetadata(trackingNumber, patch, status = null) {
+        const { rows } = await pool.query(
+            `UPDATE bridge_shipments
+                SET metadata = metadata || $2::jsonb, status = COALESCE($3, status), updated_at = CURRENT_TIMESTAMP
+              WHERE tracking_number = $1 RETURNING *`,
+            [trackingNumber, JSON.stringify(patch || {}), status]
+        );
+        return rows[0];
+    }
+
     static async findByTrackingNumber(trackingNumber) {
         const result = await pool.query('SELECT * FROM bridge_shipments WHERE tracking_number = $1', [trackingNumber]);
         return result.rows[0];

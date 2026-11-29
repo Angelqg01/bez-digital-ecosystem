@@ -4,8 +4,6 @@
  * Tests for the Universal Bridge Core module
  */
 
-const { bridgeCore, BRIDGE_EVENTS, BRIDGE_STATUS } = require('../bridge/core/bridgeCore');
-const { createAdapter, VintedAdapter, MaerskAdapter, AirbnbAdapter } = require('../bridge/adapters');
 
 // Mock logger to avoid console spam
 jest.mock('../utils/logger', () => ({
@@ -42,18 +40,30 @@ jest.mock('mongoose', () => {
     };
 });
 
-// Mock MongoDB models
-jest.mock('../models/BridgeSyncedItem.model', () => ({
-    findOneAndUpdate: jest.fn().mockResolvedValue({ _id: 'mock_id' }),
+// Modelos de Postgres: los adaptadores guardan con ellos (los de Mongo ya no los usa nadie)
+jest.mock('../models/pg/BridgeSyncedItem', () => ({
+    upsert: jest.fn().mockResolvedValue({ id: 'mock_id', platform: 'vinted', external_id: '12345', bezhas_id: 'BEZ_vinted_12345' }),
+    mergeMetadata: jest.fn().mockResolvedValue({ id: 'mock_id' }),
 }));
 
-jest.mock('../models/BridgeOrder.model', () => ({
-    findOneAndUpdate: jest.fn().mockResolvedValue({ _id: 'mock_order' }),
+jest.mock('../models/pg/BridgeOrder', () => ({
+    createIfAbsent: jest.fn().mockResolvedValue({ order: { id: 'mock_order', beZhasOrderId: 'BEZ_ORD_mock' }, created: true }),
+    updateByExternal: jest.fn().mockResolvedValue({ id: 'mock_order' }),
+    markPaidByExternal: jest.fn().mockResolvedValue({ order: { id: 'mock_order', totalAmount: 1, items: [] }, transitioned: true }),
 }));
 
-jest.mock('../models/BridgeShipment.model', () => ({
-    findOneAndUpdate: jest.fn().mockResolvedValue({ _id: 'mock_shipment' }),
+jest.mock('../models/pg/BridgeShipment', () => ({
+    upsertStatus: jest.fn().mockResolvedValue({ envio: { id: 'mock_shipment', tracking_number: 'MAEU123456789' } }),
+    mergeMetadata: jest.fn().mockResolvedValue({ id: 'mock_shipment' }),
 }));
+
+jest.mock('../models/pg/LogisticsShipment', () => ({
+    markDeliveredByTracking: jest.fn().mockResolvedValue([]),
+}));
+
+// Sin transformación de Babel (`transform: {}`), jest.mock NO se hoistea: los require van DESPUÉS de los mocks.
+const { bridgeCore, BRIDGE_EVENTS, BRIDGE_STATUS } = require('../bridge/core/bridgeCore');
+const { createAdapter, VintedAdapter, MaerskAdapter, AirbnbAdapter } = require('../bridge/adapters');
 
 describe('Bridge Core - Universal Bridge Controller', () => {
     beforeEach(() => {

@@ -15,7 +15,8 @@ const logger = require('../../utils/logger');
 
 // Models
 const BridgeSyncedItem = require('../../models/pg/BridgeSyncedItem');
-const BridgeOrder = require('../../models/BridgeOrder.model');
+const BridgeOrder = require('../../models/pg/BridgeOrder');
+const { guardarItemSincronizado } = require('./itemStore');
 
 class VintedAdapter extends BaseAdapter {
     constructor(config = {}) {
@@ -113,18 +114,7 @@ class VintedAdapter extends BaseAdapter {
             for (const item of items) {
                 const transformed = this.transformToBeZhasFormat(item);
 
-                const syncedItem = await BridgeSyncedItem.findOneAndUpdate(
-                    { platform: 'vinted', externalId: item.id },
-                    {
-                        ...transformed,
-                        platform: 'vinted',
-                        externalId: item.id,
-                        beZhasId: `BEZ_vinted_${item.id}`,
-                        syncStatus: 'synced',
-                        lastSyncAt: new Date(),
-                    },
-                    { upsert: true, new: true }
-                );
+                const syncedItem = await guardarItemSincronizado('vinted', item.id, transformed);
 
                 savedItems.push(syncedItem);
             }
@@ -213,8 +203,8 @@ class VintedAdapter extends BaseAdapter {
     async handleItemSold(payload) {
         const { item_id, buyer, price, transaction_id } = payload;
 
-        // Create order in BeZhas
-        const order = await BridgeOrder.create({
+        // Create order in BeZhas. Vinted reintenta los webhooks: la segunda entrega NO crea otro pedido ni repite el evento de pago.
+        const { order, created } = await BridgeOrder.createIfAbsent({
             beZhasOrderId: `BEZ_ORD_vinted_${transaction_id}`,
             externalOrderId: transaction_id,
             platform: 'vinted',
@@ -232,7 +222,12 @@ class VintedAdapter extends BaseAdapter {
             totalAmount: price,
             status: 'pending_shipment',
             paymentStatus: 'paid',
+            paidAt: new Date(),
         });
+
+        if (!created) {
+            return { processed: true, duplicate: true, orderId: order.beZhasOrderId };
+        }
 
         this.emit('payment_received', {
             id: transaction_id,
@@ -253,10 +248,7 @@ class VintedAdapter extends BaseAdapter {
     async handleItemReserved(payload) {
         const { item_id, buyer } = payload;
 
-        await BridgeSyncedItem.findOneAndUpdate(
-            { platform: 'vinted', externalId: item_id },
-            { 'metadata.reserved': true, 'metadata.reservedBy': buyer.id }
-        );
+        await BridgeSyncedItem.mergeMetadata('vinted', item_id, { reserved: true, reservedBy: buyer.id });
 
         return { processed: true };
     }
@@ -267,15 +259,11 @@ class VintedAdapter extends BaseAdapter {
     async handleOrderShipped(payload) {
         const { transaction_id, tracking_number, carrier } = payload;
 
-        await BridgeOrder.findOneAndUpdate(
-            { platform: 'vinted', externalOrderId: transaction_id },
-            {
-                status: 'shipped',
-                'shipping.trackingNumber': tracking_number,
-                'shipping.carrier': carrier,
-                'shipping.shippedAt': new Date(),
-            }
-        );
+        await BridgeOrder.updateByExternal('vinted', transaction_id, {
+            status: 'shipped',
+            trackingNumber: tracking_number,
+            metadata: { shipping: { trackingNumber: tracking_number, carrier, shippedAt: new Date().toISOString() } },
+        });
 
         this.emit('shipment_updated', { trackingNumber: tracking_number });
 

@@ -12,7 +12,7 @@
  */
 
 const EventEmitter = require('events');
-const BridgeOrder = require('../../models/BridgeOrder.model');
+const BridgeOrder = require('../../models/pg/BridgeOrder');
 const feedbackLoopService = require('../../services/feedback-loop.service');
 const aegisSafetyService = require('../../services/aegis-safety.service');
 const logger = require('../../utils/logger');
@@ -279,9 +279,10 @@ class UniversalBridgeCore extends EventEmitter {
 
                 // PERSISTIR: Guardar la orden dinámica en la DB para que aparezca en el panel de ingresos
                 try {
-                    await BridgeOrder.create({
+                    await BridgeOrder.createIfAbsent({
                         beZhasOrderId: `BZH-DYN-${Date.now()}`,
-                        externalOrderId: analysis.orderId,
+                        // Con la plataforma en el id: dos plataformas con el mismo número de pedido no se funden en uno, y un webhook repetido no duplica.
+                        externalOrderId: `${platformHint}:${analysis.orderId ?? Date.now()}`,
                         platform: 'other',
                         totalAmount: analysis.amount,
                         currency: analysis.currency,
@@ -290,7 +291,6 @@ class UniversalBridgeCore extends EventEmitter {
                         paidAt: new Date(),
                         metadata: { dynamic: true, analysisMode: 'ai', platformHint },
                         seller: { externalId: 'AUTONOMOUS_SELLER', beZhasId: `USER_${process.env.TREASURY_WALLET_ADDRESS}` },
-                        apiKey: "65f1a2b3c4d5e6f7a8b9c0d1" // Fictitious ID for dynamic
                     });
                     logger.info(`💾 Dynamic Order persisted for platform: ${platformHint}`);
                     
@@ -329,9 +329,10 @@ class UniversalBridgeCore extends EventEmitter {
 
                 // PERSISTIR: Guardar la orden heurística en la DB
                 try {
-                    await BridgeOrder.create({
+                    await BridgeOrder.createIfAbsent({
                         beZhasOrderId: `BZH-HEU-${Date.now()}`,
-                        externalOrderId: heuristic.orderId,
+                        // Con la plataforma en el id: dos plataformas con el mismo número de pedido no se funden en uno, y un webhook repetido no duplica.
+                        externalOrderId: `${platformHint}:${heuristic.orderId ?? Date.now()}`,
                         platform: 'other',
                         totalAmount: heuristic.amount,
                         currency: heuristic.currency,
@@ -340,7 +341,6 @@ class UniversalBridgeCore extends EventEmitter {
                         paidAt: new Date(),
                         metadata: { dynamic: true, analysisMode: 'heuristic', platformHint },
                         seller: { externalId: 'AUTONOMOUS_SELLER', beZhasId: `USER_${process.env.TREASURY_WALLET_ADDRESS}` },
-                        apiKey: "65f1a2b3c4d5e6f7a8b9c0d1"
                     });
                     logger.info(`💾 Dynamic Order (Heuristic) persisted for platform: ${platformHint}`);
 

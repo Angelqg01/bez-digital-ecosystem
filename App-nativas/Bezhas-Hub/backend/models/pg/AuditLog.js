@@ -31,6 +31,15 @@ class AuditLogPG {
         }
     }
 
+    /** Entradas de auditoría de un usuario para una acción, de la más reciente a la más antigua (sustituye al `find().sort().limit()` de Mongoose). */
+    static async listByUserAndAction(userId, action, limit = 10) {
+        const result = await pool.query(
+            'SELECT * FROM audit_logs WHERE user_id = $1 AND action = $2 ORDER BY created_at DESC LIMIT $3',
+            [userId, action, Math.min(Math.max(parseInt(limit, 10) || 10, 1), 100)]
+        );
+        return result.rows;
+    }
+
     static async getRecentLogs(limit = 50) {
         const result = await pool.query('SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT $1', [limit]);
         return result.rows;

@@ -16,10 +16,15 @@ jest.mock('../services/bezSettlement.service', () => ({
     settle: jest.fn(),
 }));
 jest.mock('axios', () => ({ post: jest.fn().mockResolvedValue({ data: {} }) }));
-jest.mock('../models/openClawClient.model', () => ({
-    findOne: jest.fn().mockResolvedValue(null),
-    findOneAndUpdate: jest.fn().mockResolvedValue({}),
-    countDocuments: jest.fn().mockResolvedValue(0),
+jest.mock('../models/pg/OpenClawClient', () => ({
+    findByWallet: jest.fn().mockResolvedValue(null),
+    findActiveByWallet: jest.fn().mockResolvedValue(null),
+    provision: jest.fn().mockResolvedValue({ clientId: 'mock', plan: 'starter', platforms: [], status: 'active', _id: 'mock-id' }),
+    revoke: jest.fn().mockResolvedValue(null),
+    rotateCredentials: jest.fn().mockResolvedValue(null),
+    listExpiredActive: jest.fn().mockResolvedValue([]),
+    list: jest.fn().mockResolvedValue([]),
+    stats: jest.fn().mockResolvedValue({ totalClients: 0, activeClients: 0, revokedClients: 0, planBreakdown: {} }),
 }));
 
 const settlement = require('../services/bezSettlement.service');

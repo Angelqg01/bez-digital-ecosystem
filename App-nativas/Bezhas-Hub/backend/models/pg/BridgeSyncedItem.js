@@ -49,6 +49,17 @@ class BridgeSyncedItemPG {
         return result.rows[0];
     }
 
+    /** Fusiona `patch` en `metadata` (no la reemplaza) de un ítem por plataforma + id externo. Devuelve la fila o undefined. */
+    static async mergeMetadata(platform, externalId, patch) {
+        const result = await pool.query(
+            `UPDATE bridge_synced_items
+                SET metadata = metadata || $3::jsonb, updated_at = CURRENT_TIMESTAMP
+              WHERE platform = $1 AND external_id = $2 RETURNING *`,
+            [platform, String(externalId), JSON.stringify(patch || {})]
+        );
+        return result.rows[0];
+    }
+
     static async findByBezhasId(bezhasId) {
         const result = await pool.query('SELECT * FROM bridge_synced_items WHERE bezhas_id = $1', [bezhasId]);
         return result.rows[0];

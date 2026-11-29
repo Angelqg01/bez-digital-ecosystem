@@ -1,10 +1,9 @@
 const express = require('express');
 const router = express.Router();
-const BridgeOrder = require('../../models/BridgeOrder.model');
+const BridgeOrder = require('../../models/pg/BridgeOrder');
 const AuditLog = require('../../models/pg/AuditLog');
 const User = require('../../models/pg/User');
 const logger = require('../../utils/logger');
-const auth = require('../../middleware/auth'); // Asegúrate que este middleware exista para proteger la ruta
 
 /**
  * GET /api/developer/revenue/stats
@@ -12,6 +11,8 @@ const auth = require('../../middleware/auth'); // Asegúrate que este middleware
  */
 router.get('/stats', async (req, res) => {
     try {
+        // La autenticación la hace el router de /api/developer (JWT firmado) antes de llegar aquí; si falta, se corta aquí también.
+        if (!req.user?._id) return res.status(401).json({ success: false, message: 'Authentication required' });
         const userId = req.user._id; // Obtenido del token JWT
         const user = await User.findById(userId);
 
@@ -19,42 +20,17 @@ router.get('/stats', async (req, res) => {
             return res.status(404).json({ success: false, message: 'User not found' });
         }
 
-        // 1. Obtener órdenes pagadas del bridge donde el usuario sea el vendedor
-        // En una implementación real buscaríamos por el beZhasId del vendedor que coincida con el usuario
-        const sales = await BridgeOrder.find({
-            // 'seller.beZhasId': `BEZ_USER_${userId}`, // Ejemplo de filtrado por ID de usuario
-            paymentStatus: 'paid'
-        }).sort({ createdAt: -1 });
-
-        // 2. Calcular totales
-        const totalRevenue = sales.reduce((acc, sale) => acc + sale.totalAmount, 0);
-        const totalSalesCount = sales.length;
+        // 1-2. Ingresos del PROPIO usuario: pedidos pagados creados con sus claves del Bridge. Antes el filtro por vendedor estaba comentado
+        // («ejemplo») y cualquier usuario con sesión veía los ingresos, el número de ventas y las últimas transacciones de TODA la plataforma.
+        const ingresos = await BridgeOrder.revenueForUser(userId, { days: 7, recent: 5 });
+        const { totalRevenue, totalSalesCount, platformBreakdown: platformStats } = ingresos;
 
         // 3. Obtener historial de reputación (recompensas on-chain)
         // Buscamos en el AuditLog acciones de 'mintReputation' para este usuario
-        const reputationLogs = await AuditLog.find({
-            userId: userId,
-            action: 'mintReputation'
-        }).sort({ createdAt: -1 }).limit(10);
+        const reputationLogs = await AuditLog.listByUserAndAction(userId, 'mintReputation', 10);
 
-        // 4. Agrupar ingresos por plataforma
-        const platformStats = {};
-        sales.forEach(sale => {
-            platformStats[sale.platform] = (platformStats[sale.platform] || 0) + sale.totalAmount;
-        });
-
-        // 5. Datos para el gráfico (últimos 7 días)
-        const sevenDaysAgo = new Date();
-        sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
-        
-        const chartData = await BridgeOrder.aggregate([
-            { $match: { createdAt: { $gte: sevenDaysAgo }, paymentStatus: 'paid' } },
-            { $group: {
-                _id: { $dateToString: { format: "%Y-%m-%d", date: "$createdAt" } },
-                amount: { $sum: "$totalAmount" }
-            }},
-            { $sort: { "_id": 1 } }
-        ]);
+        // 4-5. Desglose por plataforma y datos del gráfico (últimos 7 días): ya calculados arriba, sólo de este usuario
+        const chartData = ingresos.daily.map(d => ({ _id: d.date, amount: d.amount }));
 
         res.json({
             success: true,
@@ -65,7 +41,7 @@ router.get('/stats', async (req, res) => {
                 reputationPoints: user.reputation || 0,
                 platformBreakdown: platformStats
             },
-            recentTransactions: sales.slice(0, 5).map(s => ({
+            recentTransactions: ingresos.recent.map(s => ({
                 id: s.beZhasOrderId,
                 platform: s.platform,
                 amount: s.totalAmount,
@@ -73,7 +49,7 @@ router.get('/stats', async (req, res) => {
                 date: s.createdAt
             })),
             reputationHistory: reputationLogs.map(l => ({
-                date: l.createdAt,
+                date: l.created_at,
                 amount: 10, // Default reward per sale
                 txHash: l.metadata?.txHash || 'Pending...'
             })),
@@ -82,7 +58,7 @@ router.get('/stats', async (req, res) => {
 
     } catch (error) {
         logger.error({ error }, 'Error fetching revenue stats');
-        res.status(500).json({ success: false, error: error.message });
+        res.status(500).json({ success: false, error: 'Internal error' });
     }
 });
 

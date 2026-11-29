@@ -167,28 +167,27 @@ class MaerskAdapter extends BaseAdapter {
     async handleShipmentStatusChange(payload) {
         const { trackingNumber, status, location, timestamp, estimatedArrival } = payload;
 
-        await BridgeShipment.findOneAndUpdate(
-            { trackingNumber },
-            {
-                status: this.mapStatus(status),
-                currentLocation: location,
-                estimatedDelivery: estimatedArrival,
-                $push: {
-                    statusHistory: {
-                        status: this.mapStatus(status),
-                        timestamp: new Date(timestamp),
-                        location: location?.city || location?.name,
-                    },
-                    events: {
-                        type: 'status_change',
-                        description: `Status changed to ${status}`,
-                        timestamp: new Date(timestamp),
-                        location: location?.city,
-                    }
-                }
-            },
-            { upsert: true }
-        );
+        const cuando = timestamp && !Number.isNaN(new Date(timestamp).getTime()) ? new Date(timestamp) : new Date();
+        const estado = this.mapStatus(status);
+        const { conflicto } = await BridgeShipment.upsertStatus({
+            trackingNumber,
+            carrier: 'maersk',
+            status: estado,
+            location,
+            estimatedDelivery: estimatedArrival && !Number.isNaN(new Date(estimatedArrival).getTime()) ? estimatedArrival : undefined,
+            events: [{
+                type: 'status_change',
+                status: estado,
+                description: `Status changed to ${status}`,
+                timestamp: cuando.toISOString(),
+                location: location?.city || location?.name,
+            }],
+        });
+        if (conflicto) {
+            // Ese envío lo creó una clave del Bridge: un webhook del adaptador no lo reescribe.
+            logger.warn({ trackingNumber }, 'Maersk: el envío pertenece a una clave del Bridge; actualización ignorada');
+            return { processed: false, reason: 'Shipment owned by an API key' };
+        }
 
         this.emit('shipment_updated', { trackingNumber, status });
 
@@ -225,13 +224,7 @@ class MaerskAdapter extends BaseAdapter {
         });
 
         // Also update the pg/LogisticsShipment if exists
-        await LogisticsShipment.findOneAndUpdate(
-            { 'tracking.trackingNumber': payload.trackingNumber },
-            {
-                status: 'delivered',
-                'timeline.deliveredAt': new Date(),
-            }
-        );
+        await LogisticsShipment.markDeliveredByTracking(payload.trackingNumber);
 
         return result;
     }
@@ -242,14 +235,10 @@ class MaerskAdapter extends BaseAdapter {
     async handleShipmentException(payload) {
         const { trackingNumber, exception } = payload;
 
-        await BridgeShipment.findOneAndUpdate(
-            { trackingNumber },
-            {
-                status: 'exception',
-                'exception.code': exception.code,
-                'exception.message': exception.message,
-                'exception.timestamp': new Date(),
-            }
+        await BridgeShipment.mergeMetadata(
+            trackingNumber,
+            { exception: { code: exception?.code, message: exception?.message, timestamp: new Date().toISOString() } },
+            'exception'
         );
 
         // TODO: Notify relevant parties

@@ -31,8 +31,9 @@ d('Universal Bridge y OpenClaw sobre Postgres', () => {
         pg = require('../../db/pool');
         await pg.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
         await pg.query('CREATE EXTENSION IF NOT EXISTS "uuid-ossp"');
-        for (const f of ['004_bridge_and_escrow.sql', '008_logistics_bridge_fiat.sql', '009_core_users.sql', '029_bridge_keys_openclaw.sql']) await pg.query(sql(f));
-        await pg.query(sql('029_bridge_keys_openclaw.sql')); // idempotente
+        for (const f of ['004_bridge_and_escrow.sql', '008_logistics_bridge_fiat.sql', '009_core_users.sql', '007_settings_and_logs.sql', '029_bridge_keys_openclaw.sql', '030_bridge_orders_platform.sql']) await pg.query(sql(f));
+        await pg.query(sql('029_bridge_keys_openclaw.sql')); // idempotentes
+        await pg.query(sql('030_bridge_orders_platform.sql'));
         Keys = require('../../models/pg/BridgeApiKey');
         Claw = require('../../models/pg/OpenClawClient');
         vault = require('../../services/treasuryVault');
@@ -205,7 +206,7 @@ d('Universal Bridge y OpenClaw sobre Postgres', () => {
             await request(app).post('/api/v1/bridge/logistics/update').set(H).send({ trackingNumber: 'D1', status: 'pending', events: Array.from({ length: 101 }, () => ({})) }).expect(400);
         });
 
-        it('crea el pedido en Postgres; el mismo pedido externo da 409; una plataforma fuera del enum se guarda como other', async () => {
+        it('crea el pedido en Postgres; el mismo pedido externo da 409; cualquier plataforma se guarda tal cual (ya no hay enum cerrado)', async () => {
             const v = await crear({ platform: 'vinted' });
             const r = await request(app).post('/api/v1/bridge/orders/create').set('X-API-Key', v.key).send(pedido(1)).expect(201);
             expect(r.body.data).toMatchObject({ externalOrderId: 'ORD-1', status: 'pending', paymentStatus: 'pending', totalAmount: 55, currency: 'EUR' });
@@ -214,8 +215,8 @@ d('Universal Bridge y OpenClaw sobre Postgres', () => {
 
             const m = await crear({ platform: 'maersk' });
             await request(app).post('/api/v1/bridge/orders/create').set('X-API-Key', m.key).send(pedido(2)).expect(201);
-            const { rows } = await pg.query("SELECT platform::text AS p, api_key_id FROM bridge_orders WHERE external_order_id = 'ORD-2'");
-            expect(rows[0]).toEqual({ p: 'other', api_key_id: m.record.id });
+            const { rows } = await pg.query("SELECT platform AS p, api_key_id FROM bridge_orders WHERE external_order_id = 'ORD-2'");
+            expect(rows[0]).toEqual({ p: 'maersk', api_key_id: m.record.id });
         });
 
         it('dos pedidos simultáneos no chocan entre sí (el id ya no depende sólo del reloj)', async () => {
@@ -302,6 +303,182 @@ d('Universal Bridge y OpenClaw sobre Postgres', () => {
             const { rows } = await pg.query("SELECT api_key_id FROM bridge_synced_items WHERE external_id = 'v_96'");
             expect(rows).toHaveLength(1);
             expect(rows[0].api_key_id).toBe(record.id);
+        });
+    });
+
+    describe('adaptadores (Vinted, Airbnb, Maersk) sobre Postgres', () => {
+        // Los adaptadores llamaban a findOneAndUpdate/create de Mongoose sobre los modelos pg: no existen y los webhooks fallaban.
+        const Vinted = () => new (require('../../bridge/adapters/VintedAdapter'))({});
+        const Airbnb = () => new (require('../../bridge/adapters/AirbnbAdapter'))({});
+        const Maersk = () => new (require('../../bridge/adapters/MaerskAdapter'))({});
+        const escuchar = (adapter, evento) => { const vistos = []; adapter.on(evento, (e) => vistos.push(e)); return vistos; };
+
+        it('Vinted: la sincronización guarda los ítems en bridge_synced_items', async () => {
+            const a = Vinted();
+            await a.connect();
+            const r = await a.syncInventory({ limit: 5 });
+            expect(r.success).toBe(true);
+            const { rows } = await pg.query("SELECT * FROM bridge_synced_items WHERE platform = 'vinted'");
+            expect(rows.length).toBeGreaterThan(0);
+            expect(rows.every((x) => x.bezhas_id.startsWith('BEZ_vinted_') && typeof x.price.amount === 'number')).toBe(true);
+        });
+
+        it('Vinted: el webhook de venta crea UN pedido y un reintento no repite el evento de pago', async () => {
+            const a = Vinted();
+            const pagos = escuchar(a, 'payment_received');
+            const payload = { item_id: 'it-1', buyer: { id: 'b9', login: 'compradora' }, price: 30, transaction_id: 'TX-VINTED-1' };
+            const r1 = await a.handleItemSold(payload);
+            const r2 = await a.handleItemSold(payload); // Vinted reintenta
+            expect(r1).toMatchObject({ processed: true, orderId: 'BEZ_ORD_vinted_TX-VINTED-1' });
+            expect(r2).toMatchObject({ processed: true, duplicate: true, orderId: 'BEZ_ORD_vinted_TX-VINTED-1' });
+            expect(pagos).toHaveLength(1); // un pago, no dos
+            const { rows } = await pg.query("SELECT status::text AS s, payment_status::text AS p, paid_at FROM bridge_orders WHERE platform = 'vinted' AND external_order_id = 'TX-VINTED-1'");
+            expect(rows).toHaveLength(1);
+            expect(rows[0]).toMatchObject({ s: 'pending_shipment', p: 'paid' });
+            expect(rows[0].paid_at).toBeTruthy();
+        });
+
+        it('Vinted: reservado fusiona los metadatos y enviado actualiza estado y seguimiento', async () => {
+            const a = Vinted();
+            await a.connect();
+            await a.syncInventory({ limit: 3 });
+            const { rows: [primero] } = await pg.query("SELECT external_id, metadata FROM bridge_synced_items WHERE platform = 'vinted' LIMIT 1");
+            await a.handleItemReserved({ item_id: primero.external_id, buyer: { id: 'b1' } });
+            const { rows: [despues] } = await pg.query('SELECT metadata FROM bridge_synced_items WHERE platform = $1 AND external_id = $2', ['vinted', primero.external_id]);
+            expect(despues.metadata).toMatchObject({ reserved: true, reservedBy: 'b1' });
+            expect(Object.keys(despues.metadata).length).toBeGreaterThan(2); // no borró lo que había
+
+            await a.handleOrderShipped({ transaction_id: 'TX-VINTED-1', tracking_number: 'VT-777', carrier: 'correos' });
+            const { rows: [pedido] } = await pg.query("SELECT status::text AS s, tracking_number, metadata FROM bridge_orders WHERE external_order_id = 'TX-VINTED-1'");
+            expect(pedido).toMatchObject({ s: 'shipped', tracking_number: 'VT-777' });
+            expect(pedido.metadata.shipping).toMatchObject({ carrier: 'correos' });
+        });
+
+        it('Airbnb: la confirmación paga UNA vez; repetirla no vuelve a emitir el pago; sin pedido no revienta', async () => {
+            const a = Airbnb();
+            const pagos = escuchar(a, 'payment_received');
+            const res = { confirmation_code: 'HM-1', listing: { id: 'L1', name: 'Piso' }, guest: { id: 'g1', first_name: 'Ana' }, start_date: '2026-12-01', end_date: '2026-12-04', total_price: 300 };
+            await a.handleReservationCreated(res);
+            expect((await a.handleReservationCreated(res)).duplicate).toBe(true);
+            expect((await pg.query("SELECT COUNT(*)::int AS n FROM bridge_orders WHERE platform = 'airbnb' AND external_order_id = 'HM-1'")).rows[0].n).toBe(1);
+
+            await a.handleReservationConfirmed({ confirmation_code: 'HM-1' });
+            expect((await a.handleReservationConfirmed({ confirmation_code: 'HM-1' })).duplicate).toBe(true);
+            expect(pagos).toHaveLength(1);
+            expect(pagos[0]).toMatchObject({ id: 'HM-1', amount: 300, listingId: 'L1' });
+            expect(await a.handleReservationConfirmed({ confirmation_code: 'NO-EXISTE' })).toMatchObject({ processed: false });
+        });
+
+        it('Airbnb: cancelar con reembolso → refunded; sin reembolso → cancelled (estado nuevo del ENUM)', async () => {
+            const a = Airbnb();
+            for (const code of ['HM-2', 'HM-3']) {
+                await a.handleReservationCreated({ confirmation_code: code, listing: { id: 'L1', name: 'Piso' }, guest: { id: 'g1', first_name: 'Ana' }, start_date: '2026-12-01', end_date: '2026-12-02', total_price: 100 });
+            }
+            await a.handleReservationCancelled({ confirmation_code: 'HM-2', refund_amount: 100 });
+            await a.handleReservationCancelled({ confirmation_code: 'HM-3', refund_amount: 0 });
+            const { rows } = await pg.query("SELECT external_order_id, status::text AS s, payment_status::text AS p, metadata FROM bridge_orders WHERE external_order_id IN ('HM-2', 'HM-3') ORDER BY 1");
+            expect(rows.map((r) => [r.s, r.p])).toEqual([['cancelled', 'refunded'], ['cancelled', 'cancelled']]);
+            expect(rows[0].metadata.refund.amount).toBe(100);
+        });
+
+        it('Maersk: los cambios de estado crean el envío y acumulan el histórico; la excepción fusiona datos; la entrega marca el envío logístico', async () => {
+            const a = Maersk();
+            await a.handleShipmentStatusChange({ trackingNumber: 'MAEU1', status: 'Departed', location: { city: 'Valencia' }, timestamp: '2026-12-01T10:00:00Z', estimatedArrival: '2026-12-20T00:00:00Z' });
+            await a.handleShipmentStatusChange({ trackingNumber: 'MAEU1', status: 'Arrived', location: { city: 'Rotterdam' }, timestamp: '2026-12-10T10:00:00Z' });
+            let { rows: [envio] } = await pg.query("SELECT * FROM bridge_shipments WHERE tracking_number = 'MAEU1'");
+            expect(envio.carrier).toBe('maersk');
+            expect(envio.history.length).toBeGreaterThanOrEqual(4); // 2 estados + 2 eventos
+            expect(envio.current_location).toEqual({ city: 'Rotterdam' });
+            expect(envio.estimated_delivery).toBeTruthy();
+
+            await a.handleShipmentException({ trackingNumber: 'MAEU1', exception: { code: 'HOLD', message: 'Retenido en aduana' } });
+            ({ rows: [envio] } = await pg.query("SELECT status, metadata FROM bridge_shipments WHERE tracking_number = 'MAEU1'"));
+            expect(envio.status).toBe('exception');
+            expect(envio.metadata.exception).toMatchObject({ code: 'HOLD', message: 'Retenido en aduana' });
+
+            await pg.query("INSERT INTO logistics_shipments (shipment_type, carrier, tracking_number) VALUES ('CONTAINER', 'maersk', 'MAEU2')");
+            await a.handleShipmentDelivered({ trackingNumber: 'MAEU2', timestamp: '2026-12-11T10:00:00Z' });
+            const { rows: [logi] } = await pg.query("SELECT status, metadata FROM logistics_shipments WHERE tracking_number = 'MAEU2'");
+            expect(logi.status).toBe('DELIVERED');
+            expect(logi.metadata.deliveredAt).toBeTruthy();
+        });
+
+        it('Maersk: un webhook sin fecha ni ubicación no revienta, y no reescribe un envío que es de una clave del Bridge', async () => {
+            const a = Maersk();
+            await expect(a.handleShipmentStatusChange({ trackingNumber: 'MAEU3', status: 'Departed' })).resolves.toMatchObject({ processed: true });
+            const k = await crear({ platform: 'maersk' });
+            await request(app).post('/api/v1/bridge/logistics/update').set('X-API-Key', k.key).send({ trackingNumber: 'MAEU4', status: 'in_transit' }).expect(200);
+            await expect(a.handleShipmentStatusChange({ trackingNumber: 'MAEU4', status: 'Arrived' })).resolves.toMatchObject({ processed: false });
+            expect((await pg.query("SELECT status FROM bridge_shipments WHERE tracking_number = 'MAEU4'")).rows[0].status).toBe('in_transit');
+        });
+
+        it('pedidos del core: un id de clave que no es UUID se guarda como NULL, y el mismo pedido no se duplica', async () => {
+            const BridgeOrder = require('../../models/pg/BridgeOrder');
+            const datos = { beZhasOrderId: 'BZH-DYN-1', externalOrderId: 'otro:42', platform: 'other', totalAmount: 10, currency: 'EUR', status: 'confirmed', paymentStatus: 'paid', paidAt: new Date(), apiKey: '65f1a2b3c4d5e6f7a8b9c0d1', seller: { externalId: 'AUTONOMOUS_SELLER' } };
+            const a = await BridgeOrder.createIfAbsent(datos);
+            const b = await BridgeOrder.createIfAbsent({ ...datos, beZhasOrderId: 'BZH-DYN-2' });
+            expect(a.created).toBe(true);
+            expect(b.created).toBe(false);
+            expect(b.order.beZhasOrderId).toBe('BZH-DYN-1');
+            expect(a.order.api_key_id).toBeNull();
+            await expect(BridgeOrder.create({ ...datos, beZhasOrderId: 'X', externalOrderId: 'y', platform: 'Mala Plataforma!' })).rejects.toMatchObject({ code: 'VALIDATION' });
+        });
+    });
+
+    describe('ingresos del desarrollador: cada usuario ve SÓLO los suyos', () => {
+        // Antes el filtro por vendedor estaba comentado: cualquier usuario con sesión veía los ingresos de toda la plataforma.
+        let appIngresos; let sesion; let ana; let beto; let sinClaves;
+
+        beforeAll(async () => {
+            const nuevo = async (n) => (await pg.query('INSERT INTO users (username, email) VALUES ($1, $2) RETURNING id', [n, `${n}@bezhas.com`])).rows[0].id;
+            [ana, beto, sinClaves] = [await nuevo('ana'), await nuevo('beto'), await nuevo('sin-claves')];
+            const kAna = await Keys.create({ userId: ana, name: 'ana', platform: 'vinted', permissions: { orders: true } });
+            const kBeto = await Keys.create({ userId: beto, name: 'beto', platform: 'amazon', permissions: { orders: true } });
+            const crearPedido = async (key, n, total, pagar) => {
+                const r = await request(app).post('/api/v1/bridge/orders/create').set('X-API-Key', key).send(pedido(500 + n, { totalAmount: total, shippingCost: 0 })).expect(201);
+                if (pagar) await pg.query("UPDATE bridge_orders SET payment_status = 'paid' WHERE bezhas_order_id = $1", [r.body.data.beZhasOrderId]);
+            };
+            await crearPedido(kAna.key, 1, 100, true);
+            await crearPedido(kAna.key, 2, 50, true);
+            await crearPedido(kAna.key, 3, 999, false); // sin pagar: no cuenta
+            await crearPedido(kBeto.key, 4, 700, true);
+            // un pedido sin clave (adaptador / detección dinámica) no es de nadie
+            await pg.query("INSERT INTO bridge_orders (bezhas_order_id, external_order_id, platform, buyer, seller, total_amount, payment_status) VALUES ('BZH-X', 'x1', 'other', '{}', '{}', 5000, 'paid')");
+
+            appIngresos = express();
+            appIngresos.use((req, _res, next) => { if (sesion) req.user = { _id: sesion }; next(); });
+            appIngresos.use('/api/developer/revenue', require('../../routes/developer/revenue.routes'));
+        });
+
+        it('Ana ve sólo sus 150 € en 2 ventas pagadas', async () => {
+            sesion = ana;
+            const r = await request(appIngresos).get('/api/developer/revenue/stats').expect(200);
+            expect(r.body.stats).toMatchObject({ totalRevenue: 150, totalSalesCount: 2 });
+            expect(r.body.stats.platformBreakdown).toEqual({ vinted: 150 });
+            expect(r.body.recentTransactions).toHaveLength(2);
+            expect(r.body.chartData.reduce((t, d) => t + d.amount, 0)).toBe(150);
+        });
+
+        it('Beto ve sólo sus 700 €, no los de Ana ni el pedido sin dueño', async () => {
+            sesion = beto;
+            const r = await request(appIngresos).get('/api/developer/revenue/stats').expect(200);
+            expect(r.body.stats).toMatchObject({ totalRevenue: 700, totalSalesCount: 1 });
+            expect(r.body.stats.platformBreakdown).toEqual({ amazon: 700 });
+        });
+
+        it('un usuario sin claves ve cero (antes veía 5.850 €, el total de la plataforma)', async () => {
+            sesion = sinClaves;
+            const r = await request(appIngresos).get('/api/developer/revenue/stats').expect(200);
+            expect(r.body.stats).toMatchObject({ totalRevenue: 0, totalSalesCount: 0, platformBreakdown: {} });
+            expect(r.body.recentTransactions).toEqual([]);
+            expect(r.body.reputationHistory).toEqual([]);
+        });
+
+        it('sin sesión responde 401 y un usuario inexistente 404, sin tocar la base', async () => {
+            sesion = null;
+            await request(appIngresos).get('/api/developer/revenue/stats').expect(401);
+            sesion = NO_EXISTE;
+            await request(appIngresos).get('/api/developer/revenue/stats').expect(404);
         });
     });
 

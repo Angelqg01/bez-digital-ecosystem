@@ -222,6 +222,9 @@ jobs:
           tests/treasury-verifier.test.js
           tests/developerConsole.test.js
           tests/openclawKey.test.js
+          tests/bridge.core.test.js
+          tests/bridge.adapters.test.js
+          tests/payment-bridge-wiring.test.js
         env:
           NODE_ENV: test
 

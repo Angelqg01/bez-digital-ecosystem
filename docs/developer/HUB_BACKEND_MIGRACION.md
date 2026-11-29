@@ -26,7 +26,7 @@ ya está hecha a medias, y dejar el backend donde está.
 ## Orden recomendado (de menor a mayor riesgo)
 
 1. **Sin dinero ni custodia:** ~~`contact`~~, ~~`affiliateEvent`~~, ~~`B2BLead`~~ (hechos). **`Share`** se migró junto a `Post` (ver arriba). **`validation`** también está migrada (ver arriba). Una ruta cada uno; se prueban con la suite del Hub.
-2. ~~**Puente/OpenClaw:**~~ `BridgeApiKey` y `OpenClawClient` hechos (claves con hash, credenciales cifradas; ver abajo). Quedan los adaptadores, el core y `revenue.routes` (ver «Pendiente del puente»).
+2. ~~**Puente/OpenClaw:**~~ `BridgeApiKey` y `OpenClawClient` hechos (claves con hash, credenciales cifradas; ver abajo). Los adaptadores, el core y `revenue.routes` se migraron después (ver abajo).
 3. **Publicidad:** ~~`adBalance`~~, ~~`campaign`~~, ~~`advertiserProfile`~~ (hechos). Los saldos de Mongo no se copian: sólo existían si alguien había recargado, y habría que comprobar si hay saldos reales en producción antes de cortar.
 4. ~~**DAO/DeFi**~~ retirado (era código muerto; ver arriba). ~~`routes/treasury.routes.js`~~ migrada (ver arriba).
 
@@ -47,7 +47,7 @@ pasar a producción. Mientras haya un modelo de Mongoose en uso, `MONGODB_URI` t
 
 | Posts, feed social y `Share` (`routes/feed.routes.js`, `routes/share.routes.js`, oráculo de calidad y automatizaciones) | 2026-11-15 | Columnas nuevas en `posts` y tabla `post_shares` (migración 025), `models/pg/Post.js` y `models/pg/Share.js`; las dos rutas y los servicios `oracle`, `automation-engine`, `diagnosticAgent` y `rewardSystem` sobre Postgres; borrados `post.model.js` y `Share.js`. 16 casos contra Postgres real (`tests/integration/posts-shares-pg.test.js`). |
 
-| Puente y OpenClaw: claves del Bridge (`BridgeApiKey`) y clientes de OpenClaw (`OpenClawClient`): rutas `bridge`, `bridgeAdmin` y `openclaw`, servicio `payment-openclaw-bridge` | 2026-11-29 | Tablas `bridge_api_keys` y `openclaw_clients` (migración 029, que además añade `api_key_id`/`synced_by` a `bridge_synced_items` y `api_key_id`/`current_location` a `bridge_shipments`), `models/pg/BridgeApiKey.js` y `models/pg/OpenClawClient.js`, `middleware/openclawKey.js`; borrados los dos modelos de Mongoose. 33 casos contra Postgres real (`tests/integration/bridge-pg.test.js`) y 10 sin base en el CI (`tests/openclawKey.test.js`). |
+| Puente y OpenClaw: claves del Bridge (`BridgeApiKey`) y clientes de OpenClaw (`OpenClawClient`): rutas `bridge`, `bridgeAdmin` y `openclaw`, servicio `payment-openclaw-bridge` | 2026-11-29 | Tablas `bridge_api_keys` y `openclaw_clients` (migración 029, que además añade `api_key_id`/`synced_by` a `bridge_synced_items` y `api_key_id`/`current_location` a `bridge_shipments`), `models/pg/BridgeApiKey.js` y `models/pg/OpenClawClient.js`, `middleware/openclawKey.js`; borrados los dos modelos de Mongoose. Migración 030 (plataforma de pedidos abierta, estados nuevos), `models/pg/BridgeOrder.js` ampliado, `bridge/adapters/itemStore.js`; adaptadores (Vinted, Airbnb, Maersk), `bridge/core/bridgeCore.js` y `routes/developer/revenue.routes.js` sobre Postgres. 45 casos contra Postgres real (`tests/integration/bridge-pg.test.js`) y, sin base en el CI, `tests/openclawKey.test.js` (10) y los tests del puente (`bridge.core`, `bridge.adapters`, `payment-bridge-wiring`). |
 
 **Lo que se encontró al migrar el feed y los compartidos (varios son vulnerabilidades):**
 - **Suplantación:** crear un post, dar «me gusta» y comentar tomaban el `author` del cuerpo **sin exigir sesión**: cualquiera podía publicar, comentar o dar like en nombre de
@@ -190,11 +190,29 @@ firme `signingMessage` con su wallet.
   de la tabla (`maersk`, `dhl`…) se guarda como `other` en vez de reventar. Se validan partes, líneas e importes.
 - Los 500 ya no devuelven el mensaje interno de la excepción.
 
-**Para producción (puente):** aplicar la migración 029 antes de desplegar; definir `OPENCLAW_API_KEY` y `TREASURY_VAULT_KEY`; emitir claves nuevas del Bridge; y recordar que los
+**Para producción (puente):** aplicar las migraciones 029 y 030 antes de desplegar; definir `OPENCLAW_API_KEY` y `TREASURY_VAULT_KEY`; emitir claves nuevas del Bridge; y recordar que los
 clientes de OpenClaw provisionados en Mongo no se copian (se reprovisionan al renovar).
 
-**Pendiente del puente:** los adaptadores (`bridge/adapters/*`), `bridge/core/bridgeCore.js` y `routes/developer/revenue.routes.js` siguen usando `BridgeOrder.model` (Mongo) y llaman con
-sintaxis de Mongoose a los modelos pg (`findOneAndUpdate`): `tests/bridge.core.test.js` ya fallaba antes de este cambio en las dos pruebas de sincronización por esa razón.
+**Adaptadores, core e ingresos del puente (segunda parte):**
+- **Los adaptadores no podían guardar nada:** Vinted, Airbnb y Maersk llamaban a `findOneAndUpdate` sobre los modelos pg (y Maersk, además, sobre `LogisticsShipment`), que no lo tienen: el webhook fallaba con un
+  `TypeError`. Los de pedidos usaban aún el modelo de Mongoose. Ahora todos escriben en Postgres (`createIfAbsent`, `updateByExternal`, `markPaidByExternal`, `upsert`, `mergeMetadata`).
+- **Los webhooks no eran idempotentes y pagaban dos veces:** una venta de Vinted o una confirmación de Airbnb repetida (los dos reintentan) volvía a emitir `payment_received`, y de ahí cuelgan los pagos y las
+  recompensas. Ahora el pedido se crea una sola vez y el evento sólo sale en la transición real a «pagado» (`markPaidByExternal` es un `UPDATE … WHERE payment_status <> 'paid'`).
+- **Ingresos de TODA la plataforma visibles para cualquier usuario con sesión:** `/api/developer/revenue/stats` tenía el filtro por vendedor comentado («ejemplo»): totales, nº de ventas, desglose por plataforma y
+  últimas transacciones eran los de todos. Ahora son sólo de los pedidos pagados creados con las claves del Bridge del propio usuario (`bridge_orders.api_key_id → bridge_api_keys.user_id`); los pedidos sin clave
+  (adaptadores, detección dinámica) no son de ningún usuario. **Además esa ruta no llegaba a cargarse**: importaba `middleware/auth`, que no existe, y el Hub respondía 503 (`optionalRuntimeRoutes`). Al quitar el import
+  roto el panel de ingresos del Hub vuelve a funcionar, con los datos ya acotados. Tampoco habría funcionado antes: usaba `AuditLog.find().sort().limit()`, que el modelo pg no tiene.
+- **La plataforma del pedido era un ENUM cerrado** (`vinted`, `amazon`, `ebay`, `other`): el pedido de `airbnb` fallaba y mapear lo demás a `other` hacía chocar dos plataformas con el mismo id externo. Pasa a texto con
+  CHECK de formato (migración 030), junto con los estados `pending_shipment` y `cancelled` que los adaptadores ya escribían.
+- El core guardaba los pedidos detectados por IA con un id de clave inventado (`65f1a2b3c4d5e6f7a8b9c0d1`) que no es un UUID: ya no (queda NULL), y el id externo lleva la plataforma para no fundir dos pedidos iguales.
+- **Los tests del puente no probaban lo que decían:** `jest.config.js` usa `transform: {}` (sin Babel), así que `jest.mock` no se hoistea y los mocks puestos después de los `require` nunca se aplicaban:
+  `bridge.core.test.js` fallaba en las dos pruebas de sincronización y `payment-bridge-wiring.test.js` ni arrancaba (mockeaba un fichero con otra capitalización, que no existe en Linux). Corregidos, y entran en el CI.
+- `/api/v1/bridge/*` y `/api/v1/bridge/admin/*` **no están montadas en el Hub** (devuelven la redirección de `deprecatedSubappRoute` hacia la Wallet): el código de `routes/bridge.routes.js` y `bridgeAdmin.routes.js` queda migrado
+  y probado pero hoy sólo lo sirve quien lo monte (la SubApp de la Wallet). `/api/openclaw` y `/api/developer/revenue` sí las sirve el Hub.
+
+Borrados los modelos de Mongoose `BridgeOrder`, `BridgeShipment` y `BridgeSyncedItem` (nadie del repositorio los importaba ya).
+
+**Pendiente del puente:** `routes/logistics.routes.js` y `models/LogisticsShipment.model.js` (Mongo), que son el módulo de logística, no el puente.
 
 **Lo que se encontró al migrar afiliados y leads B2B:**
 - `/api/affiliate/me` leía y escribía `user.affiliate.referralCode`, un campo de Mongo que el usuario de Postgres no tiene (el código vive en
