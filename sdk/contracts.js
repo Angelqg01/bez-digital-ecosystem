@@ -13,6 +13,12 @@
  *   2. Deployment JSON (smart-contracts/deployments/<chainId>.json)
  *   3. Hardcoded addresses (Polygon mainnet)
  *
+ * ABIs por red: en Polygon (137) los contratos desplegados NO son los de smart-contracts/.
+ * getContract() usa entonces el ABI verificado de sdk/artifacts/chains/137/ (Sourcify o
+ * contraste de bytecode/lecturas, ver el campo `verification` de cada fichero). Si un
+ * contrato de Polygon no tiene ABI verificado, devuelve abi: null en vez del ABI del repo.
+ * Token de producción (decisión 2026-11-29): BEZ-Coin V1 en Polygon → getTokenContract().
+ *
  * Backwards-compatible: network names ('polygon', 'localhost', etc.) still work.
  */
 
@@ -154,6 +160,34 @@ for (const [name, artifact] of Object.entries(ABI_ARTIFACTS)) {
     ABIS[name] = artifact.abi;
 }
 
+// ── ABIs por red (contratos desplegados que no son los de smart-contracts/) ─
+// Cada fichero lleva address, verification y source: el ABI solo se aplica a esa dirección.
+const CHAIN_ARTIFACTS = {
+    137: {
+        BEZCoin: require('./artifacts/chains/137/BEZCoin.json'),
+        QualityEscrow: require('./artifacts/chains/137/QualityEscrow.json'),
+        AdminRegistry: require('./artifacts/chains/137/AdminRegistry.json'),
+        RWAFactory: require('./artifacts/chains/137/RWAFactory.json'),
+        NFTOffers: require('./artifacts/chains/137/NFTOffers.json'),
+        GovernanceSystem: require('./artifacts/chains/137/GovernanceSystem.json'),
+        LiquidityFarming: require('./artifacts/chains/137/LiquidityFarming.json'),
+    },
+};
+// Alias de nombre en una red (mismo contrato, otra clave).
+const CHAIN_ALIASES = {
+    137: { BezhasToken: 'BEZCoin' },
+};
+// Token de producción por red. Polygon: BEZ-Coin V1. Resto (Anvil, L2, testnets): BEZCoinV2.
+const TOKEN_BY_CHAIN = { 137: 'BEZCoin' };
+const DEFAULT_TOKEN = 'BEZCoinV2';
+
+function _chainArtifact(contractName, chainId) {
+    const byChain = CHAIN_ARTIFACTS[chainId];
+    if (!byChain) return null;
+    const name = (CHAIN_ALIASES[chainId] && CHAIN_ALIASES[chainId][contractName]) || contractName;
+    return byChain[name] || null;
+}
+
 // ── Chain Configuration ─────────────────────────────────────────────────────
 const CHAIN_CONFIGS = {
     // BeZhas L2 — OP Stack Sovereign
@@ -225,11 +259,11 @@ const POLYGON_MAINNET = {
     AdminRegistry: '0xfCe2F7dcf1786d1606b9b858E9ba04dA499F1e3C',
 };
 
-// ── Hardcoded BSC Mainnet Addresses (already deployed) ──────────────────────
-const BSC_MAINNET = {
-    BEZCoin: '0xEcBa873B534C54DE2B62acDE232ADCa4369f11A8',
-    BezhasToken: '0xEcBa873B534C54DE2B62acDE232ADCa4369f11A8',
-};
+// ── BSC Mainnet ─────────────────────────────────────────────────────────────
+// Vacío a propósito: 0xEcBa…11A8 es la dirección de BEZ en Polygon y en BSC no tiene
+// código (comprobado con eth_getCode el 2026-11-29). Devolverla hacía que el SDK
+// apuntara a una dirección sin contrato.
+const BSC_MAINNET = {};
 
 // ── Alias → chainId mapping ─────────────────────────────────────────────────
 const ALIAS_MAP = {};
@@ -358,13 +392,38 @@ function getContract(contractName, network = 'localhost') {
         return null;
     }
 
+    // 1) ABI verificado para esa red y esa dirección.
+    const chainArt = _chainArtifact(contractName, chainId);
+    if (chainArt && chainArt.address.toLowerCase() === String(address).toLowerCase()) {
+        return { address, abi: chainArt.abi, chainId, abiSource: chainArt.verification };
+    }
+
+    // 2) En Polygon, un contrato heredado sin ABI verificado: mejor sin ABI que con uno equivocado.
+    if (chainId === 137 && POLYGON_MAINNET[contractName] &&
+        String(POLYGON_MAINNET[contractName]).toLowerCase() === String(address).toLowerCase()) {
+        console.warn(`[SDK] "${contractName}" en Polygon no tiene ABI verificado; se devuelve sin ABI`);
+        return { address, abi: null, chainId, abiSource: null };
+    }
+
     const abi = ABIS[contractName];
     if (!abi) {
         // Contract exists on-chain but ABI not in SDK artifacts — return address only
         return { address, abi: null, chainId };
     }
 
-    return { address, abi, chainId };
+    return { address, abi, chainId, abiSource: 'smart-contracts' };
+}
+
+/**
+ * Token BEZ de producción de una red: BEZ-Coin V1 en Polygon, BEZCoinV2 en el resto.
+ * @param {string|number} network
+ * @returns {{ address: string, abi: Array, chainId: number, name: string } | null}
+ */
+function getTokenContract(network = 'localhost') {
+    const chainId = resolveChainId(network);
+    const name = TOKEN_BY_CHAIN[chainId] || DEFAULT_TOKEN;
+    const c = getContract(name, chainId);
+    return c ? { ...c, name } : null;
 }
 
 /**
@@ -382,7 +441,12 @@ function getAddresses(network = 'localhost') {
  * @param {string} contractName
  * @returns {Array}
  */
-function getABI(contractName) {
+function getABI(contractName, network) {
+    // Con red: el ABI que corresponde a lo desplegado en esa red (si difiere del repo).
+    if (network !== undefined) {
+        const chainArt = _chainArtifact(contractName, resolveChainId(network));
+        if (chainArt) return chainArt.abi;
+    }
     const abi = ABIS[contractName];
     if (!abi) throw new Error(`ABI for contract "${contractName}" not found`);
     return abi;
@@ -464,6 +528,7 @@ module.exports = {
     getContract,
     getAddresses,
     getABI,
+    getTokenContract,
     listContracts,
     listDeployed,
     isDeployed,
@@ -473,4 +538,5 @@ module.exports = {
     reloadDeployments,
     CHAIN_CONFIGS,
     artifacts: ABI_ARTIFACTS,
+    chainArtifacts: CHAIN_ARTIFACTS,
 };

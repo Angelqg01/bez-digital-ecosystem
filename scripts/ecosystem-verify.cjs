@@ -19,8 +19,14 @@
 
 const fs = require('fs');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const { execFileSync, spawnSync } = require('child_process');
 const { ethers } = require('ethers');
+let sdk = null;
+try {
+  sdk = require('../sdk/contracts');
+} catch (_) {
+  /* sin SDK: se contrasta solo con abi/ */
+}
 
 const ROOT = path.resolve(__dirname, '..');
 const SC = path.join(ROOT, 'smart-contracts');
@@ -142,7 +148,23 @@ async function verifyChain(net) {
     if (seen.has(key)) continue;
     seen.add(key);
 
-    const abi = loadAbi(e.key);
+    // El ABI que usa el SDK para esa red (verificado por red si lo hay; si no, el del repo).
+    let abi = null;
+    let abiLabel = `abi/${e.key}.json`;
+    let sdkC = null;
+    try {
+      sdkC = sdk && sdk.getContract(e.key, net.chainId);
+    } catch (_) {}
+    if (sdkC && sdkC.address && sdkC.address.toLowerCase() === e.address.toLowerCase()) {
+      if (sdkC.abi) {
+        abi = sdkC.abi;
+        abiLabel = `SDK (${sdkC.abiSource || 'repo'})`;
+      } else if (sdkC.abiSource === null) {
+        add(layer, label, 'warn', `desplegado (${(code.length - 2) / 2} bytes); el SDK lo devuelve sin ABI (no hay ABI verificado)`);
+        continue;
+      }
+    }
+    if (!abi) abi = loadAbi(e.key);
     if (!abi) {
       add(layer, label, 'warn', `contrato desplegado (${(code.length - 2) / 2} bytes), sin ABI ${e.key}.json para contrastar`);
       continue;
@@ -151,9 +173,9 @@ async function verifyChain(net) {
     if (pr.tried === 0) {
       add(layer, label, 'warn', 'desplegado; el ABI no tiene funciones view sin argumentos para contrastar');
     } else if (pr.ok === pr.tried) {
-      add(layer, label, 'ok', `desplegado y responde a abi/${e.key}.json (${pr.ok}/${pr.tried} lecturas)`);
+      add(layer, label, 'ok', `desplegado y responde a ${abiLabel} (${pr.ok}/${pr.tried} lecturas)`);
     } else if (pr.ok === 0) {
-      add(layer, label, 'fail', `desplegado pero NO responde a abi/${e.key}.json (0/${pr.tried}): el código en cadena es otra versión`);
+      add(layer, label, 'fail', `desplegado pero NO responde a ${abiLabel} (0/${pr.tried}): el código en cadena es otra versión`);
     } else {
       add(layer, label, 'warn', `ABI parcialmente distinto (${pr.ok}/${pr.tried}); fallan: ${pr.failed.join(', ')}`);
     }
@@ -170,13 +192,16 @@ async function verifyChain(net) {
       );
       const [sym, dec, ts] = await Promise.all([erc20.symbol(), erc20.decimals(), erc20.totalSupply()]);
       add(layer, `Token ${bez.key}`, 'ok', `${sym}, ${dec} decimales, supply ${ethers.formatUnits(ts, dec)}`);
-      // ¿El ABI que usa el SDK (BEZCoinV2) corresponde al token de producción?
-      const v2 = loadAbi('BEZCoinV2');
-      if (v2) {
-        const pr = await probeAbi(conn.provider, bez.address, v2);
-        const status = pr.ok === pr.tried ? 'ok' : 'warn';
-        add(layer, 'Token de producción vs abi/BEZCoinV2.json', status,
-          pr.ok === pr.tried ? 'coinciden' : `el token en cadena no es BEZCoinV2 (${pr.ok}/${pr.tried}); fallan: ${pr.failed.join(', ')}`);
+      // ¿El token que da el SDK para esta red (getTokenContract) es este y responde a su ABI?
+      const t = sdk && sdk.getTokenContract ? sdk.getTokenContract(net.chainId) : null;
+      if (!t || !t.abi) {
+        add(layer, 'SDK getTokenContract', 'fail', 'el SDK no devuelve token con ABI para esta red');
+      } else if (t.address.toLowerCase() !== bez.address.toLowerCase()) {
+        add(layer, 'SDK getTokenContract', 'fail', `el SDK apunta a ${t.address}, no a ${bez.address}`);
+      } else {
+        const pr = await probeAbi(conn.provider, bez.address, t.abi);
+        add(layer, `SDK getTokenContract → ${t.name}`, pr.ok === pr.tried ? 'ok' : 'fail',
+          `${pr.ok}/${pr.tried} lecturas${pr.failed.length ? '; fallan: ' + pr.failed.join(', ') : ''}`);
       }
     } catch (err) {
       add(layer, `Token ${bez.key}`, 'fail', `lectura ERC-20 falló: ${err.shortMessage || err.message}`);
@@ -235,13 +260,11 @@ function runTests() {
     const m = txt.match(/(\d+) tests passed, (\d+) failed, (\d+) skipped/);
     add(layer, 'forge test', 'fail', m ? m[0] : 'error al ejecutar');
   }
-  try {
-    const out = execFileSync('npx', ['jest', '--silent'], { cwd: path.join(ROOT, 'api'), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
-    add(layer, 'jest (api)', 'ok', (out.match(/Tests:.*$/m) || ['ok'])[0]);
-  } catch (err) {
-    const txt = `${err.stdout || ''}${err.stderr || ''}`;
-    add(layer, 'jest (api)', 'fail', (txt.match(/Tests:.*$/m) || ['error al ejecutar'])[0]);
-  }
+  // jest escribe el resumen en stderr: spawnSync para leer las dos salidas.
+  const r = spawnSync('npx', ['jest', '--silent'], { cwd: path.join(ROOT, 'api'), encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  const txt = `${r.stdout || ''}${r.stderr || ''}`;
+  const sum = (txt.match(/^Tests:.*$/m) || [r.status === 0 ? 'ok (sin resumen)' : 'error al ejecutar'])[0].replace(/\s+/g, ' ');
+  add(layer, 'jest (api)', r.status === 0 && !/\d+ failed/.test(sum) ? 'ok' : 'fail', sum);
 }
 
 async function checkApi() {
