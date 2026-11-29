@@ -299,12 +299,19 @@ describe('Auth Middleware Integration', () => {
     });
 
     it('should accept valid JWT Bearer token', async () => {
-        const token = jwt.sign({ id: 'test-user-id' }, 'test-secret-key-for-jwt', { expiresIn: '1h' });
+        // El id de usuario es un UUID (users.id en Postgres): un id con otro formato se rechaza con 401 «Sesión no válida».
+        const token = jwt.sign({ id: '11111111-1111-4111-8111-111111111111' }, 'test-secret-key-for-jwt', { expiresIn: '1h' });
         const res = await request(app)
             .get('/api/developer/keys')
             .set('Authorization', `Bearer ${token}`);
-        // Should NOT be 401 — it may be 200 or 500 (due to mocked DB), but not auth failure
+        // Should NOT be 401 — pasa la autenticación; sin base de datos de pruebas puede ser 200 o 500, pero no un fallo de auth
         expect(res.status).not.toBe(401);
+    });
+
+    it('un JWT firmado cuyo id no es un UUID de usuario no abre la consola (401)', async () => {
+        const token = jwt.sign({ id: 'test-user-id' }, 'test-secret-key-for-jwt', { expiresIn: '1h' });
+        const res = await request(app).get('/api/developer/keys').set('Authorization', `Bearer ${token}`);
+        expect(res.status).toBe(401);
     });
 
     // SEGURIDAD: la cabecera x-wallet-address NO autentica (sin firma, la direcciones son públicas): sólo vale un JWT firmado.
@@ -359,53 +366,83 @@ describe('Auth Middleware Integration', () => {
     });
 });
 
-describe('Developer Console — propiedad de las claves (IDOR)', () => {
-    const express = require('express');
-    const request = require('supertest');
-    let app; let idDeA;
-    const token = (id) => jwt.sign({ id }, 'test-secret-key-for-jwt', { expiresIn: '1h' });
-    const conA = (r) => r.set('Authorization', `Bearer ${token('usuario-a')}`);
-    const conB = (r) => r.set('Authorization', `Bearer ${token('usuario-b')}`);
+// La propiedad de las claves (IDOR), la creación con límite, la rotación y los webhooks se prueban contra Postgres real:
+// tests/integration/developer-console-pg.test.js. Aquí sólo lo que no necesita base de datos.
 
-    beforeAll(async () => {
-        process.env.JWT_SECRET = 'test-secret-key-for-jwt';
-        app = express();
-        app.use(express.json());
-        app.use('/api/developer', require('../routes/developerConsole.routes'));
-        const r = await conA(request(app).post('/api/developer/keys')).send({ name: 'Clave de A', sector: 'ecommerce' });
-        idDeA = (r.body.data && (r.body.data._id || r.body.data.id));
+describe('Permisos por sector (config/sectorPermissions.js)', () => {
+    const fs = require('fs');
+    const path = require('path');
+    const { SECTOR_PERMISSIONS, sectorValido, permisosNoPermitidos } = require('../config/sectorPermissions');
+
+    it('coincide con el mapa que rellena el formulario de la consola (frontend)', () => {
+        const fuente = fs.readFileSync(path.join(__dirname, '..', '..', 'frontend', 'src', 'components', 'developer-console', 'ApiKeyManagement.jsx'), 'utf8');
+        const literal = /const SECTOR_PERMISSIONS_MAP = (\{[\s\S]*?\n\});/.exec(fuente);
+        expect(literal).not.toBeNull();
+        // eslint-disable-next-line no-new-func
+        const delFrontend = new Function(`return (${literal[1]})`)();
+        expect(SECTOR_PERMISSIONS).toEqual(delFrontend);
     });
 
-    it('el dueño crea y ve su clave', async () => {
-        expect(idDeA).toBeTruthy();
-        const lista = await conA(request(app).get('/api/developer/keys'));
-        expect(lista.body.data.map((k) => k._id || k.id)).toContain(idDeA);
-        expect((await conB(request(app).get('/api/developer/keys'))).body.data.map((k) => k._id || k.id)).not.toContain(idDeA);
+    it('sólo admite los sectores conocidos (y no los heredados de Object.prototype)', () => {
+        expect(sectorValido('ecommerce')).toBe(true);
+        expect(sectorValido('other')).toBe(true);
+        for (const malo of ['hacking', '', 'constructor', '__proto__', 'toString', undefined, null]) expect(sectorValido(malo)).toBe(false);
+    });
+
+    it('un permiso de otro sector, un permiso inventado o un valor que no es texto no pasan', () => {
+        expect(permisosNoPermitidos('ecommerce', ['marketplace:read', 'payments:swap'])).toEqual([]);
+        expect(permisosNoPermitidos('ecommerce', ['gov:vote:cast'])).toEqual(['gov:vote:cast']);
+        expect(permisosNoPermitidos('ecommerce', ['*', 42, null])).toEqual(['*', 42, null]);
+        expect(permisosNoPermitidos('other', ['marketplace:read'])).toEqual(['marketplace:read']);
+        expect(permisosNoPermitidos('ecommerce', 'marketplace:read')).toEqual([]); // no es lista: lo rechaza el controlador/modelo
+        expect(permisosNoPermitidos('ecommerce', [])).toEqual([]);
+    });
+});
+
+describe('Guardia de URL de webhooks (utils/webhookUrl.js)', () => {
+    const { validarUrlWebhook } = require('../utils/webhookUrl');
+
+    it('acepta una URL https pública', () => {
+        expect(validarUrlWebhook('https://hooks.cliente.com/bezhas')).toBeNull();
+        expect(validarUrlWebhook('https://api.cliente.com:8443/x?y=1')).toBeNull();
     });
 
     it.each([
-        ['rotar', (r, id) => r.post(`/api/developer/keys/${id}/rotate`)],
-        ['revocar', (r, id) => r.delete(`/api/developer/keys/${id}`)],
-        ['ver estadísticas de uso', (r, id) => r.get(`/api/developer/keys/${id}/usage`)],
-        ['probar', (r, id) => r.post(`/api/developer/keys/${id}/test`).send({})],
-        ['listar webhooks', (r, id) => r.get(`/api/developer/keys/${id}/webhooks`)],
-        ['ver el detalle', (r, id) => r.get(`/api/developer/keys/${id}`)],
-    ])('otro usuario NO puede %s una clave ajena (403) y no obtiene ninguna clave nueva', async (_, accion) => {
-        const r = await accion(request(app), idDeA).set('Authorization', `Bearer ${token('usuario-b')}`);
-        expect(r.status).toBe(403);
-        expect(JSON.stringify(r.body)).not.toMatch(/"key"\s*:/);
+        'http://hooks.cliente.com/x',
+        'https://user:pass@hooks.cliente.com/x',
+        'https://localhost/x',
+        'https://servicio.internal/x',
+        'https://impresora.local/x',
+        'https://127.0.0.1/x',
+        'https://10.0.0.5/x',
+        'https://172.16.0.1/x',
+        'https://172.31.255.255/x',
+        'https://192.168.1.1/x',
+        'https://169.254.169.254/latest/meta-data/',
+        'https://100.64.0.1/x',
+        'https://0.0.0.0/x',
+        'https://[::1]/x',
+        'https://[fd00::1]/x',
+        'https://[fe80::1]/x',
+        'https://[::ffff:127.0.0.1]/x',
+        'https://2130706433/x',
+        'https://0x7f000001/x',
+        'ftp://hooks.cliente.com/x',
+        'javascript:alert(1)',
+        'no es una url',
+        '',
+        'https://' + 'a'.repeat(2100) + '.com',
+    ])('rechaza %s', (url) => {
+        expect(validarUrlWebhook(url)).toEqual(expect.any(String));
     });
 
-    it('la clave sigue intacta tras los intentos ajenos: el dueño rota y recibe la nueva; luego puede revocar', async () => {
-        const rota = await conA(request(app).post(`/api/developer/keys/${idDeA}/rotate`));
-        expect(rota.status).toBe(200);
-        expect(rota.body.data.key).toEqual(expect.any(String));
-        expect((await conA(request(app).get(`/api/developer/keys/${idDeA}/usage`))).status).toBe(200);
-        expect((await conA(request(app).delete(`/api/developer/keys/${idDeA}`))).status).toBe(200);
+    it('una IP pública (no privada) no se confunde con una interna', () => {
+        expect(validarUrlWebhook('https://8.8.8.8/x')).toBeNull();
+        expect(validarUrlWebhook('https://172.32.0.1/x')).toBeNull(); // fuera de 172.16/12
+        expect(validarUrlWebhook('https://11.0.0.1/x')).toBeNull();
     });
 
-    it('sin sesión no se puede nada', async () => {
-        expect((await request(app).post(`/api/developer/keys/${idDeA}/rotate`)).status).toBe(401);
-        expect((await request(app).delete(`/api/developer/keys/${idDeA}`)).status).toBe(401);
+    it('no es una lista de tipos: valores que no son texto se rechazan', () => {
+        for (const v of [null, undefined, 42, {}, []]) expect(validarUrlWebhook(v)).toEqual(expect.any(String));
     });
 });

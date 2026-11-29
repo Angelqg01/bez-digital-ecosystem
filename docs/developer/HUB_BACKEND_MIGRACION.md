@@ -49,6 +49,8 @@ pasar a producción. Mientras haya un modelo de Mongoose en uso, `MONGODB_URI` t
 
 | Puente y OpenClaw: claves del Bridge (`BridgeApiKey`) y clientes de OpenClaw (`OpenClawClient`): rutas `bridge`, `bridgeAdmin` y `openclaw`, servicio `payment-openclaw-bridge` | 2026-11-29 | Tablas `bridge_api_keys` y `openclaw_clients` (migración 029, que además añade `api_key_id`/`synced_by` a `bridge_synced_items` y `api_key_id`/`current_location` a `bridge_shipments`), `models/pg/BridgeApiKey.js` y `models/pg/OpenClawClient.js`, `middleware/openclawKey.js`; borrados los dos modelos de Mongoose. Migración 030 (plataforma de pedidos abierta, estados nuevos), `models/pg/BridgeOrder.js` ampliado, `bridge/adapters/itemStore.js`; adaptadores (Vinted, Airbnb, Maersk), `bridge/core/bridgeCore.js` y `routes/developer/revenue.routes.js` sobre Postgres. 45 casos contra Postgres real (`tests/integration/bridge-pg.test.js`) y, sin base en el CI, `tests/openclawKey.test.js` (10) y los tests del puente (`bridge.core`, `bridge.adapters`, `payment-bridge-wiring`). |
 
+| Consola de desarrollador: claves de API (`ApiKey`, `controllers/developerConsole.controller.js`) | 2026-11-29 | Migración 031 (la clave deja de guardarse: `key` pasa a NULL y se añade `key_prefix`; índice único por `key_hash`), `models/pg/ApiKey.js` ampliado, `config/sectorPermissions.js`, `utils/webhookUrl.js`; el controlador sin la rama de Mongo ni el `Map` en memoria. 46 casos contra Postgres real (`tests/integration/developer-console-pg.test.js`) y los de configuración sin base en el CI (`tests/developerConsole.test.js`). |
+
 **Lo que se encontró al migrar el feed y los compartidos (varios son vulnerabilidades):**
 - **Suplantación:** crear un post, dar «me gusta» y comentar tomaban el `author` del cuerpo **sin exigir sesión**: cualquiera podía publicar, comentar o dar like en nombre de
   cualquier dirección. Ahora exigen sesión y el autor es la wallet (o el usuario) del token; el `author` del cuerpo se ignora. El frontend (`lib/api.js`) ya envía el token.
@@ -213,6 +215,25 @@ clientes de OpenClaw provisionados en Mongo no se copian (se reprovisionan al re
 Borrados los modelos de Mongoose `BridgeOrder`, `BridgeShipment` y `BridgeSyncedItem` (nadie del repositorio los importaba ya).
 
 **Pendiente del puente:** `routes/logistics.routes.js` y `models/LogisticsShipment.model.js` (Mongo), que son el módulo de logística, no el puente.
+
+**Lo que se encontró al migrar la consola de desarrollador (varios son vulnerabilidades):**
+- **Las claves se guardaban en claro:** `api_keys.key` (UNIQUE NOT NULL) tenía la clave COMPLETA además del hash, y ningún código la leía (el gateway valida por `key_hash`). Una copia de la tabla daba acceso a todas
+  las integraciones. La migración 031 borra el valor en claro de las filas existentes (deja el prefijo para el panel) y la clave sólo se ve al crearla o rotarla. **Las claves siguen funcionando:** se validan por hash.
+- **Las claves de la consola no servían para nada:** sin Mongo (el caso real) se guardaban en un `Map` en memoria: se perdían al reiniciar y el gateway, que valida contra `api_keys`, no las reconocía. Con Mongo, el controlador
+  llamaba a `countDocuments`/`find` sobre el modelo pg, que no los tiene. Y un usuario sin identidad actuaba como `mock-admin-id`. Ahora hay una sola vía sobre Postgres y siempre con usuario autenticado
+  (un id de token que no sea un UUID de usuario da 401).
+- **Escalada de permisos:** `permissions` se guardaba tal como llegaba: un desarrollador podía darse `payments:swap`, `gov:vote:cast`… Ahora sólo se admiten los scopes de su sector (la misma lista que rellena el formulario;
+  un test la compara con el frontend), y el sector tiene que ser uno conocido (antes iba dentro del texto de la clave).
+- **Límites de uso elegidos por el propio usuario:** `rateLimit` del cuerpo se guardaba sin tope. Ahora un usuario sólo puede bajarlos respecto al valor por defecto; el administrador puede subirlos.
+- **SSRF en los webhooks:** la URL sólo pasaba por `new URL()`. Ahora hace falta https, sin credenciales y sin destinos internos (loopback, redes privadas, 169.254.x/metadatos, IPv6 local, IP en decimal/hex). Es la primera
+  barrera: quien envíe el webhook tiene que volver a comprobar la IP a la que resuelve el nombre.
+- **Los secretos de los webhooks salían en cada listado** (GET de la clave y de los webhooks). Ahora sólo se ven al crear el webhook.
+- **Límite de claves salteable:** contar y crear eran dos pasos, y peticiones simultáneas superaban el máximo de 10 (50 el administrador). Ahora es una transacción con un bloqueo por usuario: 16 creaciones simultáneas dejan exactamente 10.
+- Un `PUT` podía poner `status: 'revoked'` o reactivar una clave revocada; ahora sólo `active`/`suspended`, y una clave revocada no se puede editar, rotar ni probar. Altas simultáneas de webhooks se pisaban (leer-modificar-guardar);
+  ahora son atómicas, con un máximo de 20 por clave.
+- `GET /api/developer/usage-stats/:address` es público (sin sesión) y buscaba por un campo `owner` que el modelo pg no tiene; ahora suma las claves vivas de la wallet (`users.wallet_address`) y exige una dirección válida.
+
+**Para producción (consola):** aplicar la migración 031 antes de desplegar. Es irreversible por diseño (borra las claves en claro); las claves existentes siguen siendo válidas.
 
 **Lo que se encontró al migrar afiliados y leads B2B:**
 - `/api/affiliate/me` leía y escribía `user.affiliate.referralCode`, un campo de Mongo que el usuario de Postgres no tiene (el código vive en

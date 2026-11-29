@@ -1,32 +1,62 @@
 const ApiKey = require('../models/pg/ApiKey');
 const ErrorResponse = require('../utils/errorResponse');
 const asyncHandler = require('../middleware/async');
-const mongoose = require('mongoose');
-const db = require('../database/inMemoryDB');
-const crypto = require('crypto');
-const { v4: uuidv4 } = require('uuid');
-
-// Helper para verificar conexión a DB
-const isMongoConnected = () => mongoose.connection.readyState === 1;
+const { sectorValido, permisosNoPermitidos } = require('../config/sectorPermissions');
+const { validarUrlWebhook } = require('../utils/webhookUrl');
+const logger = require('../utils/logger');
 
 /**
- * ¿La clave es del usuario autenticado (o es administrador)? Rotar, revocar, probar y ver estadísticas o webhooks de una clave ajena eran posibles
- * para cualquier usuario con sesión (no se comprobaba la propiedad) y la rotación devolvía la clave nueva completa: toma de control de la clave.
+ * Consola de desarrollador: claves de API de cada usuario. Persistencia: PostgreSQL (`api_keys`, models/pg/ApiKey).
+ *
+ * Antes tenía dos ramas: una para Mongo (que llamaba a métodos de Mongoose sobre el modelo pg, que no existen) y un `Map` en memoria
+ * cuando Mongo no estaba. Con el `Map`, las claves se perdían al reiniciar, no las reconocía el gateway (que valida contra `api_keys`) y
+ * un usuario sin identidad actuaba como `mock-admin-id`. Ahora hay una sola vía, siempre con un usuario autenticado.
+ *
+ * La clave completa NO se guarda (migración 031): se muestra una única vez al crearla o rotarla.
+ */
+
+const MAX_CLAVES = { user: 10, admin: 50 };
+const LIMITE_POR_DEFECTO = { requestsPerMinute: 60, requestsPerDay: 10000 };
+const ENTORNOS = ['development', 'production'];
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const esAdmin = (req) => String(req.user?.role || '').toLowerCase() === 'admin';
+const usuarioId = (req) => {
+    const id = String(req.user?.id || req.user?._id || '');
+    return UUID.test(id) ? id : null;
+};
+
+/**
+ * ¿La clave es del usuario autenticado (o es administrador)? Rotar, revocar, probar y ver estadísticas o webhooks de una clave ajena eran
+ * posibles para cualquier usuario con sesión (no se comprobaba la propiedad) y la rotación devolvía la clave nueva completa: toma de control.
  */
 const esPropietario = (apiKey, req) => {
-    const yo = String((req.user && (req.user.id || req.user._id)) || '');
-    return !!yo && (String(apiKey.user) === yo || (req.user && req.user.role === 'admin'));
+    const yo = usuarioId(req);
+    return (!!yo && String(apiKey.user) === yo) || esAdmin(req);
 };
 
+/** Carga la clave y comprueba existencia (una revocada cuenta como inexistente) y propiedad. Lanza ErrorResponse si no procede. */
+async function cargarPropia(req, id = req.params.id) {
+    const row = await ApiKey.findById(id);
+    if (!row || row.status === 'revoked') throw new ErrorResponse('API Key no encontrada', 404);
+    const apiKey = ApiKey.toApi(row);
+    if (!esPropietario(apiKey, req)) throw new ErrorResponse('No autorizado', 403);
+    return { row, apiKey };
+}
 
-// Helper para generar key sin modelo
-const generateKey = (environment, sector) => {
-    const prefix = environment === 'production' ? 'bzh_live' : 'bzh_test';
-    const randomPart = crypto.randomBytes(24).toString('hex');
-    return `${prefix}_${sector}_${randomPart}`;
-};
+function exigirUsuario(req) {
+    const id = usuarioId(req);
+    if (!id) throw new ErrorResponse('Sesión no válida', 401);
+    return id;
+}
 
-const hashKey = (key) => crypto.createHash('sha256').update(key).digest('hex');
+/** Los errores de validación del modelo son del cliente (400); el resto se registra y no expone el mensaje interno. */
+function aErrorResponse(err, mensaje) {
+    if (err instanceof ErrorResponse) return err;
+    if (err && err.code === 'VALIDATION') return new ErrorResponse(err.message, 400);
+    logger.error({ err }, `Developer console: ${mensaje}`);
+    return new ErrorResponse(mensaje, 500);
+}
 
 /**
  * @desc    Crear nueva API Key
@@ -35,93 +65,53 @@ const hashKey = (key) => crypto.createHash('sha256').update(key).digest('hex');
  */
 exports.createApiKey = asyncHandler(async (req, res, next) => {
     try {
-        const { name, description, sector, permissions, environment, rateLimit } = req.body;
-        const userId = req.user?.id || 'mock-admin-id';
+        const userId = exigirUsuario(req);
+        const { name, description, sector, permissions, environment, rateLimit } = req.body || {};
 
         // Validación básica
-        if (!name || !sector) {
-            return next(new ErrorResponse('Nombre y sector son requeridos', 400));
+        if (!name || !sector) return next(new ErrorResponse('Nombre y sector son requeridos', 400));
+        if (typeof name !== 'string' || !name.trim() || name.length > 100) return next(new ErrorResponse('El nombre debe tener entre 1 y 100 caracteres', 400));
+        if (description !== undefined && description !== null && (typeof description !== 'string' || description.length > 500)) {
+            return next(new ErrorResponse('La descripción no puede superar 500 caracteres', 400));
         }
+        if (!sectorValido(sector)) return next(new ErrorResponse('Sector no válido', 400));
+        const entorno = environment || 'development';
+        if (!ENTORNOS.includes(entorno)) return next(new ErrorResponse(`environment debe ser: ${ENTORNOS.join(', ')}`, 400));
 
-        let responseData;
-        let fullKey;
+        // Sólo scopes de su sector: antes se guardaban los del cuerpo tal cual (un desarrollador podía darse `payments:swap` o `gov:vote:cast`).
+        if (permissions !== undefined && !Array.isArray(permissions)) return next(new ErrorResponse('permissions debe ser una lista', 400));
+        const permisos = permissions === undefined ? [] : permissions;
+        const ajenos = permisosNoPermitidos(sector, permisos);
+        if (ajenos.length) return next(new ErrorResponse(`Permisos no válidos para el sector ${sector}: ${ajenos.join(', ')}`, 400));
 
-        if (isMongoConnected()) {
-            // --- MOMGODB IMPLEMENTATION ---
-
-            // Limitar número de API Keys por usuario
-            const existingKeys = await ApiKey.countDocuments({
-                user: userId,
-                status: { $ne: 'revoked' }
-            });
-
-            const maxKeys = req.user?.role === 'admin' ? 50 : 10;
-            if (existingKeys >= maxKeys) {
-                return next(new ErrorResponse(`Has alcanzado el límite de ${maxKeys} API Keys`, 403));
+        // Límites de uso: un usuario sólo puede BAJARLOS respecto al valor por defecto (antes se guardaba cualquier cifra del cuerpo).
+        let limite = { ...LIMITE_POR_DEFECTO };
+        if (rateLimit !== undefined && rateLimit !== null) {
+            for (const campo of ['requestsPerMinute', 'requestsPerDay']) {
+                const v = rateLimit[campo];
+                if (v === undefined) continue;
+                if (!Number.isInteger(v) || v < 1 || (!esAdmin(req) && v > LIMITE_POR_DEFECTO[campo])) {
+                    return next(new ErrorResponse(`${campo} debe ser un entero entre 1 y ${esAdmin(req) ? 'un valor razonable' : LIMITE_POR_DEFECTO[campo]}`, 400));
+                }
+                limite[campo] = v;
             }
-
-            const key = ApiKey.generateKey(userId, sector, environment || 'development');
-            const keyHash = ApiKey.hashKey(key);
-
-            const apiKey = await ApiKey.create({
-                name,
-                description,
-                sector,
-                key,
-                keyHash,
-                user: userId,
-                permissions: permissions || [],
-                environment: environment || 'development',
-                rateLimit: rateLimit || {}
-            });
-
-            responseData = apiKey.toJSON();
-            fullKey = key;
-
-        } else {
-            // --- IN-MEMORY FALLBACK ---
-            console.warn('⚠️ MongoDB not connected. Using In-Memory Store for API Key.');
-
-            const existingKeys = Array.from(db.apiKeys.values()).filter(k => k.user === userId && k.status !== 'revoked').length;
-            if (existingKeys >= 10) return next(new ErrorResponse('Límite de API Keys alcanzado (In-Memory)', 403));
-
-            const key = generateKey(environment, sector);
-            const keyHash = hashKey(key);
-
-            const newApiKey = {
-                _id: uuidv4(),
-                name,
-                description,
-                sector,
-                keyHash, // Store hash, not key
-                user: userId,
-                permissions: permissions || [],
-                environment: environment || 'development',
-                status: 'active',
-                usage: { totalRequests: 0, requestsToday: 0, requestsThisMonth: 0, lastUsed: null },
-                rateLimit: rateLimit || { requestsPerMinute: 60, requestsPerDay: 10000 },
-                createdAt: new Date(),
-                updatedAt: new Date()
-            };
-
-            db.apiKeys.set(newApiKey._id, newApiKey);
-
-            responseData = { ...newApiKey };
-            fullKey = key;
         }
 
-        // Respuesta común
-        responseData.key = fullKey; // Mostrar clave completa SOLO AQUI
+        const key = ApiKey.generateKey(userId, sector, entorno);
+        const max = esAdmin(req) ? MAX_CLAVES.admin : MAX_CLAVES.user;
+        const resultado = await ApiKey.createWithLimit({
+            userId, name: name.trim(), description, sector, key, permissions: permisos, environment: entorno, rateLimit: limite
+        }, max);
+        if (resultado.limite) return next(new ErrorResponse(`Has alcanzado el límite de ${max} API Keys`, 403));
 
         res.status(201).json({
             success: true,
-            data: responseData,
+            data: { ...ApiKey.toApi(resultado.row), key }, // clave completa SOLO aquí
             message: '⚠️ Guarda esta clave. No podrás verla nuevamente.'
         });
-
     } catch (error) {
-        console.error('❌ Error creating API Key:', error);
-        return next(new ErrorResponse('Error al crear API Key: ' + error.message, 500));
+        if (error.code === '23503') return next(new ErrorResponse('Usuario no válido', 403));
+        return next(aErrorResponse(error, 'Error al crear API Key'));
     }
 });
 
@@ -132,31 +122,11 @@ exports.createApiKey = asyncHandler(async (req, res, next) => {
  */
 exports.getApiKeys = asyncHandler(async (req, res, next) => {
     try {
-        const userId = req.user?.id || 'mock-admin-id';
-        let apiKeys;
-
-        if (isMongoConnected()) {
-            apiKeys = await ApiKey.find({
-                user: userId,
-                status: { $ne: 'revoked' }
-            })
-                .select('-keyHash')
-                .sort('-createdAt');
-        } else {
-            apiKeys = Array.from(db.apiKeys.values())
-                .filter(k => k.user === userId && k.status !== 'revoked')
-                .sort((a, b) => b.createdAt - a.createdAt);
-        }
-
-        res.status(200).json({
-            success: true,
-            count: apiKeys.length,
-            data: apiKeys
-        });
-
+        const userId = exigirUsuario(req);
+        const apiKeys = (await ApiKey.listForUser(userId)).map(ApiKey.toApi);
+        res.status(200).json({ success: true, count: apiKeys.length, data: apiKeys });
     } catch (error) {
-        console.error('❌ Error getting API Keys:', error);
-        return next(new ErrorResponse('Error al obtener API Keys: ' + error.message, 500));
+        return next(aErrorResponse(error, 'Error al obtener API Keys'));
     }
 });
 
@@ -167,33 +137,10 @@ exports.getApiKeys = asyncHandler(async (req, res, next) => {
  */
 exports.getApiKeyById = asyncHandler(async (req, res, next) => {
     try {
-        const userId = req.user?.id || 'mock-admin-id';
-        let apiKey;
-
-        if (isMongoConnected()) {
-            apiKey = await ApiKey.findById(req.params.id).select('-keyHash');
-        } else {
-            apiKey = db.apiKeys.get(req.params.id);
-        }
-
-        if (!apiKey) {
-            return next(new ErrorResponse('API Key no encontrada', 404));
-        }
-
-        // Autenticación In-Memory simplificada: Asumimos mock-admin-id si no hay auth real
-        const keyOwner = apiKey.user.toString();
-        if (keyOwner !== userId && req.user?.role !== 'admin') {
-            return next(new ErrorResponse('No autorizado', 403));
-        }
-
-        res.status(200).json({
-            success: true,
-            data: apiKey
-        });
-
+        const { apiKey } = await cargarPropia(req);
+        res.status(200).json({ success: true, data: apiKey });
     } catch (error) {
-        console.error('❌ Error getting API Key by ID:', error);
-        return next(new ErrorResponse('Error al obtener API Key: ' + error.message, 500));
+        return next(aErrorResponse(error, 'Error al obtener API Key'));
     }
 });
 
@@ -203,37 +150,29 @@ exports.getApiKeyById = asyncHandler(async (req, res, next) => {
  * @access  Private
  */
 exports.updateApiKey = asyncHandler(async (req, res, next) => {
-    const userId = req.user?.id || 'mock-admin-id';
-    const allowedFields = ['name', 'description', 'permissions', 'status', 'rateLimit', 'webhooks', 'ipWhitelist'];
-    let apiKey;
+    try {
+        const { row } = await cargarPropia(req);
+        const body = req.body || {};
 
-    if (isMongoConnected()) {
-        apiKey = await ApiKey.findById(req.params.id);
-        if (!apiKey) return next(new ErrorResponse('API Key no encontrada', 404));
-        if (apiKey.user.toString() !== userId && req.user?.role !== 'admin') return next(new ErrorResponse('No autorizado', 403));
+        // Sólo scopes del sector de la clave, y límites que no superen el valor por defecto (salvo administrador).
+        if (body.permissions !== undefined) {
+            const ajenos = permisosNoPermitidos(row.sector, body.permissions);
+            if (ajenos.length) return next(new ErrorResponse(`Permisos no válidos para el sector ${row.sector}: ${ajenos.join(', ')}`, 400));
+        }
+        if (body.rateLimit && !esAdmin(req)) {
+            for (const campo of ['requestsPerMinute', 'requestsPerDay']) {
+                if (body.rateLimit[campo] !== undefined && body.rateLimit[campo] > LIMITE_POR_DEFECTO[campo]) {
+                    return next(new ErrorResponse(`${campo} no puede superar ${LIMITE_POR_DEFECTO[campo]}`, 400));
+                }
+            }
+        }
 
-        const updateFields = {};
-        allowedFields.forEach(field => {
-            if (req.body[field] !== undefined) updateFields[field] = req.body[field];
-        });
-
-        apiKey = await ApiKey.findByIdAndUpdate(req.params.id, updateFields, { new: true, runValidators: true }).select('-keyHash');
-    } else {
-        apiKey = db.apiKeys.get(req.params.id);
-        if (!apiKey) return next(new ErrorResponse('API Key no encontrada', 404));
-        if (apiKey.user !== userId && req.user?.role !== 'admin') return next(new ErrorResponse('No autorizado', 403));
-
-        allowedFields.forEach(field => {
-            if (req.body[field] !== undefined) apiKey[field] = req.body[field];
-        });
-        apiKey.updatedAt = new Date();
-        db.apiKeys.set(apiKey._id, apiKey);
+        const updated = await ApiKey.updateFields(row.id, body);
+        if (!updated) return next(new ErrorResponse('API Key no encontrada', 404));
+        res.status(200).json({ success: true, data: ApiKey.toApi(updated) });
+    } catch (error) {
+        return next(aErrorResponse(error, 'Error al actualizar API Key'));
     }
-
-    res.status(200).json({
-        success: true,
-        data: apiKey
-    });
 });
 
 /**
@@ -242,31 +181,13 @@ exports.updateApiKey = asyncHandler(async (req, res, next) => {
  * @access  Private
  */
 exports.deleteApiKey = asyncHandler(async (req, res, next) => {
-    const userId = req.user?.id || 'mock-admin-id';
-
-    if (isMongoConnected()) {
-        const apiKey = await ApiKey.findById(req.params.id);
-        if (!apiKey) return next(new ErrorResponse('API Key no encontrada', 404));
-        if (!esPropietario(apiKey, req)) return next(new ErrorResponse('No autorizado', 403));
-
-        // Soft delete
-        apiKey.status = 'revoked';
-        await apiKey.save();
-    } else {
-        const apiKey = db.apiKeys.get(req.params.id);
-        if (!apiKey) return next(new ErrorResponse('API Key no encontrada', 404));
-        if (!esPropietario(apiKey, req)) return next(new ErrorResponse('No autorizado', 403));
-
-        apiKey.status = 'revoked';
-        apiKey.updatedAt = new Date();
-        db.apiKeys.set(apiKey._id, apiKey);
+    try {
+        const { row } = await cargarPropia(req);
+        await ApiKey.revokeById(row.id); // soft delete
+        res.status(200).json({ success: true, data: {}, message: 'API Key revocada exitosamente' });
+    } catch (error) {
+        return next(aErrorResponse(error, 'Error al revocar API Key'));
     }
-
-    res.status(200).json({
-        success: true,
-        data: {},
-        message: 'API Key revocada exitosamente'
-    });
 });
 
 /**
@@ -275,38 +196,18 @@ exports.deleteApiKey = asyncHandler(async (req, res, next) => {
  * @access  Private
  */
 exports.rotateApiKey = asyncHandler(async (req, res, next) => {
-    const userId = req.user?.id || 'mock-admin-id';
-    let responseData;
-    let newKey;
-
-    if (isMongoConnected()) {
-        const apiKey = await ApiKey.findById(req.params.id);
-        if (!apiKey) return next(new ErrorResponse('API Key no encontrada', 404));
-        if (!esPropietario(apiKey, req)) return next(new ErrorResponse('No autorizado', 403));
-
-        newKey = await apiKey.rotateKey(); // Implementado en el modelo
-        responseData = apiKey.toJSON();
-    } else {
-        const apiKey = db.apiKeys.get(req.params.id);
-        if (!apiKey) return next(new ErrorResponse('API Key no encontrada', 404));
-        if (!esPropietario(apiKey, req)) return next(new ErrorResponse('No autorizado', 403));
-
-        newKey = generateKey(apiKey.environment, apiKey.sector);
-        apiKey.keyHash = hashKey(newKey);
-        apiKey.lastRotated = new Date();
-        apiKey.updatedAt = new Date();
-        db.apiKeys.set(apiKey._id, apiKey);
-
-        responseData = { ...apiKey };
+    try {
+        const { row } = await cargarPropia(req);
+        const rotada = await ApiKey.rotate(row.id);
+        if (!rotada) return next(new ErrorResponse('API Key no encontrada', 404));
+        res.status(200).json({
+            success: true,
+            data: { ...ApiKey.toApi(rotada.row), key: rotada.key }, // devolver la clave completa, una sola vez
+            message: '⚠️ Nueva clave generada. Actualiza tu aplicación.'
+        });
+    } catch (error) {
+        return next(aErrorResponse(error, 'Error al rotar API Key'));
     }
-
-    responseData.key = newKey; // Devolver clave completa
-
-    res.status(200).json({
-        success: true,
-        data: responseData,
-        message: '⚠️ Nueva clave generada. Actualiza tu aplicación.'
-    });
 });
 
 /**
@@ -315,24 +216,12 @@ exports.rotateApiKey = asyncHandler(async (req, res, next) => {
  * @access  Private
  */
 exports.getApiKeyUsageStats = asyncHandler(async (req, res, next) => {
-    // Implementación simplificada
-    const userId = req.user?.id || 'mock-admin-id';
-    let stats;
-
-    if (isMongoConnected()) {
-        const apiKey = await ApiKey.findById(req.params.id);
-        if (!apiKey) return next(new ErrorResponse('Not found', 404));
-        if (!esPropietario(apiKey, req)) return next(new ErrorResponse('No autorizado', 403));
-        stats = apiKey.usage;
-        stats.rateLimit = apiKey.rateLimit;
-    } else {
-        const apiKey = db.apiKeys.get(req.params.id);
-        if (!apiKey) return next(new ErrorResponse('Not found', 404));
-        if (!esPropietario(apiKey, req)) return next(new ErrorResponse('No autorizado', 403));
-        stats = { ...apiKey.usage, rateLimit: apiKey.rateLimit };
+    try {
+        const { apiKey } = await cargarPropia(req);
+        res.status(200).json({ success: true, data: { ...apiKey.usage, rateLimit: apiKey.rateLimit } });
+    } catch (error) {
+        return next(aErrorResponse(error, 'Error al obtener el uso de la API Key'));
     }
-
-    res.status(200).json({ success: true, data: stats });
 });
 
 /**
@@ -341,46 +230,32 @@ exports.getApiKeyUsageStats = asyncHandler(async (req, res, next) => {
  * @access  Private
  */
 exports.testApiKey = asyncHandler(async (req, res, next) => {
-    const userId = req.user?.id || 'mock-admin-id';
-    let apiKey;
+    try {
+        const { apiKey } = await cargarPropia(req);
+        const { endpoint, permission } = req.body || {};
 
-    if (isMongoConnected()) {
-        apiKey = await ApiKey.findById(req.params.id);
-    } else {
-        apiKey = db.apiKeys.get(req.params.id);
-    }
-
-    if (!apiKey) return next(new ErrorResponse('API Key no encontrada', 404));
-    if (!esPropietario(apiKey, req)) return next(new ErrorResponse('No autorizado', 403));
-
-    // In-memory helper for permission check
-    const hasPermission = (permission) => apiKey.permissions.includes(permission);
-
-    const { endpoint, permission } = req.body;
-
-    if (apiKey.status !== 'active') {
-        return res.status(200).json({
-            success: false,
-            test: { status: 'failed', reason: `API Key está ${apiKey.status}` }
-        });
-    }
-
-    if (permission && !hasPermission(permission)) {
-        return res.status(200).json({
-            success: false,
-            test: { status: 'failed', reason: `Permiso '${permission}' no otorgado` }
-        });
-    }
-
-    res.status(200).json({
-        success: true,
-        test: {
-            status: 'success',
-            message: 'API Key es válida y funcional',
-            endpoint: endpoint || 'N/A',
-            permissions: apiKey.permissions
+        if (apiKey.status !== 'active') {
+            return res.status(200).json({ success: false, test: { status: 'failed', reason: `API Key está ${apiKey.status}` } });
         }
-    });
+        if (apiKey.expiresAt && new Date(apiKey.expiresAt).getTime() < Date.now()) {
+            return res.status(200).json({ success: false, test: { status: 'failed', reason: 'API Key caducada' } });
+        }
+        if (permission && !apiKey.permissions.includes(permission)) {
+            return res.status(200).json({ success: false, test: { status: 'failed', reason: `Permiso '${permission}' no otorgado` } });
+        }
+
+        res.status(200).json({
+            success: true,
+            test: {
+                status: 'success',
+                message: 'API Key es válida y funcional',
+                endpoint: typeof endpoint === 'string' ? endpoint.slice(0, 200) : 'N/A',
+                permissions: apiKey.permissions
+            }
+        });
+    } catch (error) {
+        return next(aErrorResponse(error, 'Error al probar la API Key'));
+    }
 });
 
 /**
@@ -389,71 +264,27 @@ exports.testApiKey = asyncHandler(async (req, res, next) => {
  * @access  Private
  */
 exports.addWebhook = asyncHandler(async (req, res, next) => {
-    const userId = req.user?.id || 'mock-admin-id';
-    const { url, events, secret } = req.body;
-
-    // Validación básica
-    if (!url || !events || events.length === 0) {
-        return next(new ErrorResponse('URL y eventos son requeridos', 400));
-    }
-
-    // Validar formato de URL
     try {
-        new URL(url);
-    } catch (e) {
-        return next(new ErrorResponse('URL inválida', 400));
-    }
+        const { url, events, secret } = req.body || {};
 
-    let apiKey;
-
-    if (isMongoConnected()) {
-        apiKey = await ApiKey.findById(req.params.id);
-        if (!apiKey) return next(new ErrorResponse('API Key no encontrada', 404));
-        if (apiKey.user.toString() !== userId && req.user?.role !== 'admin') {
-            return next(new ErrorResponse('No autorizado', 403));
+        // Validación básica
+        if (!url || !Array.isArray(events) || events.length === 0) return next(new ErrorResponse('URL y eventos son requeridos', 400));
+        if (events.length > 50 || events.some((e) => typeof e !== 'string' || !e || e.length > 100)) return next(new ErrorResponse('eventos no válidos', 400));
+        if (secret !== undefined && (typeof secret !== 'string' || secret.length < 16 || secret.length > 200)) {
+            return next(new ErrorResponse('El secreto debe tener entre 16 y 200 caracteres', 400));
         }
+        // La URL no puede apuntar a la red interna (SSRF): antes bastaba con que `new URL()` la aceptara.
+        const mala = validarUrlWebhook(url);
+        if (mala) return next(new ErrorResponse(mala, 400));
 
-        // Agregar webhook
-        const webhook = {
-            url,
-            events,
-            secret: secret || crypto.randomBytes(32).toString('hex'),
-            active: true
-        };
+        const { row } = await cargarPropia(req);
+        const webhook = await ApiKey.addWebhook(row.id, { url, events, secret });
+        if (!webhook) return next(new ErrorResponse('API Key no encontrada', 404));
+        if (webhook.limite) return next(new ErrorResponse('Máximo 20 webhooks por clave', 403));
 
-        apiKey.webhooks.push(webhook);
-        await apiKey.save();
-
-        res.status(201).json({
-            success: true,
-            data: webhook,
-            message: 'Webhook agregado exitosamente'
-        });
-    } else {
-        apiKey = db.apiKeys.get(req.params.id);
-        if (!apiKey) return next(new ErrorResponse('API Key no encontrada', 404));
-        if (apiKey.user !== userId && req.user?.role !== 'admin') {
-            return next(new ErrorResponse('No autorizado', 403));
-        }
-
-        const webhook = {
-            id: uuidv4(),
-            url,
-            events,
-            secret: secret || crypto.randomBytes(32).toString('hex'),
-            active: true
-        };
-
-        if (!apiKey.webhooks) apiKey.webhooks = [];
-        apiKey.webhooks.push(webhook);
-        apiKey.updatedAt = new Date();
-        db.apiKeys.set(apiKey._id, apiKey);
-
-        res.status(201).json({
-            success: true,
-            data: webhook,
-            message: 'Webhook agregado exitosamente'
-        });
+        res.status(201).json({ success: true, data: webhook, message: 'Webhook agregado exitosamente' }); // el secreto se ve sólo ahora
+    } catch (error) {
+        return next(aErrorResponse(error, 'Error al agregar el webhook'));
     }
 });
 
@@ -463,126 +294,43 @@ exports.addWebhook = asyncHandler(async (req, res, next) => {
  * @access  Private
  */
 exports.deleteWebhook = asyncHandler(async (req, res, next) => {
-    const userId = req.user?.id || 'mock-admin-id';
-    const { keyId, webhookId } = req.params;
-
-    if (isMongoConnected()) {
-        const apiKey = await ApiKey.findById(keyId);
-        if (!apiKey) return next(new ErrorResponse('API Key no encontrada', 404));
-        if (apiKey.user.toString() !== userId && req.user?.role !== 'admin') {
-            return next(new ErrorResponse('No autorizado', 403));
-        }
-
-        // Eliminar webhook
-        apiKey.webhooks = apiKey.webhooks.filter(w => w._id.toString() !== webhookId);
-        await apiKey.save();
-
-        res.status(200).json({
-            success: true,
-            message: 'Webhook eliminado exitosamente'
-        });
-    } else {
-        const apiKey = db.apiKeys.get(keyId);
-        if (!apiKey) return next(new ErrorResponse('API Key no encontrada', 404));
-        if (apiKey.user !== userId && req.user?.role !== 'admin') {
-            return next(new ErrorResponse('No autorizado', 403));
-        }
-
-        apiKey.webhooks = (apiKey.webhooks || []).filter(w => w.id !== webhookId);
-        apiKey.updatedAt = new Date();
-        db.apiKeys.set(apiKey._id, apiKey);
-
-        res.status(200).json({
-            success: true,
-            message: 'Webhook eliminado exitosamente'
-        });
+    try {
+        const { keyId, webhookId } = req.params;
+        const { row } = await cargarPropia(req, keyId);
+        const existia = await ApiKey.removeWebhook(row.id, webhookId);
+        if (!existia) return next(new ErrorResponse('Webhook no encontrado', 404));
+        res.status(200).json({ success: true, message: 'Webhook eliminado exitosamente' });
+    } catch (error) {
+        return next(aErrorResponse(error, 'Error al eliminar el webhook'));
     }
 });
 
 /**
- * @desc    Obtener webhooks de una API Key
+ * @desc    Obtener webhooks de una API Key (sin sus secretos: sólo se ven al crearlos)
  * @route   GET /api/developer/keys/:id/webhooks
  * @access  Private
  */
 exports.getWebhooks = asyncHandler(async (req, res, next) => {
-    const userId = req.user?.id || 'mock-admin-id';
-    let apiKey;
-
-    if (isMongoConnected()) {
-        apiKey = await ApiKey.findById(req.params.id);
-    } else {
-        apiKey = db.apiKeys.get(req.params.id);
+    try {
+        const { apiKey } = await cargarPropia(req);
+        res.status(200).json({ success: true, data: apiKey.webhooks });
+    } catch (error) {
+        return next(aErrorResponse(error, 'Error al obtener los webhooks'));
     }
-
-    if (!apiKey) return next(new ErrorResponse('API Key no encontrada', 404));
-    if (!esPropietario(apiKey, req)) return next(new ErrorResponse('No autorizado', 403));
-
-    res.status(200).json({
-        success: true,
-        data: apiKey.webhooks || []
-    });
 });
 
 /**
- * @desc    Obtener estadísticas agregadas de uso de todas las API Keys del usuario
+ * @desc    Obtener estadísticas agregadas de uso de todas las API Keys de una wallet
  * @route   GET /api/developer/usage-stats/:address
  * @access  Public (no requiere auth, usa address de wallet)
  */
 exports.getUsageStats = asyncHandler(async (req, res, next) => {
     const { address } = req.params;
+    if (!address || !/^0x[0-9a-fA-F]{40}$/.test(address)) return next(new ErrorResponse('Address de wallet requerida', 400));
 
-    if (!address) {
-        return next(new ErrorResponse('Address de wallet requerida', 400));
+    try {
+        res.json({ success: true, data: await ApiKey.usageByWallet(address) });
+    } catch (error) {
+        return next(aErrorResponse(error, 'Error al obtener las estadísticas de uso'));
     }
-
-    let apiKeys = [];
-
-    if (isMongoConnected()) {
-        // Buscar todas las API Keys del usuario por address (en lugar de user ID)
-        apiKeys = await ApiKey.find({
-            owner: address.toLowerCase(),
-            status: { $ne: 'revoked' }
-        });
-    } else {
-        // Buscar en memoria
-        apiKeys = Array.from(db.apiKeys.values()).filter(
-            k => k.owner && k.owner.toLowerCase() === address.toLowerCase() && k.status !== 'revoked'
-        );
-    }
-
-    if (apiKeys.length === 0) {
-        return res.json({
-            success: true,
-            data: {
-                requestsThisMonth: 0,
-                totalRequests: 0,
-                smartContractCalls: 0,
-                identityValidations: 0,
-                requestsToday: 0
-            }
-        });
-    }
-
-    // Agregar métricas de todas las keys
-    const stats = apiKeys.reduce((acc, key) => {
-        const usage = key.usage || {};
-        return {
-            requestsThisMonth: acc.requestsThisMonth + (usage.requestsThisMonth || 0),
-            totalRequests: acc.totalRequests + (usage.totalRequests || 0),
-            smartContractCalls: acc.smartContractCalls + (usage.smartContractCalls || 0),
-            identityValidations: acc.identityValidations + (usage.identityValidations || 0),
-            requestsToday: acc.requestsToday + (usage.requestsToday || 0)
-        };
-    }, {
-        requestsThisMonth: 0,
-        totalRequests: 0,
-        smartContractCalls: 0,
-        identityValidations: 0,
-        requestsToday: 0
-    });
-
-    res.json({
-        success: true,
-        data: stats
-    });
 });
