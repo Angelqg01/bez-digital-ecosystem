@@ -62,8 +62,8 @@ const METODOS_SEGUROS = new Set(['GET', 'HEAD', 'OPTIONS']);
  * navegador no adjunta nada por su cuenta y no hay CSRF posible. Sin Origin
  * (curl, scripts) se deja pasar: ahí no hay navegador que engañar.
  *
- * Se suma a SameSite=Lax, no lo sustituye. No se sube a Strict porque entonces
- * el enlace de acceso que llega por correo abriría el panel sin sesión.
+ * Se suma a SameSite=Strict (routes/admin-auth.js, adminCookieOptions), no lo
+ * sustituye: Strict lo aplica el navegador y esto lo comprueba el servidor.
  */
 function origenAjeno(req) {
   if (METODOS_SEGUROS.has(req.method)) return false;
