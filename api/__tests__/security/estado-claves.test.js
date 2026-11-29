@@ -105,3 +105,44 @@ describe('rotar-clave.py con las sondas nuevas', () => {
         expect(leer('.env')).toContain(`TELEGRAM_TOKEN_VENTAS=${TG2}`);          // otra variable de Telegram: intacta
     });
 });
+
+describe('estado-claves.py --vaciar-muertas', () => {
+    const copias = () => { const d = path.join(casa, 'secretos-bezhas'); return fs.existsSync(d) ? fs.readdirSync(d).flatMap((c) => fs.readdirSync(path.join(d, c)).map((f) => path.join(d, c, f))) : []; };
+
+    test('vacía sólo las que el proveedor rechaza, conserva el resto de líneas y hace copia de los originales', () => {
+        const r = estado(['--vaciar-muertas'], { SONDAS_SIMULAR: 'rechazada' });
+        expect(r.status).toBe(0);
+        expect(leer('.env')).toBe('TELEGRAM_BOT_TOKEN=\nTELEGRAM_TOKEN_VENTAS=\nGOOGLE_CLIENT_SECRET=your_google_client_secret\nGITHUB_CLIENT_SECRET=\n'
+            + `SMTP_PASS=${SMTP}\nETHERSCAN_API_KEY=\n`);              // SMTP no tiene sonda: se queda; la plantilla, también
+        expect(leer('api/.env')).toBe('TELEGRAM_BOT_TOKEN=\nETHERSCAN_API_KEY=\n');
+        expect(r.stdout).toMatch(/Vaciada TELEGRAM_BOT_TOKEN .* en 2 fichero/);
+        for (const secreto of [TG1, TG2, SCAN, SMTP]) expect(r.stdout + r.stderr).not.toContain(secreto);
+        const originales = copias().map((f) => fs.readFileSync(f, 'utf8')).join('\n');
+        expect(originales).toContain(TG1);                                // la copia conserva el valor antiguo
+        expect(fs.statSync(path.join(casa, 'secretos-bezhas')).mode & 0o777).toBe(0o700);
+        for (const f of copias()) expect(fs.statSync(f).mode & 0o777).toBe(0o600);
+    });
+
+    test('si el proveedor la acepta (ACTIVA) no toca nada: eso se rota, no se vacía', () => {
+        const antes = leer('.env') + leer('api/.env');
+        const r = estado(['--vaciar-muertas'], { SONDAS_SIMULAR: 'activa' });
+        expect(r.status).toBe(0);
+        expect(r.stdout).toMatch(/Ninguna muerta que vaciar/);
+        expect(leer('.env') + leer('api/.env')).toBe(antes);
+        expect(copias()).toEqual([]);
+    });
+
+    test('sin red no se puede vaciar (no habría comprobación) y no cambia nada', () => {
+        const antes = leer('.env');
+        const r = estado(['--vaciar-muertas', '--sin-red']);
+        expect(r.status).not.toBe(0);
+        expect(r.stderr).toMatch(/necesita comprobar con el proveedor/);
+        expect(leer('.env')).toBe(antes);
+    });
+
+    test('conserva los finales de línea CRLF y los valores entre comillas', () => {
+        escribir('win/.env', `X=1\r\nTELEGRAM_BOT_TOKEN="${TG1}"\r\nY=2\r\n`);
+        estado(['--vaciar-muertas'], { SONDAS_SIMULAR: 'rechazada' });
+        expect(leer('win/.env')).toBe('X=1\r\nTELEGRAM_BOT_TOKEN=""\r\nY=2\r\n');
+    });
+});

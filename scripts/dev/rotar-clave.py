@@ -100,6 +100,7 @@ def main():
 
     destino = os.path.expanduser(f'~/secretos-bezhas/rotacion-{datetime.date.today().isoformat()}')
     os.makedirs(destino, mode=0o700, exist_ok=True)
+    os.chmod(os.path.dirname(destino), 0o700)   # makedirs sólo aplica el modo a la carpeta final: el padre ~/secretos-bezhas también tiene que ser privado
     os.chmod(destino, 0o700)
     for f in afectados:
         copia = os.path.join(destino, f.replace('/', '__') + f'.antes-{nombre}')

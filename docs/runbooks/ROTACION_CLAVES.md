@@ -32,6 +32,10 @@ Verificado: Redis exige la clave nueva, la API, el MCP core y business-ops arran
   - Con valor: `TELEGRAM_BOT_TOKEN` (**2 valores distintos**, en 8 ficheros) y `TELEGRAM_TOKEN_DEVOPS/DIRECTOR/FINANCE/LEGAL/MARKETING` (2 ficheros cada uno); `GITHUB_CLIENT_SECRET`, `GOOGLE_CLIENT_SECRET`, `LINKEDIN_CLIENT_SECRET` (3 ficheros cada uno); `HUBSPOT_ACCESS_TOKEN` (1); `ETHERSCAN_API_KEY` y `POLYGONSCAN_API_KEY` (**el mismo valor**, 1 fichero).
   - Vacías o de plantilla (nada que revocar): `FACEBOOK_APP_SECRET`, `LINKEDIN_ACCESS_TOKEN`, `MOONPAY_SECRET_KEY`, `PINATA_API_KEY`, `PINATA_SECRET_KEY`, `SMTP_PASS`, `X_CLIENT_SECRET`.
   - Para saber cuáles siguen vivas: `python3 scripts/dev/estado-claves.py` (llama a cada proveedor con la propia clave, sólo lecturas). GitHub, Google y LinkedIn no tienen sonda: se miran en su panel.
+  - **Resultado de la comprobación del 2026-11-29:**
+    - **ACTIVAS, a revocar y reemplazar (6):** `TELEGRAM_BOT_TOKEN` (el valor de 5 ficheros) y `TELEGRAM_TOKEN_DEVOPS`, `_DIRECTOR`, `_FINANCE`, `_LEGAL`, `_MARKETING`. En BotFather: `/mybots` → el bot → API Token → **Revoke current token**, y `python3 scripts/dev/rotar-clave.py NOMBRE` con el nuevo; después Secret Manager y reiniciar el servicio que lo usa (`messaging-mcp`, OPERANT, los agentes por departamento).
+    - **Muertas (el proveedor las rechaza):** `ETHERSCAN_API_KEY` y `POLYGONSCAN_API_KEY` (el mismo valor; clave inválida), `HUBSPOT_ACCESS_TOKEN` (HTTP 401) y el segundo valor de `TELEGRAM_BOT_TOKEN` (2 ficheros, HTTP 404: el bot ya no existe). Se pueden dejar en blanco con `python3 scripts/dev/estado-claves.py --vaciar-muertas` (copia en `~/secretos-bezhas`; sólo vacía las rechazadas de forma definitiva). Si se necesitan, crear claves nuevas.
+    - **Sin sonda, a mirar en el panel de cada proveedor:** `GITHUB_CLIENT_SECRET`, `GOOGLE_CLIENT_SECRET`, `LINKEDIN_CLIENT_SECRET` (3 ficheros cada uno; si la app OAuth ya no se usa, borrar la app).
 
 ## Pendiente: lo hace el propietario en cada proveedor
 
