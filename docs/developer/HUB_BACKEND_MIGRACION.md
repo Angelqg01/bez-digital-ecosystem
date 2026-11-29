@@ -53,6 +53,8 @@ pasar a producción. Mientras haya un modelo de Mongoose en uso, `MONGODB_URI` t
 
 | Perfil y actividad de usuario (`routes/users.routes.js`) y el modelo `User` de Postgres | 2026-11-29 | Migración 032 (columnas `first_name`, `last_name`, `interests`; tablas `user_stats` y `user_activity`; índice único de `username` sin distinguir mayúsculas), `models/pg/UserActivity.js`, `User.findProfileByWallet/updateProfile`, `findById` encadenable y `save()` corregido; `lib/validations/user.validation.js`. 35 casos contra Postgres real (`tests/integration/users-pg.test.js`). |
 
+| Administración de usuarios, roles y baneo (`routes/admin.users.routes.js`, `middleware/auth.middleware.js`, `middleware/authAdmin.js`) | 2026-11-29 | Migración 033 (`is_banned`, `banned_at`, `ban_reason`, `banned_by`, `is_verified`), `config/userRoles.js` (modelo de roles), `User.listForAdmin/setRole/setBan/setVerified/setSubscription/setPasswordHash/adminStats`; las rutas sobre Postgres y con auditoría. 34 casos contra Postgres real (`tests/integration/admin-users-pg.test.js`). |
+
 **Lo que se encontró al migrar el feed y los compartidos (varios son vulnerabilidades):**
 - **Suplantación:** crear un post, dar «me gusta» y comentar tomaban el `author` del cuerpo **sin exigir sesión**: cualquiera podía publicar, comentar o dar like en nombre de
   cualquier dirección. Ahora exigen sesión y el autor es la wallet (o el usuario) del token; el `author` del cuerpo se ignora. El frontend (`lib/api.js`) ya envía el token.
@@ -256,9 +258,28 @@ Borrados los modelos de Mongoose `BridgeOrder`, `BridgeShipment` y `BridgeSynced
   (25 visitas simultáneas suman 25) y el historial guarda las últimas 500 entradas por usuario. Historial y estadísticas son sólo del dueño.
 - Un email cambiado queda sin verificar. `username` pasa a ser único sin distinguir mayúsculas (409 si choca); si una base ya tiene duplicados, el índice no se crea y la migración avisa.
 
-**Pendiente de usuarios:** `routes/admin.users.routes.js` (lista, ban, contraseña, verificación) y `middleware/authAdmin` usan el `User` en memoria de `mockModels`, y `requireAdmin` compara `req.user.role`, que el usuario de Postgres
-no tiene (sólo `roles`): hay que decidir cómo se modelan roles, baneo y verificación en Postgres (`DEVELOPER` pasa hoy por administrador en `requireAdmin`). `subscription.service` escribe columnas (`subscription_tier`, `token_lock_data`…)
-de una migración antigua que no están en todas las bases.
+**Modelo de roles (decidido el 2026-11-29) y lo que se encontró al migrar la administración de usuarios:**
+- **Modelo:** `users.roles` (lista) es la fuente de verdad; `role` es el rol más alto de esa lista (ADMIN > MODERATOR > EDITOR > HUMAN_RESOURCES > DEVELOPER > CERTIFIED_USER > USER), calculado al cargar el usuario
+  (`config/userRoles.js`). Baneo y verificación del perfil son columnas (migración 033); la verificación del perfil no es la del email (`is_email_verified`).
+- **Ningún administrador real podía usar las rutas de administración:** `requireAdmin` leía `req.user.role`, que el usuario de Postgres no tenía (sólo `roles`). Y las rutas trabajaban sobre el `User` en memoria de `mockModels`:
+  nada se guardaba de verdad (baneos, roles, contraseñas, verificaciones).
+- **`DEVELOPER` ya no es administrador:** `requireAdmin`, `requireModerator` y `authAdmin` (panel de plugins, que además exigía un rol «Admin o Developer») aceptaban `DEVELOPER`. Es un desarrollador de la API
+  (claves, webhooks): con ese rol se podía banear usuarios y cambiar contraseñas. Ahora `requireAdmin` exige `ADMIN` y `requireModerator`, `MODERATOR` o `ADMIN`.
+- **Un administrador normal no crea ni destituye administradores:** dar o quitar `ADMIN`, banear a otro administrador o cambiarle la contraseña (equivale a tomar su cuenta) sólo lo hacen las wallets de
+  `SUPER_ADMIN_WALLETS`. Se mantiene que un Super Admin no se modifica, banea ni cambia de contraseña desde aquí, y que nadie se baja el rol ni se banea a sí mismo.
+- **Un baneado seguía entrando con `protect`:** sólo `requireAuth` comprobaba el baneo. Ahora `protect` también, y un administrador baneado deja de administrar. Al banear se guarda cuándo, quién y por qué.
+- **Auditoría:** cada cambio de rol/suscripción/verificación, baneo, desbaneo y restablecimiento de contraseña queda en `audit_logs` (quién, a quién, antes y después; la contraseña no se registra).
+- **Contraseñas:** mínimo 8 caracteres (antes 6), máximo 128, bcrypt con coste 12 (antes 10).
+- `requireOwnership` lanzaba un `TypeError` (500) con una cuenta sin wallet (sólo email). El bypass de desarrollo generaba un `ObjectId` de Mongo como id, que Postgres rechaza: ahora un UUID.
+- El listado pagina (máximo 100 por página; antes cargaba todos los usuarios en memoria y filtraba en JS), busca sin distinguir mayúsculas en usuario, email, wallet y nombre tratando `%` y `_` como texto, y filtra por el rol
+  más alto. Un id mal formado es 404, no un error de Postgres; los 500 no devuelven el mensaje interno.
+
+**Para producción (administración de usuarios):** aplicar la migración 033 (después de la 032). **Cuentas con rol `DEVELOPER` que hoy administran** dejarán de poder hacerlo: si alguna debe seguir administrando, hay que darle el
+rol `ADMIN` (un Super Admin, desde `PUT /api/admin/users/:id`).
+
+**Pendiente de usuarios:** `middleware/authAdmin.js` (`validateAdminSignature`, usado por `routes/pluginRoutes.js`) valida una firma sobre un `message` que elige el cliente y no lleva nonce ni caducidad: quien capture una
+cabecera firmada puede repetirla sin límite. Arreglarlo cambia el protocolo del cliente (el mensaje tiene que incluir un nonce o una marca de tiempo que el servidor compruebe). `subscription.service` escribe
+columnas (`subscription_tier`, `token_lock_data`…) de una migración antigua que no están en todas las bases.
 
 **Lo que se encontró al migrar afiliados y leads B2B:**
 - `/api/affiliate/me` leía y escribía `user.affiliate.referralCode`, un campo de Mongo que el usuario de Postgres no tiene (el código vive en

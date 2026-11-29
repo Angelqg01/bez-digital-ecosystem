@@ -28,7 +28,7 @@ const userProfileSchema = z.object({
  */
 const adminUserUpdateSchema = z.object({
     userId: z.string().min(1, 'User ID is required'),
-    role: z.enum(['USER', 'CERTIFIED_USER', 'EDITOR', 'MODERATOR', 'DEVELOPER', 'ADMIN']).optional(),
+    role: z.enum(['USER', 'CERTIFIED_USER', 'EDITOR', 'MODERATOR', 'DEVELOPER', 'ADMIN', 'HUMAN_RESOURCES']).optional(),
     subscription: z.enum(['FREE', 'PREMIUM', 'VIP']).optional(),
     isVerified: z.boolean().optional(),
     isBanned: z.boolean().optional(),
@@ -38,7 +38,7 @@ const adminUserUpdateSchema = z.object({
  * User Search/Filter Schema
  */
 const userFilterSchema = z.object({
-    role: z.enum(['USER', 'CERTIFIED_USER', 'EDITOR', 'MODERATOR', 'DEVELOPER', 'ADMIN']).optional(),
+    role: z.enum(['USER', 'CERTIFIED_USER', 'EDITOR', 'MODERATOR', 'DEVELOPER', 'ADMIN', 'HUMAN_RESOURCES']).optional(),
     subscription: z.enum(['FREE', 'PREMIUM', 'VIP']).optional(),
     isVerified: z.boolean().optional(),
     isBanned: z.boolean().optional(),

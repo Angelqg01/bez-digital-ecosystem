@@ -1,4 +1,5 @@
 const pool = require('../../db/pool');
+const { derivarRol, PRIORIDAD, rolesPara } = require('../../config/userRoles');
 
 // Nombres que el código heredado (Mongoose) usa para columnas que en Postgres se llaman distinto.
 const ALIAS_COLUMNAS = {
@@ -6,6 +7,9 @@ const ALIAS_COLUMNAS = {
     accountType: 'account_type',
     isEmailVerified: 'is_email_verified',
     isVIP: 'is_vip',
+    isBanned: 'is_banned',
+    isVerified: 'is_verified',
+    banReason: 'ban_reason',
     vipTier: 'vip_tier',
     encryptedPrivateKey: 'encrypted_private_key',
     smartAccountAddress: 'smart_account_address'
@@ -51,6 +55,11 @@ class UserPG {
             accountType: row.account_type,
             isEmailVerified: row.is_email_verified,
             is2FAEnabled: row.is_2fa_enabled || row.two_factor_enabled || false,
+            // Rol más alto de `roles` (el usuario de Postgres sólo tiene la lista): lo que leen requireAdmin y compañía. Ver config/userRoles.js.
+            role: derivarRol(row.roles),
+            isBanned: row.is_banned === true,
+            isVerified: row.is_verified === true,
+            banReason: row.ban_reason,
             select() {
                 return this;
             },
@@ -176,6 +185,108 @@ class UserPG {
             }
             throw err;
         }
+    }
+
+    /**
+     * Listado para administración: filtros por rol (el más alto), suscripción, verificado, baneado y texto; paginado. Nunca devuelve contraseña,
+     * claves ni secretos 2FA. La búsqueda escapa `%`, `_` y `\` (un `%` en el texto no es un comodín).
+     */
+    static async listForAdmin({ role, subscription, isVerified, isBanned, search, page = 1, limit = 50 } = {}) {
+        const where = [];
+        const params = [];
+        const poner = (v) => { params.push(v); return `$${params.length}`; };
+        if (role) {
+            if (!PRIORIDAD.includes(role)) return { users: [], total: 0, page: 1, limit: 50 };
+            if (role !== 'USER') where.push(`roles ? ${poner(role)}`);
+            const superiores = PRIORIDAD.slice(0, PRIORIDAD.indexOf(role));
+            if (superiores.length) where.push(`NOT (roles ?| ${poner(superiores)}::text[])`);
+        }
+        if (subscription) where.push(`subscription = ${poner(subscription)}`);
+        if (isVerified !== undefined) where.push(`is_verified = ${poner(isVerified === true)}`);
+        if (isBanned !== undefined) where.push(`is_banned = ${poner(isBanned === true)}`);
+        if (search) {
+            const q = `%${String(search).slice(0, 100).replace(/[\\%_]/g, '\\$&')}%`;
+            const p = poner(q);
+            where.push(`(username ILIKE ${p} OR email ILIKE ${p} OR wallet_address ILIKE ${p} OR first_name ILIKE ${p} OR last_name ILIKE ${p})`);
+        }
+        const filtro = where.length ? `WHERE ${where.join(' AND ')}` : '';
+        const n = parseInt(limit, 10);
+        const tam = n >= 1 ? Math.min(n, 100) : 50;          // un límite no válido (negativo, texto) vuelve al valor por defecto
+        const pag = Math.max(parseInt(page, 10) || 1, 1);
+        const total = await pool.query(`SELECT COUNT(*)::int AS n FROM users ${filtro}`, params);
+        const { rows } = await pool.query(
+            `SELECT id, wallet_address, username, first_name, last_name, email, profile_image, roles, subscription, is_verified, is_banned, ban_reason, created_at, updated_at
+               FROM users ${filtro} ORDER BY created_at DESC, id LIMIT ${poner(tam)} OFFSET ${poner((pag - 1) * tam)}`,
+            params
+        );
+        return { users: rows, total: total.rows[0].n, page: pag, limit: tam };
+    }
+
+    /** Cambia el rol (única fuente: `roles`). Devuelve la fila de administración o null. */
+    static async setRole(id, role) {
+        if (!UUID.test(String(id)) || !PRIORIDAD.includes(role)) return null;
+        const { rows } = await pool.query('UPDATE users SET roles = $2::jsonb, updated_at = CURRENT_TIMESTAMP WHERE id = $1::uuid RETURNING id', [id, JSON.stringify(rolesPara(role))]);
+        return rows[0] ? UserPG.findForAdmin(id) : null;
+    }
+
+    static async setSubscription(id, subscription) {
+        if (!UUID.test(String(id))) return null;
+        const { rows } = await pool.query('UPDATE users SET subscription = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $1::uuid RETURNING id', [id, subscription]);
+        return rows[0] ? UserPG.findForAdmin(id) : null;
+    }
+
+    static async setVerified(id, verified) {
+        if (!UUID.test(String(id))) return null;
+        const { rows } = await pool.query('UPDATE users SET is_verified = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $1::uuid RETURNING id', [id, verified === true]);
+        return rows[0] ? UserPG.findForAdmin(id) : null;
+    }
+
+    /** Banea o desbanea de forma atómica; al banear guarda cuándo, quién y por qué (se borra al desbanear). */
+    static async setBan(id, ban, { reason = null, by = null } = {}) {
+        if (!UUID.test(String(id))) return null;
+        const b = ban === true;
+        const { rows } = await pool.query(
+            `UPDATE users SET is_banned = $2,
+                    banned_at = CASE WHEN $2::boolean THEN CURRENT_TIMESTAMP END,
+                    ban_reason = CASE WHEN $2::boolean THEN $3::text END,
+                    banned_by = CASE WHEN $2::boolean THEN $4::uuid END,
+                    updated_at = CURRENT_TIMESTAMP
+              WHERE id = $1::uuid RETURNING id`,
+            [id, b, reason ? String(reason).slice(0, 500) : null, by && UUID.test(String(by)) ? by : null]
+        );
+        return rows[0] ? UserPG.findForAdmin(id) : null;
+    }
+
+    static async setPasswordHash(id, hash) {
+        if (!UUID.test(String(id))) return null;
+        const { rowCount } = await pool.query('UPDATE users SET password = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $1::uuid', [id, hash]);
+        return rowCount > 0;
+    }
+
+    static async findForAdmin(id) {
+        if (!UUID.test(String(id))) return null;
+        const { rows } = await pool.query(
+            `SELECT id, wallet_address, username, first_name, last_name, bio, email, profile_image, cover_image, interests, roles, subscription,
+                    is_verified, is_banned, ban_reason, banned_at, created_at, updated_at
+               FROM users WHERE id = $1::uuid`,
+            [id]
+        );
+        return rows[0] || null;
+    }
+
+    /** Totales para el panel: total, por rol (el más alto), por suscripción, verificados y baneados. */
+    static async adminStats() {
+        const [roles, subs, tot] = await Promise.all([
+            pool.query('SELECT roles, COUNT(*)::int AS n FROM users GROUP BY roles'),
+            pool.query('SELECT subscription, COUNT(*)::int AS n FROM users GROUP BY subscription'),
+            pool.query('SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE is_verified)::int AS verified, COUNT(*) FILTER (WHERE is_banned)::int AS banned FROM users')
+        ]);
+        const byRole = Object.fromEntries(PRIORIDAD.map((r) => [r, 0]));
+        for (const r of roles.rows) byRole[derivarRol(r.roles)] += r.n;
+        const bySubscription = { FREE: 0, PREMIUM: 0, VIP: 0 };
+        for (const r of subs.rows) bySubscription[r.subscription] = (bySubscription[r.subscription] || 0) + r.n;
+        const t = tot.rows[0];
+        return { total: t.total, byRole, bySubscription, verified: t.verified, banned: t.banned, active: t.total - t.banned };
     }
 
     static async findByWallet(walletAddress) {
