@@ -325,8 +325,10 @@ Lo que hace el paso 4 (anclaje en Polygon, con la L2 enlazada):
   base y se comprueba contra la raíz del lote: si una fila se alteró, `valid: false`
   y no hay prueba. Se verifica on-chain con
   `TelemetryAnchor.verify(anchorKey, anchorIndex, leaf, proof)`.
-- **Disparo**: `POST /admin/anchor/run` (y `GET /admin/anchor` para el estado). Para
-  producción falta un job programado que llame a `anchor.ejecutar()`.
+- **Disparo**: `POST /admin/anchor/run` (y `GET /admin/anchor` para el estado). En
+  producción lo ejecuta el Cloud Run Job `bezhas-marketplace-anchor` (cada hora, minuto 7),
+  que llama a `anchor.ejecutar()` vía `api/scripts/marketplace-anchor.js`. Se despliega con
+  `deploy/gcp/15-marketplace.sh job` y se lanza a mano con `… anclar`.
 
 Para activarlo en producción (acciones deliberadas, no automáticas):
 
