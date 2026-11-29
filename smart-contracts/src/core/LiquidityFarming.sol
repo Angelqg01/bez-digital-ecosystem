@@ -7,6 +7,7 @@ import {SafeERC20} from
 import {Ownable} from "openzeppelin-contracts/contracts/access/Ownable.sol";
 import {ReentrancyGuard} from
     "openzeppelin-contracts/contracts/utils/ReentrancyGuard.sol";
+import {SafeCast} from "openzeppelin-contracts/contracts/utils/math/SafeCast.sol";
 
 /**
  * @title BeZhas Liquidity Farming
@@ -20,7 +21,9 @@ contract LiquidityFarming is Ownable, ReentrancyGuard {
     // Info del usuario
     struct UserInfo {
         uint128 amount; // Cantidad de LP tokens apostados
-        uint128 rewardDebt; // Deuda de recompensa (cálculo matemático estándar en dApps)
+        // Deuda de recompensa. uint256: con uint128 el cast truncaba en silencio cuando
+        // amount*accBezPerShare/1e12 > 2^128 (pool con poca liquidez) y regalaba recompensas.
+        uint256 rewardDebt;
         uint64 lockEndTimestamp; // Timestamp donde finaliza el bloqueo (si hay)
         uint64 multiplier; // Multiplicador base activo (ej. 100 = 1x, 200 = 2x)
         // Recompensa ya devengada (con el multiplicador de entonces) y aún no cobrada.
@@ -188,7 +191,7 @@ contract LiquidityFarming is Ownable, ReentrancyGuard {
             pool.lpToken.safeTransferFrom(
                 address(msg.sender), address(this), _amount
             );
-            user.amount = uint128(user.amount + _amount);
+            user.amount = SafeCast.toUint128(user.amount + _amount);
 
             if (_lockDays > 0) {
                 user.lockEndTimestamp =
@@ -196,7 +199,7 @@ contract LiquidityFarming is Ownable, ReentrancyGuard {
             }
         }
 
-        user.rewardDebt = uint128(user.amount * pool.accBezPerShare / 1e12);
+        user.rewardDebt = uint256(user.amount) * pool.accBezPerShare / 1e12;
         emit Deposit(msg.sender, _pid, _amount, _lockDays);
     }
 
@@ -205,7 +208,7 @@ contract LiquidityFarming is Ownable, ReentrancyGuard {
         UserInfo storage user = userInfo[_pid][msg.sender];
         updatePool(_pid);
         _accrue(pool, user);
-        user.rewardDebt = uint128(user.amount * pool.accBezPerShare / 1e12);
+        user.rewardDebt = uint256(user.amount) * pool.accBezPerShare / 1e12;
 
         uint256 pending = user.pendingRewards;
         if (pending > 0) {
@@ -250,7 +253,7 @@ contract LiquidityFarming is Ownable, ReentrancyGuard {
         // No auto-claim: lo devengado queda en pendingRewards (ver _accrue).
 
         if (_amount > 0) {
-            user.amount = uint128(user.amount - _amount);
+            user.amount = SafeCast.toUint128(user.amount - _amount);
             pool.lpToken.safeTransfer(address(msg.sender), _amount);
 
             // Si retira todo, reset a 1x y sin lock
@@ -259,7 +262,7 @@ contract LiquidityFarming is Ownable, ReentrancyGuard {
                 user.lockEndTimestamp = 0;
             }
         }
-        user.rewardDebt = uint128(user.amount * pool.accBezPerShare / 1e12);
+        user.rewardDebt = uint256(user.amount) * pool.accBezPerShare / 1e12;
         emit Withdraw(msg.sender, _pid, _amount);
     }
 
