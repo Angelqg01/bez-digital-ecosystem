@@ -287,7 +287,7 @@ check('.env.example has BEZ-Coin v1', hasEnvExample);
 const pct = Math.round((scores.passed / scores.total) * 100);
 
 report.push(`\n${'═'.repeat(60)}`);
-report.push('  ECOSYSTEM READINESS SCORE');
+report.push('  INVENTARIO: FICHEROS PRESENTES (no verifica funcionamiento)');
 report.push('═'.repeat(60));
 report.push(`  ✅ Passed:  ${scores.passed}`);
 report.push(`  ❌ Failed:  ${scores.total - scores.passed}`);
@@ -295,16 +295,12 @@ report.push(`  Total:     ${scores.total}`);
 report.push(`  Score:     ${pct}%`);
 report.push('');
 
-if (pct >= 90) {
-    report.push('  🎉 PRODUCTION READY — Ready for testnet deployment!');
-} else if (pct >= 75) {
-    report.push('  ✨ NEAR READY — Minor items remaining before testnet.');
-} else if (pct >= 50) {
-    report.push('  🔧 IN PROGRESS — Core infrastructure operational.');
-} else {
-    report.push('  ⚠️  EARLY STAGE — Significant work remaining.');
-}
-
+// Esto es un INVENTARIO: solo comprueba que existen ficheros y cadenas de texto.
+// No dice nada de si los contratos están desplegados, si los ABIs corresponden al
+// código en cadena ni si los tests pasan. Para eso: node scripts/ecosystem-verify.cjs
+report.push('  ⚠️  INVENTARIO DE FICHEROS — no es una prueba de que funcione.');
+report.push('     Verificación real (cadena, ABIs, tests): node scripts/ecosystem-verify.cjs');
+report.push('     → ECOSYSTEM-VERIFY.txt');
 report.push('═'.repeat(60));
 
 // Output

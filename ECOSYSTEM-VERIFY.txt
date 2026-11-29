@@ -1,0 +1,38 @@
+════════════════════════════════════════════════════════════════
+  BeZhas — VERIFICACIÓN REAL DEL ECOSISTEMA (scripts/ecosystem-verify.cjs)
+  Generado: 2026-11-29T10:30:17.607Z
+  Solo lectura. OMITIDO no cuenta como aprobado.
+════════════════════════════════════════════════════════════════
+
+── CADENA Polygon (137) ──────────────────────────────────────
+  ✅ RPC — https://polygon-bor-rpc.publicnode.com
+  ⚠️  core.BEZCoin 0xEcBa…11A8 — contrato desplegado (8630 bytes), sin ABI BEZCoin.json para contrastar
+  ⚠️  core.BezhasToken 0xEcBa…11A8 — contrato desplegado (8630 bytes), sin ABI BezhasToken.json para contrastar
+  ⚠️  core.QualityEscrow 0x3088…83C9 — ABI parcialmente distinto (1/2); fallan: EDGE_NODE_ROLE
+  ⚠️  core.RWAFactory 0x5F99…CCc0 — contrato desplegado (9689 bytes), sin ABI RWAFactory.json para contrastar
+  ❌ core.GovernanceSystem 0x304F…05F3 — desplegado pero NO responde a abi/GovernanceSystem.json (0/8): el código en cadena es otra versión
+  ⚠️  core.LiquidityFarming 0x4C53…dD26 — ABI parcialmente distinto (1/8); fallan: DAILY_EMISSION_CAP, MAX_BEZ_PER_BLOCK, bez, bezPerBlock, currentEpochDay, epochDailyEmitted, owner
+  ⚠️  marketplace.NFTOffers 0x0C9B…d0A4 — contrato desplegado (10249 bytes), sin ABI NFTOffers.json para contrastar
+  ⚠️  marketplace.Marketplace 0x1c06…A1fE — contrato desplegado (2517 bytes), sin ABI Marketplace.json para contrastar
+  ⚠️  admin.AdminRegistry 0xfCe2…1e3C — contrato desplegado (891 bytes), sin ABI AdminRegistry.json para contrastar
+  ✅ Token BEZCoin — BEZ, 18 decimales, supply 3000000000.0
+  ⚠️  Token de producción vs abi/BEZCoinV2.json — el token en cadena no es BEZCoinV2 (2/8); fallan: BRIDGE_ROLE, CLOCK_MODE, DEFAULT_ADMIN_ROLE, MAX_SUPPLY, MINTER_ROLE, clock
+
+── CADENA BNB Chain (56) ─────────────────────────────────────
+  ✅ RPC — https://bsc-rpc.publicnode.com
+
+── ABIs vs COMPILADO ─────────────────────────────────────────
+  ✅ ABIs al día — 89/89 coinciden con out/
+
+── TESTS ─────────────────────────────────────────────────────
+  ✅ forge test — 1439 tests passed, 0 failed, 0 skipped
+  ❌ jest (api) — Tests:       1 failed, 115 skipped, 2569 passed, 2685 total
+
+── API EN MARCHA ─────────────────────────────────────────────
+  ⏭️  endpoints — usa --api-url o ECOSYSTEM_API_URL
+
+════════════════════════════════════════════════════════════════
+  Aprobadas: 5   Fallos: 2   Avisos: 9   Omitidas: 1
+  Aprobadas sobre evaluadas: 31% (sin contar omitidas)
+  Veredicto: NO LISTO — hay fallos verificados arriba.
+════════════════════════════════════════════════════════════════
