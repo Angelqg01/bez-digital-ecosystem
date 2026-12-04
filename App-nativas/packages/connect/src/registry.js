@@ -45,7 +45,7 @@ export const REGISTRY = {
       sell: {
         method: 'POST', path: '/payments/sell',
         required: ['walletAddress', 'amountBEZ', 'receiveMethod'],
-        description: 'Sell BEZ back to fiat/crypto.',
+        description: 'Not available yet: the gateway answers 501 not_available (BEZ off-ramp pending legal review).',
       },
       send: {
         method: 'POST', path: '/payments/send',

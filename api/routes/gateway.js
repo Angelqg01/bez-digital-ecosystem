@@ -1217,28 +1217,18 @@ router.get('/payments/tokenomics', autenticarConPlan, requireScope('wallet'), (r
     });
 });
 
-router.post('/payments/sell', autenticarConPlan, requireScope('wallet'), [
-    body('walletAddress').isEthereumAddress(),
-    body('amountBEZ').isFloat({ min: 0.1 }),
-    body('receiveMethod').isIn(['card', 'bank', 'crypto']),
-], async (req, res) => {
-    if (!validate(req, res)) return;
-    const { walletAddress, amountBEZ, receiveMethod } = req.body;
-    if (bloqueadoPorEmergencia(req, res, 'crypto_to_fiat')) return;
-    // Vender BEZ de una wallet ajena es suplantación, no una consulta.
-    if (!(await exigirTitularidadEnCuerpo(req, res, walletAddress))) return;
-    try {
-        const result = await query(
-            `INSERT INTO payment_transactions (wallet_address, amount_bez, payment_method, type, status)
-             VALUES ($1, $2, $3, 'sell', 'pending') RETURNING id, status, created_at`,
-            [walletAddress, amountBEZ, receiveMethod]
-        );
-        logger.info({ walletAddress, amountBEZ, receiveMethod }, 'BEZ sell initiated');
-        res.json({ success: true, paymentId: result.rows[0].id, status: 'pending' });
-    } catch (error) {
-        logger.error(error, 'Payment sell failed');
-        res.status(500).json({ error: 'Payment processing failed' });
-    }
+/**
+ * POST /payments/sell — NO DISPONIBLE.
+ * Vender BEZ a fiat (off-ramp) convierte a BeZhas en proveedor de servicios de criptoactivos (MiCA).
+ * Hasta tener la respuesta legal no se abre: antes se creaba una fila `pending` que nadie procesaba.
+ * Plan: docs/developer/PLAN_DESARROLLO_SUBAPPS_PAY_ENERGY_GAS_GENESIS.md y BEZ_PAY_PLAN_IMPLEMENTACION.md (Fase 0).
+ */
+router.post('/payments/sell', autenticarConPlan, requireScope('wallet'), (req, res) => {
+    res.status(501).json({
+        success: false,
+        code: 'not_available',
+        error: 'La venta de BEZ a fiat todavía no está disponible.',
+    });
 });
 
 router.post('/payments/send', autenticarConPlan, requireScope('wallet'), [

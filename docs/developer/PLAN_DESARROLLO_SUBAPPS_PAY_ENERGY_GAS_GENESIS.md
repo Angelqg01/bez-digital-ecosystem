@@ -36,7 +36,7 @@ Calendario orientativo: unas 6 semanas para dejar Pay, Energy y Gas Tank en un e
 **API ya existente** (`api/routes/gateway.js`), sin pantalla en Pay:
 - `GET /payments/:id`: estado de un pedido.
 - `GET /payments/history/:address`: historial.
-- `POST /payments/sell`: solo inserta una fila `pending`, no ejecuta nada.
+- `POST /payments/sell`: responde 501 `not_available` (desde 2026-12-04); antes insertaba una fila `pending` que nadie procesaba.
 - `POST /payments/send`.
 - `POST /payments/:id/refund`: solo con la clave de liquidación interna.
 - `GET /kyc/status/:address` y `POST /kyc/status`: el nivel lo fija alguien con la clave interna. **No hay proveedor de KYC integrado.**
@@ -84,7 +84,7 @@ Calendario orientativo: unas 6 semanas para dejar Pay, Energy y Gas Tank en un e
 - [ ] Widget o botón incrustable para webs de terceros.
 
 **Fase 4 · venta y envío de BEZ (bloqueada por decisión legal)**
-- [ ] La venta de BEZ a fiat (off-ramp) y el envío a terceros convierten a BeZhas en proveedor de servicios de criptoactivos según MiCA. No exponerlos en la app hasta tener la respuesta legal. Mientras tanto, `/payments/sell` debería responder «no disponible» en lugar de crear filas pendientes que nadie procesa.
+- [ ] La venta de BEZ a fiat (off-ramp) y el envío a terceros convierten a BeZhas en proveedor de servicios de criptoactivos según MiCA. No exponerlos en la app hasta tener la respuesta legal. Mientras tanto, `/payments/sell` responde 501 «no disponible» (hecho el 2026-12-04).
 
 **KPIs:** pedidos creados frente a pagados, tiempo hasta la entrega de BEZ, porcentaje de pedidos bloqueados por KYC y reembolsos.
 

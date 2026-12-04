@@ -96,10 +96,11 @@ estable, la venta de BEZ pasa a ser un comercio más (BeZhas) y se migra en la f
       para cuentas conectadas españolas (tarjeta, Apple/Google Pay, SEPA Debit, Bizum si existe).
 - [ ] Pedir a Antom alta de BeZhas SL y la matriz de métodos, comisiones, reservas y liquidación.
       Sin respuesta comercial no se escribe su adaptador.
-- [ ] Cerrar la higiene pendiente del plan anterior: evento de prueba del webhook de Stripe,
-      README real de `bezhas-pay-manager`, `/payments/sell` respondiendo «no disponible».
-- [ ] ADR-001 (monolito modular en `api/`, adaptadores) y ADR-002 (modelo de estados) en
-      `docs/adr/`.
+- [x] README real de `bezhas-pay-manager` y `/payments/sell` respondiendo 501 `not_available`, sin crear filas;
+      BZ Capital ya no muestra el formulario de venta (2026-12-04).
+- [ ] Evento de prueba del webhook de Stripe (necesita acceso al panel de Stripe).
+- [x] [ADR-001](../adr/ADR-001-bezpay-monolito-modular.md) (monolito modular en `api/`, adaptadores) y
+      [ADR-002](../adr/ADR-002-bezpay-modelo-de-estados.md) (modelo de estados).
 
 **Salida:** Connect en modo test operativo. D1 resuelta el 2026-12-04: Stripe Connect.
 
