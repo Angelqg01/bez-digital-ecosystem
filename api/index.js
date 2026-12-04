@@ -236,6 +236,7 @@ app.use('/api/energy/demand-response', scadaLimiter);
 // ═══════════════════════════════════════════════════════════════════════════════
 
 app.use('/api/webhooks/kyc', kycWebhookRoutes);   // raw body — firma de Didit sobre el cuerpo exacto
+app.use('/api/webhooks/bezpay', require('./routes/bezpay-webhooks')); // raw body — BEZ-Pay comercios (Stripe Connect)
 app.use('/api/webhooks', webhookRoutes);          // raw body — DEBE ir antes de express.json()
 
 // MCP de alta asistida — DEBE ir antes de express.json() por la misma razón que
@@ -394,6 +395,7 @@ app.use('/api/organizations', organizationsRoutes);
 app.use('/api/organizations', organizationTechRoutes);
 app.use('/api/organizations', organizationBillingRoutes);
 app.use('/api/organizations', gasTankRoutes);
+app.use('/api/organizations', require('./routes/bezpay')); // BEZ-Pay para comercios
 app.use('/api/rpc/paymaster', gasTankRpcRoutes);
 app.use('/api/ai-workspace/public', aiWorkspaceRoutes.publicRouter); // una pregunta gratis sin sesión
 app.use('/api/ai-workspace', aiWorkspaceRoutes);   // chat de la plataforma con RAG (sesión obligatoria)
@@ -929,6 +931,10 @@ async function startServer() {
   if (process.env.STRIPE_SECRET_KEY) {
     require('./services/cardSettlementWorker').iniciar();
     gcpLogger.info('[STARTUP] Liquidador de compras con tarjeta arrancado');
+  }
+  // BEZ-Pay comercios: inbox de webhooks y barrido de pagos sin confirmar.
+  if (process.env.STRIPE_SECRET_KEY && require('./services/bezpay/inbox').start()) {
+    gcpLogger.info('[STARTUP] Worker de BEZ-Pay arrancado');
   }
   // Claves privadas en este proceso: fuera las que no hacen falta y las que
   // controlan direcciones de tesorería. Sólo direcciones al log.

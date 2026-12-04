@@ -1,0 +1,154 @@
+openapi: 3.0.3
+info:
+  title: BEZ-Pay para comercios
+  version: 0.1.0
+  description: |
+    Cobros de una organización a sus clientes mediante su cuenta conectada de Stripe (Connect,
+    cargos directos). Autenticación con el JWT de BeZhas; la organización sale de la ruta y se
+    valida contra la pertenencia del usuario. Importes siempre enteros en unidades menores.
+    Plan: docs/developer/BEZ_PAY_PLAN_IMPLEMENTACION.md
+servers:
+  - url: https://api.bezhas.com/api/organizations
+security:
+  - bearerAuth: []
+paths:
+  /{orgId}/bezpay/merchant-account:
+    get:
+      summary: Estado de la cuenta de cobro (se relee en el PSP)
+      parameters: [{ $ref: '#/components/parameters/OrgId' }]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { success: { type: boolean }, account: { $ref: '#/components/schemas/MerchantAccount' } } } } } }
+  /{orgId}/bezpay/merchant-account/onboarding:
+    post:
+      summary: Crea la cuenta conectada si falta y devuelve el enlace de alta de Stripe (owner, admin)
+      parameters: [{ $ref: '#/components/parameters/OrgId' }]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { account: { $ref: '#/components/schemas/MerchantAccount' }, onboardingUrl: { type: string, format: uri }, expiresAt: { type: string, format: date-time, nullable: true } } } } } }
+        '409': { $ref: '#/components/responses/Error' }
+  /{orgId}/bezpay/payment-intents:
+    post:
+      summary: Crea una intención de pago y su checkout (owner, admin, financial, operator)
+      parameters:
+        - $ref: '#/components/parameters/OrgId'
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, pattern: '^[A-Za-z0-9_\-:.]{8,120}$' } }
+        - { name: X-Correlation-ID, in: header, required: false, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amountMinor, currency, returnUrl]
+              properties:
+                amountMinor: { type: integer, minimum: 50, example: 2599 }
+                currency: { type: string, enum: [EUR, USD, GBP, CHF, SEK, DKK, NOK, PLN] }
+                returnUrl: { type: string, format: uri, description: https obligatorio }
+                orderRef: { type: string, maxLength: 120 }
+                description: { type: string, maxLength: 300 }
+                expiresInMinutes: { type: integer, minimum: 30, maximum: 1439, default: 60 }
+      responses:
+        '201': { $ref: '#/components/responses/Intent' }
+        '202': { description: 'Creada, estado unknown: el PSP no respondió. Consultar con /refresh; no crear otra.', content: { application/json: { schema: { $ref: '#/components/schemas/IntentEnvelope' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /{orgId}/bezpay/payment-intents/{id}:
+    get:
+      summary: Consulta una intención
+      parameters: [{ $ref: '#/components/parameters/OrgId' }, { $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { $ref: '#/components/responses/Intent' }
+        '404': { $ref: '#/components/responses/Error' }
+  /{orgId}/bezpay/payment-intents/{id}/refresh:
+    post:
+      summary: Consulta el estado real al PSP (única salida de unknown)
+      parameters: [{ $ref: '#/components/parameters/OrgId' }, { $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { $ref: '#/components/responses/Intent' }
+        '503': { $ref: '#/components/responses/Error' }
+  /{orgId}/bezpay/payment-intents/{id}/cancel:
+    post:
+      summary: Cancela un pago aún no cobrado (owner, admin, financial)
+      parameters: [{ $ref: '#/components/parameters/OrgId' }, { $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { $ref: '#/components/responses/Intent' }
+        '409': { $ref: '#/components/responses/Error' }
+  /{orgId}/bezpay/transactions:
+    get:
+      summary: Lista de pagos, más recientes primero, paginada por cursor
+      parameters:
+        - $ref: '#/components/parameters/OrgId'
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
+        - { name: cursor, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/Status' } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/PaymentIntent' } }
+                  nextCursor: { type: string, nullable: true }
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+  parameters:
+    OrgId: { name: orgId, in: path, required: true, schema: { type: string, format: uuid } }
+    Id: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+  responses:
+    Intent:
+      description: OK
+      content: { application/json: { schema: { $ref: '#/components/schemas/IntentEnvelope' } } }
+    Error:
+      description: Error estable
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              code: { type: string, example: idempotency_key_reused }
+              message: { type: string }
+              retryable: { type: boolean }
+              correlation_id: { type: string }
+  schemas:
+    Status:
+      type: string
+      enum: [created, requires_action, processing, authorized, succeeded, failed, cancelled, expired, partially_refunded, refunded, disputed, unknown]
+    IntentEnvelope:
+      type: object
+      properties:
+        success: { type: boolean }
+        paymentIntent: { $ref: '#/components/schemas/PaymentIntent' }
+    PaymentIntent:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        object: { type: string, enum: [payment_intent] }
+        status: { $ref: '#/components/schemas/Status' }
+        amountMinor: { type: integer }
+        currency: { type: string }
+        applicationFeeMinor: { type: integer }
+        amountRefundedMinor: { type: integer }
+        orderRef: { type: string, nullable: true }
+        description: { type: string, nullable: true }
+        checkoutUrl: { type: string, format: uri, nullable: true, description: Sólo mientras se puede pagar }
+        provider: { type: string, nullable: true }
+        method: { type: string, nullable: true }
+        failureCode: { type: string, nullable: true }
+        expiresAt: { type: string, format: date-time, nullable: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    MerchantAccount:
+      type: object
+      nullable: true
+      properties:
+        provider: { type: string }
+        status: { type: string, enum: [onboarding, active, restricted, disabled] }
+        chargesEnabled: { type: boolean }
+        payoutsEnabled: { type: boolean }
+        detailsSubmitted: { type: boolean }
+        livemode: { type: boolean }
+        country: { type: string, nullable: true }
+        defaultCurrency: { type: string, nullable: true }

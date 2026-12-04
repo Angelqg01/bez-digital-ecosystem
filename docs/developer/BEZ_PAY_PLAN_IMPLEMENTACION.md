@@ -1,0 +1,224 @@
+# BEZ-Pay — diagnóstico y plan de implementación
+
+**Fecha:** 2026-12-04 · **Entrada:** `BEZ-Pay_Plan_Desarrollo_v1.md` (propuesta del 3/12, no versionada en el repo)
+**Relación con otros documentos:** sustituye la «Fase 3 · cobros para empresas» de
+[`PLAN_DESARROLLO_SUBAPPS_PAY_ENERGY_GAS_GENESIS.md`](PLAN_DESARROLLO_SUBAPPS_PAY_ENERGY_GAS_GENESIS.md) §1.2.
+Las fases 0-2 y 4 de ese plan (higiene, área de cliente, KYC, venta de BEZ) siguen vigentes.
+
+---
+
+## 1. Qué es BEZ-Pay hoy (verificado en el código)
+
+BEZ-Pay es hoy **la caja de BeZhas para vender su propio BEZ-Coin** a cambio de fiat o cripto.
+BeZhas es el comercio y el *merchant of record*; no hay cobros por cuenta de terceros.
+
+| Pieza | Dónde | Estado |
+|---|---|---|
+| Órdenes de compra (tarjeta, SEPA, BEZ on-chain) con KYC por tramos e idempotencia | `api/services/bezPayOrders.js`, `POST /api/gateway/v1/payments/buy` | Hecho, con tests |
+| Checkout alojado por token (`/c/<token>`) y estado público | `api/routes/checkout.js`, `GET /gateway/v1/checkout/:token` | Hecho, con tests |
+| Webhook de Stripe firmado, idempotente por `provider_event_id`, cola de reintentos | `api/routes/webhooks.js`, `services/webhookRetryQueue.js`, migración 034 | Hecho; falta el evento de prueba en producción |
+| Webhook del banco (HMAC) y conciliación SEPA por referencia | `POST /api/webhooks/bank` | Hecho |
+| Retención de tarjeta: no se entrega BEZ hasta ver fondos abonados, sin disputa y con 3DS | `services/cardSettlementWorker.js`, `cardFundsVerifier` | Hecho |
+| Entrega desde tesorería con política, simulación y 2 aprobaciones EIP-712 | `txOrchestrator`, `txPolicyEngine`, `txApproval`, `tx-signer/` | Hecho |
+| Liquidación única y reembolso (emite `payment.settled` / `payment.refunded`) | `services/paymentSettlement.js` | Hecho; el reembolso sólo con clave interna |
+| Webhooks salientes al integrador, con firma, reintentos y *replay* | `services/paymentWebhooks.js`, `/gateway/v1/webhooks/*` | Hecho |
+| Organizaciones con RBAC (`owner, admin, developer, auditor, financial, operator`), KYB y facturación | migraciones 044-046, `routes/organizations.js` | Hecho |
+| KYC con Didit (webhook) | `routes/kycWebhooks.js` | Hecho |
+| Herramientas MCP `bezhas_checkout_prepare` / `bezhas_checkout_status` con scope | `config/mcp-tools.js` | Hecho |
+| Frontend `pay.bezhas.com`: compra de BEZ con tarjeta o SEPA | `App-nativas/bezhas-pay-manager/` (≈600 líneas) | Hecho, sin tests; README de plantilla |
+| Cobro de marketplace en BEZ sin custodia | `MarketplaceSettlement.sol`, migración 078 | Sin auditar ni desplegar |
+
+**Límites del modelo actual** frente a lo que pide el documento:
+
+- Una sola tabla `payment_transactions` mezcla compras, envíos y ventas. El estado fino vive en
+  `note` (JSON) y los importes son `DECIMAL` en USD, no enteros en unidades menores por moneda.
+- No hay *payment intent* separado de sus intentos, ni estado `unknown`, `requires_action`,
+  `authorized`, `partially_refunded` o `disputed`.
+- Stripe está cableado directamente (Payment Links estáticos de `config/stripe-payment-links.js`):
+  no hay interfaz de adaptador ni segundo proveedor.
+- No hay libro de doble partida. Los «ledgers» existentes (`providerPaymentLedger`, energía,
+  gas tank) son registros de movimientos, no asientos que cuadren.
+- No hay conciliación contra informes de *payout* del proveedor más allá de la comprobación por
+  orden que hace `cardFundsVerifier`.
+- No hay cuentas de comercio por organización ni cobros a nombre de un tercero.
+- Producción está parada: la facturación de GCP volvió a desactivarse el 04/12.
+
+## 2. Qué aporta el documento
+
+**Lo que coincide con lo que ya hay** (y por tanto confirma decisiones tomadas): sin custodia,
+nada de PAN/CVV, no dar por pagada una transferencia por un justificante, webhook firmado e
+idempotente, nada personal en cadena, aprobación humana para mover dinero. El repo ya cumple
+casi todos estos principios en la venta de BEZ.
+
+**Lo que aporta de nuevo y vale la pena:**
+
+1. **Cambio de producto:** de «BeZhas vende BEZ» a «los comercios de BeZhas cobran a sus
+   clientes» (orquestación B2B). Es una línea de negocio distinta, no una mejora de la actual.
+2. Modelo de datos normalizado: `payment_intents` + `payment_attempts`, importes en `amount_minor`
+   con moneda ISO 4217, estado `unknown` que nunca dispara un segundo cargo.
+3. Interfaz `PaymentProviderAdapter` para tener Stripe y Antom (u otro) intercambiables.
+4. Libro de doble partida con asientos inmutables y corrección por contraasiento.
+5. Conciliación de liquidaciones (bruto, comisión, neto) contra los informes del PSP.
+6. Devoluciones con doble aprobación por umbral, iniciadas desde el panel del comercio.
+7. Catálogo MCP de BEZ-Pay con scopes de lectura, preparación y ejecución separados.
+8. Un faseado con criterios de salida comprobables.
+
+**Lo que hay que corregir del documento antes de usarlo como especificación:**
+
+| Dice el documento | Realidad del repo | Ajuste |
+|---|---|---|
+| Monolito modular «dentro de BeZhas-Hub» | El núcleo de pagos está en `api/` (Gateway). El backend del Hub es heredado y se está migrando de Mongo a Postgres | Los módulos van en `api/services/bezpay/` y `api/routes/` |
+| Tabla `tenants` | Ya existe `organizations` con RBAC y KYB | `tenant_id` = `organization_id`; no crear un segundo modelo |
+| Prefijo `/api/bez-pay/v1` | El estándar es `/api/gateway/v1` con api-key y `requireScope` | Usar `/api/gateway/v1/bezpay/...` (o `/payment-intents` bajo el Gateway) |
+| «Auditar si Stripe está en producción» | Ya se sabe: cuenta `acct_…Fomr6oeXVg` en *livemode*, un único webhook activo, ninguna venta todavía | Fase 0 se reduce a decisiones de negocio y alta en Antom |
+| Tabla `approvals` nueva | `txApproval` existe, pero es EIP-712 para mover cripto de tesorería | Tabla nueva para aprobaciones fiat (devoluciones), reutilizando roles de organización |
+| `audit_events` nueva | `services/securityAudit.js` ya registra auditoría | Extenderla, no duplicarla |
+| SEPA con «referencia única por factura» | El IBAN de ING es la cuenta **propia** de BeZhas | Vale para lo que vende BeZhas; **nunca** para cobrar por cuenta de un comercio |
+| Piloto marketplace con CargoLink | `cargoLinkSettlement.js` ya liquida obligaciones | Reutilizar su modelo de obligaciones al llegar a la fase de split |
+
+**Riesgo principal que el documento menciona pero no resuelve:** en cuanto el dinero de un
+comercio cliente entra en la cuenta de Stripe o de ING **de BeZhas**, BeZhas está prestando un
+servicio de pago (PSD2) sin licencia. Por eso el primer adaptador para comercios no puede ser la
+cuenta Stripe actual tal cual: tiene que ser **Stripe Connect** (cuentas conectadas, el comercio es
+el *merchant of record* y Stripe liquida directamente al comercio) o el programa de marketplace de
+Antom. Esta decisión condiciona todo lo demás y es la D1 de la sección 4.
+
+## 3. Plan de implementación
+
+Principio de corte: **no reescribir lo que funciona.** La venta de BEZ sigue en
+`payment_transactions` y sus servicios. El núcleo nuevo nace al lado, para comercios; cuando sea
+estable, la venta de BEZ pasa a ser un comercio más (BeZhas) y se migra en la fase 5.
+
+### Fase 0 · Decisiones y alta comercial (bloquea pagos reales, no el código)
+
+- [ ] D1-D6 de la sección 4 respondidas por Yoel y la asesoría.
+- [ ] Activar **Stripe Connect** en modo test en la cuenta existente y comprobar qué métodos ofrece
+      para cuentas conectadas españolas (tarjeta, Apple/Google Pay, SEPA Debit, Bizum si existe).
+- [ ] Pedir a Antom alta de BeZhas SL y la matriz de métodos, comisiones, reservas y liquidación.
+      Sin respuesta comercial no se escribe su adaptador.
+- [ ] Cerrar la higiene pendiente del plan anterior: evento de prueba del webhook de Stripe,
+      README real de `bezhas-pay-manager`, `/payments/sell` respondiendo «no disponible».
+- [ ] ADR-001 (monolito modular en `api/`, adaptadores) y ADR-002 (modelo de estados) en
+      `docs/adr/`.
+
+**Salida:** Connect en modo test operativo. D1 resuelta el 2026-12-04: Stripe Connect.
+
+### Fase 1 · Núcleo de pagos — ✅ código hecho (2026-12-04), falta la prueba en Stripe test
+
+**Hecho** (sin desplegar; la migración no se ha aplicado en ningún entorno compartido):
+
+- Migración `api/db/migrations/082_bezpay_core.sql`: `bezpay_merchant_accounts`, `bezpay_payment_intents`,
+  `bezpay_payment_attempts`, `bezpay_provider_events` (inbox), `bezpay_idempotency_keys`,
+  `bezpay_refunds`, `bezpay_disputes`. Importes `BIGINT amount_minor` + `CHAR(3)`; estado `unknown`.
+- `api/services/bezpay/`:
+  - `stateMachine.js`: transiciones permitidas; las no previstas se ignoran (webhooks) o dan 409.
+  - `idempotency.js`: clave por organización y endpoint en la base; concurrencia probada.
+  - `adapters/index.js` (contrato en JSDoc y registro), `adapters/stripeConnect.js` (cargos directos con
+    Checkout alojado sobre la cuenta conectada, `application_fee` opcional, clave de idempotencia
+    `bezpay_att_<intento>`, verificación de firma con tolerancia de 5 min, redacción por lista blanca,
+    alta de cuenta y enlace de onboarding), `adapters/fake.js` (tests).
+  - `intents.js`: crear, consultar, `refresh` (única salida de `unknown`), cancelar, listar por cursor
+    y barrido de pagos atascados.
+  - `inbox.js`: guarda el evento, responde 200 y procesa con backoff hasta `dead` (con *replay*). Un
+    evento de pago no se cree: se consulta el pago al PSP, y se ignora si la cuenta del evento no es
+    la del intento.
+  - `merchantAccounts.js`: alta en Connect (exige KYB de BeZhas verificado) y sincronización.
+- Rutas: `api/routes/bezpay.js` en `/api/organizations/:orgId/bezpay/…` (JWT + `requireOrgRole`; la
+  organización sale de la ruta y la pertenencia, nunca del cuerpo) y `api/routes/bezpay-webhooks.js`
+  en `POST /api/webhooks/bezpay/stripe-connect`. Worker en `index.js` (inbox cada 30 s + barrido).
+  Contrato: [`openapi/bezpay.yaml`](openapi/bezpay.yaml).
+- Tests: `api/__tests__/bezpay/unit.test.js` (21, en el CI) y `core.pg.test.js` (19, Postgres real con
+  `BEZPAY_TEST_DATABASE_URL`): webhooks duplicados y desordenados, timeout antes y después de crear,
+  idempotencia concurrente, IDOR, cuenta ajena, firma mala, disputa, devolución parcial, backoff.
+
+**Cambios respecto a lo previsto:** las rutas son de organización (JWT) y no de api-key del Gateway,
+porque las api-keys cuelgan de `enterprises`, no de `organizations`; la API para SubApps con api-key
+queda para cuando se enlacen (fase 5). Los eventos salientes al comercio (`payment_intent.*` por
+`paymentWebhooks.js`) pasan a la fase 3, con el panel.
+
+**Pendiente para cerrar la fase:**
+- [ ] Activar Connect en la cuenta de Stripe (modo test) y crear una cuenta conectada de prueba.
+- [ ] Dar de alta en Stripe el endpoint `https://api.bezhas.com/api/webhooks/bezpay/stripe-connect`
+      como endpoint de **cuentas conectadas** (eventos `checkout.session.*`, `charge.refunded`,
+      `charge.dispute.*`, `account.updated`, `account.application.deauthorized`) y guardar su secreto
+      como `STRIPE_CONNECT_WEBHOOK_SECRET` en Secret Manager.
+- [ ] Prueba de punta a punta en modo test: crear → pagar con 4242… → webhook → `succeeded`.
+- [ ] Aplicar la 082 con el flujo de despliegue (requiere GCP con facturación activa).
+
+Variables: `STRIPE_CONNECT_WEBHOOK_SECRET`, `BEZPAY_ALLOW_LIVE` (sin ella se rechaza toda clave o
+evento live: no hay pagos reales hasta D7), `BEZPAY_CONNECT_ACCOUNT_TYPE` (`standard` por defecto, D2),
+`BEZPAY_APPLICATION_FEE_BPS` (0 por defecto, D3), `BEZPAY_PUBLIC_URL`, `BEZPAY_REQUIRE_KYB`,
+`BEZPAY_MAX_AMOUNT_MINOR`, `BEZPAY_WORKER_INTERVAL_MS`.
+
+### Fase 2 · Libro de doble partida (≈2 semanas, puede solaparse con la 3)
+
+- Migración `083_bezpay_ledger.sql`: `ledger_accounts`, `journal_entries`, `journal_lines`.
+  Trigger que rechaza un asiento contabilizado que no cuadre por moneda y cualquier `UPDATE`/`DELETE`
+  de líneas contabilizadas.
+- `services/bezpay/ledger.js`: plan de cuentas mínimo por comercio (cobros pendientes en PSP,
+  comisiones PSP, comisión BeZhas, devoluciones, liquidado). Cada transición de pago y devolución
+  genera su asiento dentro de la misma transacción SQL que el cambio de estado.
+- Dejar claro en el código y en el panel que es un registro contable, no un saldo disponible.
+
+**Salida:** propiedad comprobada por test: la suma de cada asiento es cero por moneda tras
+cualquier secuencia de eventos del proveedor simulado.
+
+### Fase 3 · Checkout, enlaces de pago y panel del comercio (≈3 semanas)
+
+- `payment_links` (token aleatorio guardado como hash, caducidad, usos máximos, cancelación).
+  Sustituye para comercios a los Payment Links estáticos de Stripe.
+- Checkout alojado: ampliar `/c/<token>` para que redirija a la sesión del proveedor y muestre el
+  estado que da el servidor, nunca el retorno del navegador.
+- `bezhas-pay-manager`: nueva sección «Comercio» (resumen, transacciones, detalle con línea de
+  tiempo de eventos e intentos, enlaces de pago, devoluciones). Login con organización.
+- Devoluciones desde el panel: rol `financial` o `admin`; por encima de un umbral configurable,
+  segunda aprobación de otro miembro (tabla `bezpay_approvals`). Auditoría en `securityAudit`.
+- Tests de UI con Vitest y del flujo de devolución con doble aprobación.
+
+**Salida:** un comercio piloto cobra en modo test, ve el pago, devuelve parte y todo cuadra.
+
+### Fase 4 · Conciliación y liquidaciones (≈2 semanas)
+
+- `settlement_batches`, `settlement_lines`, `reconciliation_runs`, `reconciliation_items`.
+- Worker diario que descarga *payouts* y *balance transactions* de Stripe por cuenta conectada,
+  casa por `provider_ref` y deja las diferencias en una cola de excepciones.
+- Panel de conciliación y alertas: pagos en `unknown` más de N minutos, webhooks sin procesar,
+  diferencias de liquidación, errores de firma.
+
+### Fase 5 · MCP de BEZ-Pay y migración de la venta de BEZ (≈2 semanas)
+
+- Herramientas de lectura (`bezpay_get_payment_status`, `bezpay_list_transactions`,
+  `bezpay_get_reconciliation_status`…) y de preparación (`bezpay_create_payment_link_draft`,
+  `bezpay_prepare_refund`) en `config/mcp-tools.js`, con scopes `bezpay.*.read` / `.prepare`.
+  La organización sale siempre de la api-key, nunca de un parámetro.
+- `bezpay_execute_refund` sólo crea una solicitud que tiene que aprobar una persona.
+- Registrar a BeZhas como comercio y llevar la venta de BEZ al núcleo nuevo; `bezhas_checkout_*`
+  pasan a ser una fachada. Retirar los Payment Links estáticos cuando no quede tráfico.
+
+### Fases posteriores (sólo con caso comercial y contrato)
+
+- **Antom** como segundo adaptador (Bizum, Pay by Bank, Alipay+) tras el alta comercial.
+- **Pay by Bank / SEPA para comercios** con un proveedor de iniciación de pagos o IBAN virtual a
+  nombre del comercio, nunca la cuenta de ING de BeZhas.
+- **Split/marketplace** con Connect (destination charges) o el marketplace de Antom; piloto con
+  CargoLink reutilizando su modelo de obligaciones.
+- Suscripciones, QR presencial, multimoneda/FX, *smart routing*.
+- Anclaje en blockchain sólo de hashes de lotes de conciliación (D6).
+
+## 4. Decisiones abiertas
+
+| # | Decisión | Bloquea |
+|---|---|---|
+| D1 | ✅ **Resuelta (2026-12-04, Yoel): Stripe Connect.** El comercio es merchant of record y Stripe le liquida directamente; Antom queda como segundo adaptador | — |
+| D2 | Tipo de cuenta conectada: *Standard* (el comercio gestiona su Stripe) o *Express* (BeZhas hace el onboarding y asume más soporte y riesgo) | Fase 1 |
+| D3 | Comisión de BeZhas: `application_fee` por transacción, suscripción al módulo o ambas; ¿entra en el bundle de planes? | Fase 3 |
+| D4 | Umbral de doble aprobación de devoluciones y quién lo configura | Fase 3 |
+| D5 | Proveedor de Pay by Bank / IBAN virtual para comercios | Fases posteriores |
+| D6 | Qué se ancla en BeZhas Blockchain/Polygon (propuesta: hash diario de la conciliación, nada más) | Fases posteriores |
+| D7 | Dictamen legal: confirmar que con Connect BeZhas queda como proveedor técnico y no presta un servicio de pago | Producción |
+
+## 5. Lo que no se hace
+
+Saldos BEZ-Pay, transferencias entre usuarios, custodia de fondos de comercios, cobrar a terceros
+en la cuenta de ING o de Stripe de BeZhas, ejecutar devoluciones desde un agente sin aprobación
+humana, y convertir BEZ-Coin en medio de pago fiat. Todo ello requiere licencia o alianza regulada.

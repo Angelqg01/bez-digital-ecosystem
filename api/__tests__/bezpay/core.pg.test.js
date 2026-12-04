@@ -1,0 +1,323 @@
+/**
+ * BEZ-Pay (comercios) contra un Postgres REAL y un proveedor simulado.
+ *
+ * Criterio de salida de la Fase 1: un pago se crea, pasa por el proveedor, se
+ * notifica y queda cobrado EXACTAMENTE una vez, con webhooks duplicados, fuera de
+ * orden, timeouts y reintentos; y ninguna organización ve los pagos de otra.
+ *
+ * Sólo corre con BEZPAY_TEST_DATABASE_URL apuntando a una base DESECHABLE (borra tablas):
+ *   docker run -d --rm --name bezpay-test-pg -e POSTGRES_PASSWORD=test -e POSTGRES_DB=bezpay -p 55433:5432 postgres:16-alpine
+ *   BEZPAY_TEST_DATABASE_URL=postgres://postgres:test@localhost:55433/bezpay pnpm exec jest __tests__/bezpay
+ */
+const fs = require('fs');
+const path = require('path');
+
+const URL = process.env.BEZPAY_TEST_DATABASE_URL;
+const maybe = URL ? describe : describe.skip;
+
+jest.mock('../../middleware/security', () => {
+    const actual = jest.requireActual('../../middleware/security');
+    return {
+        ...actual,
+        // El JWT no es lo que se prueba aquí: la cabecera x-test-user hace de sesión.
+        authenticateToken: (req, res, next) => {
+            const u = req.headers['x-test-user'];
+            if (!u) return res.status(401).json({ error: 'Authentication required' });
+            req.user = { userId: u, role: 'user' };
+            return next();
+        },
+    };
+});
+
+maybe('BEZ-Pay núcleo (Postgres real)', () => {
+    let db; let intents; let inbox; let adapters; let fake; let app; let request;
+    let orgA; let orgB;
+
+    beforeAll(async () => {
+        process.env.DATABASE_URL = URL;
+        process.env.BEZPAY_REQUIRE_KYB = 'true';
+        db = require('../../db/pool');
+        await db.query('DROP TABLE IF EXISTS bezpay_disputes, bezpay_refunds, bezpay_idempotency_keys, bezpay_provider_events, bezpay_payment_attempts, bezpay_payment_intents, bezpay_merchant_accounts, organization_members, organizations CASCADE');
+        await db.query(`CREATE TABLE organizations (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(), name TEXT NOT NULL,
+            verification_status VARCHAR(20) NOT NULL DEFAULT 'verified')`);
+        await db.query(`CREATE TABLE organization_members (
+            organization_id UUID NOT NULL REFERENCES organizations(id), user_id TEXT NOT NULL,
+            role VARCHAR(20) NOT NULL, status VARCHAR(20) NOT NULL DEFAULT 'active')`);
+        await db.query(fs.readFileSync(path.join(__dirname, '../../db/migrations/082_bezpay_core.sql'), 'utf8'));
+
+        intents = require('../../services/bezpay/intents');
+        inbox = require('../../services/bezpay/inbox');
+        adapters = require('../../services/bezpay/adapters');
+
+        const express = require('express');
+        request = require('supertest');
+        app = express();
+        app.use('/api/webhooks/bezpay', require('../../routes/bezpay-webhooks'));
+        app.use(express.json());
+        app.use('/api/organizations', require('../../routes/bezpay'));
+    });
+
+    beforeEach(async () => {
+        fake = require('../../services/bezpay/adapters/fake').createFakeAdapter();
+        adapters.setAdapterForTests('stripe_connect', fake);
+        await db.query('TRUNCATE bezpay_disputes, bezpay_refunds, bezpay_idempotency_keys, bezpay_provider_events, bezpay_payment_attempts, bezpay_payment_intents, bezpay_merchant_accounts, organization_members, organizations CASCADE');
+        orgA = (await db.query(`INSERT INTO organizations (name) VALUES ('Tienda A') RETURNING id`)).rows[0].id;
+        orgB = (await db.query(`INSERT INTO organizations (name) VALUES ('Tienda B') RETURNING id`)).rows[0].id;
+        await db.query(`INSERT INTO organization_members (organization_id, user_id, role) VALUES
+            ($1, 'ana', 'owner'), ($1, 'dev', 'developer'), ($2, 'bea', 'owner')`, [orgA, orgB]);
+        for (const [org, ref] of [[orgA, 'acct_A'], [orgB, 'acct_B']]) {
+            await db.query(`INSERT INTO bezpay_merchant_accounts (organization_id, provider, provider_account_ref, status, charges_enabled)
+                VALUES ($1, 'stripe_connect', $2, 'active', TRUE)`, [org, ref]);
+        }
+    });
+
+    afterAll(async () => {
+        adapters.setAdapterForTests('stripe_connect', null);
+        await db.pool.end();
+    });
+
+    const input = (over = {}) => ({ amountMinor: 2599, currency: 'EUR', returnUrl: 'https://tienda-a.test/vuelta', orderRef: 'ORD-1', ...over });
+    const create = (over) => intents.createIntent({ organizationId: orgA, userId: 'ana', input: input(over) });
+    const attemptOf = async (id) => (await db.query('SELECT * FROM bezpay_payment_attempts WHERE payment_intent_id = $1', [id])).rows;
+    const webhook = (event) => {
+        const { rawBody, headers } = fake.signedEvent(event);
+        // La ruta usa el adaptador registrado como stripe_connect (aquí, el simulado).
+        return request(app).post('/api/webhooks/bezpay/stripe-connect').set('content-type', 'application/json')
+            .set(headers).send(rawBody.toString("utf8"));
+    };
+    const settle = () => new Promise((r) => setTimeout(r, 50)).then(() => inbox.processPending());
+
+    test('flujo feliz: crear → webhook (x3, desordenados) → cobrado una sola vez', async () => {
+        const pi = await create();
+        expect(pi).toMatchObject({ status: 'requires_action', amountMinor: 2599, currency: 'EUR', checkoutUrl: expect.stringContaining('fake_cs_') });
+        const [att] = await attemptOf(pi.id);
+        expect(att.provider_account_ref).toBe('acct_A');
+
+        fake.setStatus(att.provider_ref, 'succeeded');
+        const evt = { id: 'evt_ok', type: 'checkout.session.completed', kind: 'payment', account: 'acct_A', objectRef: att.provider_ref, paymentRef: att.provider_payment_ref };
+        const r1 = await webhook(evt);
+        const r2 = await webhook(evt);
+        expect(r1.status).toBe(200);
+        expect(r2.body).toEqual({ received: true, duplicate: true });
+        // Un evento atrasado de «sesión abierta» no hace retroceder nada.
+        await webhook({ ...evt, id: 'evt_old', type: 'checkout.session.async_payment_pending' });
+        await settle();
+
+        const after = await intents.getIntent({ organizationId: orgA, intentId: pi.id });
+        expect(after.status).toBe('succeeded');
+        expect(after.checkoutUrl).toBeNull();
+        expect((await db.query('SELECT COUNT(*)::int AS n FROM bezpay_provider_events')).rows[0].n).toBe(2);
+        expect(fake.calls.createPayment).toBe(1);
+    });
+
+    test('timeout DESPUÉS de crear en el PSP → unknown → refresh recupera la MISMA sesión', async () => {
+        fake.behaviour.create = 'timeout_after';
+        const pi = await create();
+        expect(pi.status).toBe('unknown');
+        expect(pi.checkoutUrl).toBeNull();
+        expect((await attemptOf(pi.id))[0].provider_ref).toBeNull();
+
+        fake.behaviour.create = 'ok';
+        const r = await intents.refreshIntent({ organizationId: orgA, intentId: pi.id });
+        expect(r.status).toBe('requires_action');
+        // Una sola sesión en el PSP aunque se llamó dos veces a createPayment.
+        expect(fake.payments.size).toBe(1);
+        expect(fake.calls.createPayment).toBe(2);
+    });
+
+    test('timeout ANTES de crear: sigue unknown, el barrido lo resuelve sin duplicar', async () => {
+        fake.behaviour.create = 'timeout_before';
+        const pi = await create();
+        expect(pi.status).toBe('unknown');
+        fake.behaviour.create = 'ok';
+        await db.query(`UPDATE bezpay_payment_intents SET updated_at = NOW() - INTERVAL '5 minutes' WHERE id = $1`, [pi.id]);
+        expect(await intents.sweepOpenIntents()).toEqual({ checked: 1, resolved: 1 });
+        expect((await intents.getIntent({ organizationId: orgA, intentId: pi.id })).status).toBe('requires_action');
+        expect(fake.payments.size).toBe(1);
+    });
+
+    test('unknown no se convierte en failed si el PSP sigue sin responder', async () => {
+        fake.behaviour.create = 'timeout_after';
+        const pi = await create();
+        fake.behaviour.create = 'timeout_before';
+        await expect(intents.refreshIntent({ organizationId: orgA, intentId: pi.id })).resolves.toMatchObject({ status: 'unknown' });
+        fake.behaviour.create = 'ok';
+        await intents.refreshIntent({ organizationId: orgA, intentId: pi.id });
+        const [att] = await attemptOf(pi.id);
+        fake.behaviour.get = 'timeout';
+        await expect(intents.refreshIntent({ organizationId: orgA, intentId: pi.id })).rejects.toMatchObject({ code: 'provider_unavailable', retryable: true });
+        expect((await intents.getIntent({ organizationId: orgA, intentId: pi.id })).status).toBe('requires_action');
+        expect(att.provider_ref).toBeTruthy();
+    });
+
+    test('rechazo definitivo del PSP → failed con su código', async () => {
+        fake.behaviour.create = 'decline';
+        const pi = await create();
+        expect(pi).toMatchObject({ status: 'failed', failureCode: 'card_declined' });
+    });
+
+    test('sin cuenta de cobro activa no se crea nada', async () => {
+        await db.query(`UPDATE bezpay_merchant_accounts SET charges_enabled = FALSE, status = 'restricted' WHERE organization_id = $1`, [orgA]);
+        await expect(create()).rejects.toMatchObject({ code: 'merchant_not_ready', status: 409 });
+        expect((await db.query('SELECT COUNT(*)::int AS n FROM bezpay_payment_intents')).rows[0].n).toBe(0);
+    });
+
+    test('validación: importe, moneda y URL de vuelta', async () => {
+        await expect(create({ amountMinor: 25.99 })).rejects.toMatchObject({ code: 'invalid_amount' });
+        await expect(create({ currency: 'XXX' })).rejects.toMatchObject({ code: 'unsupported_currency' });
+        await expect(create({ returnUrl: 'javascript:alert(1)' })).rejects.toMatchObject({ code: 'invalid_return_url' });
+        await expect(create({ returnUrl: 'http://tienda.test/vuelta' })).rejects.toMatchObject({ code: 'invalid_return_url' });
+    });
+
+    test('cancelar: expira la sesión en el PSP; un pago cobrado no se cancela', async () => {
+        const pi = await create();
+        expect((await intents.cancelIntent({ organizationId: orgA, intentId: pi.id })).status).toBe('cancelled');
+        expect(fake.calls.cancelPayment).toBe(1);
+
+        const pi2 = await create({ orderRef: 'ORD-2' });
+        const [att] = await attemptOf(pi2.id);
+        fake.setStatus(att.provider_ref, 'succeeded');
+        await intents.refreshIntent({ organizationId: orgA, intentId: pi2.id });
+        await expect(intents.cancelIntent({ organizationId: orgA, intentId: pi2.id })).rejects.toMatchObject({ code: 'not_cancellable' });
+    });
+
+    test('aislamiento: la organización B no ve ni toca los pagos de A', async () => {
+        const pi = await create();
+        await expect(intents.getIntent({ organizationId: orgB, intentId: pi.id })).rejects.toMatchObject({ status: 404 });
+        await expect(intents.cancelIntent({ organizationId: orgB, intentId: pi.id })).rejects.toMatchObject({ status: 404 });
+        expect((await intents.listTransactions({ organizationId: orgB })).data).toHaveLength(0);
+
+        // Por HTTP: un miembro de B no entra en la ruta de A.
+        const res = await request(app).get(`/api/organizations/${orgA}/bezpay/payment-intents/${pi.id}`).set('x-test-user', 'bea');
+        expect(res.status).toBe(403);
+    });
+
+    test('un webhook de OTRA cuenta conectada no mueve un pago ajeno', async () => {
+        const pi = await create();
+        const [att] = await attemptOf(pi.id);
+        fake.setStatus(att.provider_ref, 'succeeded');
+        await webhook({ id: 'evt_spoof', type: 'checkout.session.completed', kind: 'payment', account: 'acct_B', objectRef: att.provider_ref });
+        await settle();
+        expect((await intents.getIntent({ organizationId: orgA, intentId: pi.id })).status).toBe('requires_action');
+        expect((await db.query(`SELECT status FROM bezpay_provider_events WHERE provider_event_id = 'evt_spoof'`)).rows[0].status).toBe('ignored');
+    });
+
+    test('firma mala → 400 y no se guarda', async () => {
+        const { rawBody } = fake.signedEvent({ id: 'evt_bad', kind: 'payment' });
+        const res = await request(app).post('/api/webhooks/bezpay/stripe-connect').set('content-type', 'application/json')
+            .set("x-fake-signature", "f".repeat(64)).send(rawBody.toString("utf8"));
+        expect(res.status).toBe(400);
+        expect((await db.query('SELECT COUNT(*)::int AS n FROM bezpay_provider_events')).rows[0].n).toBe(0);
+    });
+
+    test('disputa y devolución parcial llegadas por webhook', async () => {
+        const pi = await create();
+        const [att] = await attemptOf(pi.id);
+        fake.setStatus(att.provider_ref, 'succeeded');
+        await intents.refreshIntent({ organizationId: orgA, intentId: pi.id });
+
+        await webhook({ id: 'evt_ref', type: 'charge.refunded', kind: 'refund', account: 'acct_A', paymentRef: att.provider_payment_ref });
+        await settle(); // sin importe devuelto: se ignora
+        const ev = { id: 'evt_ref2', type: 'charge.refunded', kind: 'refund', account: 'acct_A', paymentRef: att.provider_payment_ref };
+        // El simulado no lleva `refund` en verifyWebhook: se inyecta como lo haría Stripe.
+        const origVerify = fake.verifyWebhook;
+        fake.verifyWebhook = async (args) => ({ ...(await origVerify(args)), refund: { amountRefundedMinor: 1000 } });
+        await webhook(ev);
+        await settle();
+        let now = await intents.getIntent({ organizationId: orgA, intentId: pi.id });
+        expect(now).toMatchObject({ status: 'partially_refunded', amountRefundedMinor: 1000 });
+
+        fake.verifyWebhook = async (args) => ({ ...(await origVerify(args)), dispute: { status: 'needs_response', amountMinor: 1599, currency: 'EUR' } });
+        await webhook({ id: 'evt_dp', type: 'charge.dispute.created', kind: 'dispute', account: 'acct_A', objectRef: 'dp_1', paymentRef: att.provider_payment_ref });
+        await settle();
+        now = await intents.getIntent({ organizationId: orgA, intentId: pi.id });
+        expect(now.status).toBe('disputed');
+        expect((await db.query('SELECT status FROM bezpay_disputes')).rows[0].status).toBe('needs_response');
+    });
+
+    test('evento que falla se reintenta con backoff y acaba en dead', async () => {
+        const pi = await create();
+        const [att] = await attemptOf(pi.id);
+        fake.behaviour.get = 'timeout';
+        await webhook({ id: 'evt_retry', type: 'checkout.session.completed', kind: 'payment', account: 'acct_A', objectRef: att.provider_ref });
+        await settle();
+        const row = (await db.query(`SELECT * FROM bezpay_provider_events WHERE provider_event_id = 'evt_retry'`)).rows[0];
+        expect(row).toMatchObject({ status: 'pending', attempts: 1 });
+        expect(new Date(row.next_attempt_at).getTime()).toBeGreaterThan(Date.now());
+        await db.query(`UPDATE bezpay_provider_events SET attempts = $1, next_attempt_at = NOW() WHERE id = $2`, [inbox.MAX_ATTEMPTS - 1, row.id]);
+        await inbox.processPending();
+        expect((await db.query('SELECT status FROM bezpay_provider_events WHERE id = $1', [row.id])).rows[0].status).toBe('dead');
+        expect(await inbox.replayEvent(row.id)).toBe(true);
+    });
+
+    describe('HTTP', () => {
+        const post = (key, body, user = 'ana') => request(app).post(`/api/organizations/${orgA}/bezpay/payment-intents`)
+            .set('x-test-user', user).set('Idempotency-Key', key).send(body);
+
+        test('Idempotency-Key: misma petición → misma respuesta; cuerpo distinto → 409', async () => {
+            const a = await post('pedido-0001', input());
+            expect(a.status).toBe(201);
+            expect(a.headers['x-correlation-id']).toBeTruthy();
+            const b = await post('pedido-0001', input());
+            expect(b.status).toBe(201);
+            expect(b.headers['idempotent-replayed']).toBe('true');
+            expect(b.body.paymentIntent.id).toBe(a.body.paymentIntent.id);
+            const c = await post('pedido-0001', input({ amountMinor: 9999 }));
+            expect(c.status).toBe(409);
+            expect(c.body).toMatchObject({ code: 'idempotency_key_reused', retryable: false, correlation_id: expect.any(String) });
+            expect(fake.calls.createPayment).toBe(1);
+        });
+
+        test('peticiones simultáneas con la misma clave crean un solo pago', async () => {
+            const res = await Promise.all(Array.from({ length: 8 }, () => post('pedido-concurrente', input())));
+            const ok = res.filter((r) => r.status === 201);
+            expect(ok.length).toBeGreaterThanOrEqual(1);
+            for (const r of res) expect([201, 409]).toContain(r.status);
+            expect(new Set(ok.map((r) => r.body.paymentIntent.id)).size).toBe(1);
+            expect((await db.query('SELECT COUNT(*)::int AS n FROM bezpay_payment_intents')).rows[0].n).toBe(1);
+        });
+
+        test('un error de validación libera la clave', async () => {
+            expect((await post('pedido-0002', input({ amountMinor: -1 }))).status).toBe(422);
+            expect((await post('pedido-0002', input())).status).toBe(201);
+        });
+
+        test('sin Idempotency-Key → 400; rol developer no cobra', async () => {
+            const r = await request(app).post(`/api/organizations/${orgA}/bezpay/payment-intents`).set('x-test-user', 'ana').send(input());
+            expect(r.status).toBe(400);
+            expect(r.body.code).toBe('idempotency_key_required');
+            expect((await post('pedido-0003', input(), 'dev')).status).toBe(403);
+        });
+
+        test('listado paginado por cursor, filtrable por estado', async () => {
+            for (let i = 0; i < 5; i += 1) await create({ orderRef: `ORD-${i}` });
+            const p1 = await request(app).get(`/api/organizations/${orgA}/bezpay/transactions?limit=2`).set('x-test-user', 'dev');
+            expect(p1.status).toBe(200);
+            expect(p1.body.data).toHaveLength(2);
+            const p2 = await request(app).get(`/api/organizations/${orgA}/bezpay/transactions?limit=2&cursor=${p1.body.nextCursor}`).set('x-test-user', 'dev');
+            const p3 = await request(app).get(`/api/organizations/${orgA}/bezpay/transactions?limit=2&cursor=${p2.body.nextCursor}`).set('x-test-user', 'dev');
+            const ids = [...p1.body.data, ...p2.body.data, ...p3.body.data].map((x) => x.id);
+            expect(new Set(ids).size).toBe(5);
+            expect(p3.body.nextCursor).toBeNull();
+            const bad = await request(app).get(`/api/organizations/${orgA}/bezpay/transactions?cursor=zzz`).set('x-test-user', 'dev');
+            expect(bad.status).toBe(400);
+            const f = await request(app).get(`/api/organizations/${orgA}/bezpay/transactions?status=succeeded`).set('x-test-user', 'dev');
+            expect(f.body.data).toHaveLength(0);
+        });
+
+        test('onboarding exige KYB de BeZhas y sólo owner/admin', async () => {
+            await db.query('DELETE FROM bezpay_merchant_accounts WHERE organization_id = $1', [orgA]);
+            await db.query(`UPDATE organizations SET verification_status = 'pending' WHERE id = $1`, [orgA]);
+            const url = `/api/organizations/${orgA}/bezpay/merchant-account/onboarding`;
+            expect((await request(app).post(url).set('x-test-user', 'ana')).body.code).toBe('kyb_required');
+            await db.query(`UPDATE organizations SET verification_status = 'verified' WHERE id = $1`, [orgA]);
+            expect((await request(app).post(url).set('x-test-user', 'dev')).status).toBe(403);
+            const ok = await request(app).post(url).set('x-test-user', 'ana');
+            expect(ok.status).toBe(200);
+            expect(ok.body.onboardingUrl).toContain('fake.test/onboard');
+            const st = await request(app).get(`/api/organizations/${orgA}/bezpay/merchant-account`).set('x-test-user', 'dev');
+            expect(st.body.account).toMatchObject({ status: 'active', chargesEnabled: true });
+        });
+    });
+});
