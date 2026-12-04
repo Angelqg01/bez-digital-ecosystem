@@ -78,7 +78,7 @@ services:
   redis:
     ports: !override []
     restart: always
-    command: redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru
+    command: redis-server --requirepass "${REDIS_PASSWORD:?define REDIS_PASSWORD en .env}" --maxmemory 256mb --maxmemory-policy allkeys-lru --appendonly yes
     deploy:
       resources:
         limits:

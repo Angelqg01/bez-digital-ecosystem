@@ -62,11 +62,8 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql/data
     ports:
-      # El 5432 del anfitrión ya lo ocupa el Postgres del proyecto bezhas-hub,
-      # y el arranque moría con "Bind for 0.0.0.0:5432 failed: port is already
-      # allocated". Dentro de la red sigue siendo el 5432 de siempre; esto solo
-      # cambia por dónde se entra desde fuera. Ajustable con POSTGRES_HOST_PORT.
-      - "${POSTGRES_HOST_PORT:-5433}:5432"
+      # Sólo en 127.0.0.1: publicado en 0.0.0.0 quedaba al alcance de cualquier equipo de la red.
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5433}:5432"
     networks:
       - bezhas-net
     healthcheck:
@@ -457,7 +454,7 @@ services:
       NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-/api}
       # Sin nodo L2 propio desplegado en este alcance: apunta a un RPC público
       # de la red donde SÍ están los contratos (ver tabla de CLAUDE.md).
-      NEXT_PUBLIC_RPC_URL: ${NEXT_PUBLIC_RPC_URL:-https://bsc-dataseed.binance.org}
+      NEXT_PUBLIC_RPC_URL: ${NEXT_PUBLIC_RPC_URL:-https://polygon-bor-rpc.publicnode.com}
       # Las rutas del servidor de Next (p. ej. /api/monitor) llaman a la API por la red
       # interna de Docker: NEXT_PUBLIC_API_URL es relativo (/api) y no sirve desde el servidor.
       API_INTERNAL_URL: ${API_INTERNAL_URL:-http://bezhas-api:3001/api}

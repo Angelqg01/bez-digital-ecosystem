@@ -4,38 +4,15 @@
 # Uses Anvil or external RPC for blockchain instead.
 
 services:
-  # Override API to remove bezhas-geth dependency
-  api:
+  # Override API for local development
+  bezhas-api:
     environment:
-      - PORT=3001
-      - NODE_ENV=development
-      - JWT_SECRET=${JWT_SECRET:?define JWT_SECRET en .env}
-      - AEGIS_API_URL=http://aegis:8001/api/aegis
-      - BEZHAS_L2_RPC_URL=${BEZHAS_L2_RPC_URL:-http://host.docker.internal:8545}
-      - DATABASE_URL=postgresql://${POSTGRES_USER:-admin}:${POSTGRES_PASSWORD:?define POSTGRES_PASSWORD en .env}@postgres:5432/${POSTGRES_DB:-bezhas_control}
-      - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379
+      NODE_ENV: development
+      BEZHAS_L2_RPC_URL: ${BEZHAS_L2_RPC_URL:-http://host.docker.internal:8545}
     depends_on:
       postgres:
         condition: service_healthy
       redis:
-        condition: service_healthy
-      aegis:
-        condition: service_healthy
-
-  # Override edge node to remove bezhas-geth dependency
-  bezhas-edge-node:
-    environment:
-      - PORT=4000
-      - RPC_URL=${BEZHAS_L2_RPC_URL:-http://host.docker.internal:8545}
-      - MCP_URL=http://ai-gateway:3002
-      - ESCROW_CONTRACT_ADDRESS=${ESCROW_CONTRACT_ADDRESS}
-      - PRIVATE_KEY=${EDGE_NODE_PRIVATE_KEY}
-      - API_KEY=${EDGE_NODE_API_KEY}
-    volumes:
-      - ./sdk:/sdk
-      - ./smart-contracts:/smart-contracts
-    depends_on:
-      ai-gateway:
         condition: service_healthy
 
   # Override control-center to not depend on API healthcheck for faster startup
