@@ -17,7 +17,7 @@
     "express": "^4.19.2",
     "pg": "^8.13.1"
   },
-  "packageManager": "pnpm@11.0.0",
+  "packageManager": "pnpm@11.21.0",
   "engines": {
     "pnpm": ">=11"
   }

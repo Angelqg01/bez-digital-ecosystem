@@ -78,7 +78,7 @@
     "dotenv": "^17.3.1",
     "express": "^5.2.1"
   },
-  "packageManager": "pnpm@11.0.0",
+  "packageManager": "pnpm@11.21.0",
   "engines": {
     "pnpm": ">=11"
   }
