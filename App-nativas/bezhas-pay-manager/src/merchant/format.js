@@ -58,7 +58,7 @@ export const REFUND_LABELS = {
   unknown: 'Sin confirmar',
 };
 
-export const LINK_LABELS = { active: 'Activo', cancelled: 'Desactivado', expired: 'Caducado', completed: 'Completado' };
+export const LINK_LABELS = { draft: 'Borrador', active: 'Activo', cancelled: 'Desactivado', expired: 'Caducado', completed: 'Completado' };
 
 export const ACCOUNT_LABELS = {
   psp_receivable: 'Cobrado pendiente de liquidar',
@@ -69,6 +69,13 @@ export const ACCOUNT_LABELS = {
   disputes: 'Retenido por disputas',
   settled: 'Liquidado al banco',
 };
+
+/** Tono del estado de un enlace: un borrador no cobra hasta que alguien lo activa. */
+export function linkTone(state) {
+  if (state === 'active') return 'succeeded';
+  if (state === 'draft') return 'pending_approval';
+  return 'cancelled';
+}
 
 export const RECON_LABELS = { matched: 'Cuadra', exception: 'Excepción', external: 'Fuera de BEZ-Pay' };
 

@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: BEZ-Pay para comercios
-  version: 0.4.0
+  version: 0.5.0
   description: |
     Cobros de una organización a sus clientes mediante su cuenta conectada de Stripe (Connect,
     cargos directos). Autenticación con el JWT de BeZhas; la organización sale de la ruta y se
@@ -216,6 +216,14 @@ paths:
       parameters: [{ $ref: '#/components/parameters/OrgId' }]
       responses:
         '200': { description: OK }
+  /{orgId}/bezpay/payment-links/{linkId}/activate:
+    post:
+      summary: Activa un borrador (p. ej. preparado por un agente por MCP). Owner, admin, financial, operator
+      parameters: [{ $ref: '#/components/parameters/OrgId' }, { name: linkId, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200': { description: OK }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { description: 'not_draft', content: { application/json: { schema: { type: object } } } }
   /{orgId}/bezpay/payment-links/{linkId}/cancel:
     post:
       summary: Desactiva un enlace (owner, admin, financial)
@@ -401,7 +409,9 @@ components:
       type: object
       properties:
         id: { type: string, format: uuid }
-        state: { type: string, enum: [active, cancelled, expired, completed] }
+        state: { type: string, enum: [draft, active, cancelled, expired, completed] }
+        createdVia: { type: string, enum: [panel, api, mcp] }
+        activatedBy: { type: string, nullable: true }
         amountMinor: { type: integer }
         currency: { type: string }
         description: { type: string, nullable: true }

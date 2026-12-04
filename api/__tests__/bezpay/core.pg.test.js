@@ -41,7 +41,8 @@ maybe('BEZ-Pay núcleo (Postgres real)', () => {
         await db.query('DROP TABLE IF EXISTS bezpay_webhook_rejections, bezpay_settlement_lines, bezpay_settlement_batches, bezpay_reconciliation_items, bezpay_reconciliation_runs, security_audit_log, bezpay_approvals, bezpay_payment_links, bezpay_journal_lines, bezpay_journal_entries, bezpay_ledger_accounts, bezpay_disputes, bezpay_refunds, bezpay_idempotency_keys, bezpay_provider_events, bezpay_payment_attempts, bezpay_payment_intents, bezpay_merchant_accounts, organization_members, organizations CASCADE');
         await db.query(`CREATE TABLE organizations (
             id UUID PRIMARY KEY DEFAULT gen_random_uuid(), name TEXT NOT NULL,
-            verification_status VARCHAR(20) NOT NULL DEFAULT 'verified')`);
+            verification_status VARCHAR(20) NOT NULL DEFAULT 'verified', legacy_enterprise_id UUID,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
         await db.query(`CREATE TABLE organization_members (
             organization_id UUID NOT NULL REFERENCES organizations(id), user_id TEXT NOT NULL,
             role VARCHAR(20) NOT NULL, status VARCHAR(20) NOT NULL DEFAULT 'active')`);
@@ -49,6 +50,7 @@ maybe('BEZ-Pay núcleo (Postgres real)', () => {
         await db.query(fs.readFileSync(path.join(__dirname, '../../db/migrations/083_bezpay_ledger.sql'), 'utf8'));
         await db.query(fs.readFileSync(path.join(__dirname, '../../db/migrations/084_bezpay_links_refunds.sql'), 'utf8'));
         await db.query(fs.readFileSync(path.join(__dirname, '../../db/migrations/085_bezpay_reconciliation.sql'), 'utf8'));
+        await db.query(fs.readFileSync(path.join(__dirname, '../../db/migrations/086_bezpay_mcp_drafts.sql'), 'utf8'));
         await db.query(`CREATE TABLE security_audit_log (
             seq BIGINT PRIMARY KEY, prev_hash CHAR(66) NOT NULL, hash CHAR(66) NOT NULL UNIQUE, occurred_at TIMESTAMPTZ NOT NULL,
             app_id TEXT, agent_id VARCHAR(64), actor VARCHAR(120), event_type VARCHAR(60) NOT NULL, intent_id UUID, payload JSONB)`);
@@ -862,6 +864,100 @@ maybe('BEZ-Pay núcleo (Postgres real)', () => {
             } finally {
                 delete process.env.BEZPAY_ALERT_REJECTIONS_PER_HOUR;
             }
+        });
+    });
+    describe('Fase 5: BEZ-Pay por MCP', () => {
+        const ENT_A = '11111111-1111-4111-8111-111111111111';
+        const appA = { id: '22222222-2222-4222-8222-222222222222', enterpriseId: ENT_A, scopes: ['bezpay.read', 'bezpay.prepare'] };
+        const tool = (name) => require('../../config/mcp-tools').getTool(name);
+        const run = (name, args, app = appA) => tool(name).handler({ args, app });
+        const api = (path) => `/api/organizations/${orgA}/bezpay${path}`;
+        const pub = (token, rest = '') => `/api/bezpay/public/links/${token}${rest}`;
+        const paid = async () => {
+            const pi = await create();
+            const [att] = await attemptOf(pi.id);
+            fake.setStatus(att.provider_ref, 'succeeded');
+            await intents.refreshIntent({ organizationId: orgA, intentId: pi.id });
+            return pi;
+        };
+
+        beforeEach(async () => {
+            await db.query('UPDATE organizations SET legacy_enterprise_id = $1 WHERE id = $2', [ENT_A, orgA]);
+        });
+
+        test('la organización sale de la api-key: sin empresa, o con dos organizaciones, no se opera', async () => {
+            await expect(run('bezpay_list_transactions', {}, { id: appA.id, enterpriseId: null })).rejects.toMatchObject({ code: 'organization_not_linked' });
+            await expect(run('bezpay_list_transactions', {}, { id: appA.id, enterpriseId: '33333333-3333-4333-8333-333333333333' })).rejects.toMatchObject({ code: 'organization_not_linked' });
+            await db.query('UPDATE organizations SET legacy_enterprise_id = $1 WHERE id = $2', [ENT_A, orgB]);
+            await expect(run('bezpay_list_transactions', {})).rejects.toMatchObject({ code: 'organization_not_linked', status: 403 });
+        });
+
+        test('lecturas: sólo pagos de su organización, sin URLs de checkout', async () => {
+            const pi = await paid();
+            const otro = await intents.createIntent({ organizationId: orgB, userId: 'bea', input: input() });
+            const list = await run('bezpay_list_transactions', { limite: 10 });
+            expect(list.pagos.map((p) => p.id)).toEqual([pi.id]);
+            expect(JSON.stringify(list)).not.toMatch(/fake_cs_|https:\/\/fake/);
+            expect((await run('bezpay_get_payment_status', { id: pi.id })).pago).toMatchObject({ estado: 'succeeded', importeMinor: 2599 });
+            await expect(run('bezpay_get_payment_status', { id: otro.id })).rejects.toMatchObject({ code: 'not_found' });
+            const rec = await run('bezpay_get_reconciliation_status', {});
+            expect(rec).toMatchObject({ alertas: expect.any(Array), ultimasEjecuciones: [], excepcionesAbiertas: [] });
+            expect((await run('bezpay_list_settlements', {})).liquidaciones).toEqual([]);
+        });
+
+        test('el enlace que prepara un agente nace en borrador y sólo cobra cuando una persona lo activa', async () => {
+            const out = await run('bezpay_draft_payment_link', { importe_minor: 4500, moneda: 'EUR', descripcion: 'Reserva' });
+            expect(out.enlace.estado).toBe('draft');
+            expect(out.siguientePaso).toMatch(/BORRADOR/);
+            const token = out.url.split('/c/')[1];
+            expect((await request(app).get(pub(token))).body.link.state).toBe('draft');
+            expect((await request(app).post(pub(token, '/checkout')).set('Idempotency-Key', 'draft-chk-01')).body.code).toBe('link_unavailable');
+            const row = (await db.query('SELECT * FROM bezpay_payment_links WHERE id = $1', [out.enlace.id])).rows[0];
+            expect(row).toMatchObject({ created_by: `mcp:${appA.id}`, created_via: 'mcp', status: 'draft' });
+            // La base no deja activar un borrador del agente sin decir quién lo activa.
+            await expect(db.query(`UPDATE bezpay_payment_links SET status = 'active' WHERE id = $1`, [out.enlace.id])).rejects.toThrow(/draft_activation/);
+
+            expect((await request(app).post(api(`/payment-links/${out.enlace.id}/activate`)).set('x-test-user', 'dev')).status).toBe(403);
+            const ok = await request(app).post(api(`/payment-links/${out.enlace.id}/activate`)).set('x-test-user', 'ope');
+            expect(ok.body.paymentLink).toMatchObject({ state: 'active', activatedBy: 'ope', createdVia: 'mcp' });
+            expect((await request(app).post(api(`/payment-links/${out.enlace.id}/activate`)).set('x-test-user', 'ope')).body.code).toBe('not_draft');
+            expect((await request(app).post(pub(token, '/checkout')).set('Idempotency-Key', 'draft-chk-02')).status).toBe(201);
+        });
+
+        test('la devolución que pide un agente espera SIEMPRE a una persona, es idempotente y queda auditada', async () => {
+            process.env.BEZPAY_REFUND_APPROVAL_THRESHOLD_MINOR = '1000000';
+            try {
+                const pi = await paid();
+                const args = { pago: pi.id, importe_minor: 100, motivo: 'Cliente devuelve el artículo', clave_idempotencia: 'agente-dev-0001' };
+                const r1 = await run('bezpay_prepare_refund', args);
+                expect(r1.devolucion).toMatchObject({ estado: 'pending_approval', importeMinor: 100, idempotente: false });
+                expect(fake.calls.refundPayment).toBe(0);
+                const r2 = await run('bezpay_prepare_refund', args);
+                expect(r2.devolucion).toMatchObject({ id: r1.devolucion.id, idempotente: true });
+                await expect(run('bezpay_prepare_refund', { ...args, importe_minor: 200 })).rejects.toMatchObject({ code: 'idempotency_key_reused' });
+                expect((await db.query('SELECT COUNT(*)::int AS n FROM bezpay_refunds')).rows[0].n).toBe(1);
+
+                const ap = await request(app).post(api(`/refunds/${r1.devolucion.id}/approve`)).set('x-test-user', 'fin').send({});
+                expect(ap.status).toBe(200);
+                expect(fake.calls.refundPayment).toBe(1);
+                const audit = (await db.query(`SELECT actor, payload FROM security_audit_log WHERE event_type = 'bezpay.refund.requested'`)).rows[0];
+                expect(audit.actor).toBe(`mcp:${appA.id}`);
+                expect(audit.payload.forceApproval).toBe(true);
+
+                const otro = await intents.createIntent({ organizationId: orgB, userId: 'bea', input: input() });
+                await expect(run('bezpay_prepare_refund', { ...args, pago: otro.id, clave_idempotencia: 'agente-dev-0002' })).rejects.toMatchObject({ code: 'not_found' });
+            } finally {
+                delete process.env.BEZPAY_REFUND_APPROVAL_THRESHOLD_MINOR;
+            }
+        });
+
+        test('catálogo: scopes propios, sólo se listan con ellos y ninguna herramienta ejecuta', () => {
+            const { toolsParaScopes } = require('../../config/mcp-tools');
+            const names = (scopes) => toolsParaScopes(scopes, 'business').map((t) => t.name).filter((n) => n.startsWith('bezpay_'));
+            expect(names(['wallet'])).toEqual([]);
+            expect(names(['bezpay.read'])).toEqual(['bezpay_get_payment_status', 'bezpay_list_transactions', 'bezpay_get_reconciliation_status', 'bezpay_list_settlements']);
+            expect(names(['bezpay.read', 'bezpay.prepare'])).toHaveLength(6);
+            expect(names(['bezpay.read', 'bezpay.prepare']).some((n) => /execute|approve/.test(n))).toBe(false);
         });
     });
 });

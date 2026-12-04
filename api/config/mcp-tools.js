@@ -84,6 +84,7 @@ const {
 } = require('../services/costEstimate');
 const { DEPARTMENT_BY_ID } = require('./operant-services');
 const bezPayOrders = require('../services/bezPayOrders');
+const bezpayMcp = require('../services/bezpay/mcp');
 const rwaTokenization = require('../services/rwaTokenization');
 const rwaMarket = require('../services/rwaMarket');
 const rwaRent = require('../services/rwaRent');
@@ -447,6 +448,94 @@ const TOOLS = [
                 creada: o.createdAt, actualizada: o.updatedAt,
             };
         },
+    },
+
+    // ── BEZ-Pay para comercios (Stripe Connect, Fase 5) ─────────────────────
+    //
+    // La organización sale SIEMPRE de la api-key (services/bezpay/mcp.js), nunca
+    // de un argumento. Scopes propios: `bezpay.read` para leer y `bezpay.prepare`
+    // para preparar. Preparar no cobra ni devuelve: el enlace nace en borrador y
+    // la devolución espera a una persona. No hay herramienta que ejecute nada.
+    {
+        name: 'bezpay_get_payment_status',
+        planMinimo: 'creator_pro',
+        scope: 'bezpay.read',
+        nivelRiesgo: 0,
+        title: 'Estado de un pago de BEZ-Pay',
+        description: 'Estado de un pago de la organización de esta api-key (cobrado, pendiente, fallido, devuelto, en disputa…). '
+            + 'Un pago de otra organización es indistinguible de uno que no existe.',
+        inputSchema: { id: z.string().uuid().describe('id del pago de BEZ-Pay') },
+        handler: async ({ args, app }) => bezpayMcp.getPaymentStatus({ app, id: args.id }),
+    },
+    {
+        name: 'bezpay_list_transactions',
+        planMinimo: 'creator_pro',
+        scope: 'bezpay.read',
+        nivelRiesgo: 0,
+        title: 'Pagos de BEZ-Pay',
+        description: 'Pagos de la organización de esta api-key, del más reciente al más antiguo, con filtro opcional por estado.',
+        inputSchema: {
+            estado: z.enum(['created', 'requires_action', 'processing', 'authorized', 'succeeded', 'failed', 'cancelled', 'expired',
+                'partially_refunded', 'refunded', 'disputed', 'unknown']).optional().describe('Filtra por estado'),
+            limite: z.number().int().min(1).max(100).optional().describe('Máximo de pagos (25 por defecto)'),
+            cursor: z.string().max(200).optional().describe('siguienteCursor de la página anterior'),
+        },
+        handler: async ({ args, app }) => bezpayMcp.listTransactions({ app, ...args }),
+    },
+    {
+        name: 'bezpay_get_reconciliation_status',
+        planMinimo: 'creator_pro',
+        scope: 'bezpay.read',
+        nivelRiesgo: 0,
+        title: 'Conciliación de BEZ-Pay',
+        description: 'Alertas, últimas conciliaciones con Stripe y excepciones abiertas de la organización de esta api-key. '
+            + 'Sólo lectura: resolver una excepción lo hace una persona en el panel.',
+        handler: async ({ app }) => bezpayMcp.reconciliationStatus({ app }),
+    },
+    {
+        name: 'bezpay_list_settlements',
+        planMinimo: 'creator_pro',
+        scope: 'bezpay.read',
+        nivelRiesgo: 0,
+        title: 'Liquidaciones de BEZ-Pay',
+        description: 'Liquidaciones de Stripe al banco de la organización de esta api-key y si cuadran con sus movimientos.',
+        inputSchema: { limite: z.number().int().min(1).max(100).optional().describe('Máximo de liquidaciones (25 por defecto)') },
+        handler: async ({ args, app }) => bezpayMcp.listSettlements({ app, limite: args.limite }),
+    },
+    {
+        name: 'bezpay_draft_payment_link',
+        planMinimo: 'creator_pro',
+        scope: 'bezpay.prepare',
+        nivelRiesgo: 1,
+        title: 'Preparar un enlace de pago (borrador)',
+        description: 'Prepara un enlace de pago de BEZ-Pay por un importe fijo. Nace en BORRADOR: no admite pagos hasta que una '
+            + 'persona de la organización lo activa en el panel. Nunca inventes el importe, la moneda ni el concepto: pídeselos al usuario.',
+        inputSchema: {
+            importe_minor: z.number().int().min(50).max(99999999).describe('Importe en céntimos (2599 = 25,99)'),
+            moneda: z.enum(['EUR', 'USD', 'GBP', 'CHF', 'SEK', 'DKK', 'NOK', 'PLN']).describe('Moneda ISO 4217'),
+            descripcion: z.string().min(1).max(300).describe('Concepto que verá quien paga'),
+            referencia_pedido: z.string().max(120).optional().describe('Referencia interna del pedido'),
+            usos_maximos: z.number().int().min(1).max(100000).optional().describe('Veces que se puede pagar (sin límite si se omite)'),
+            caduca_en_horas: z.number().int().min(1).max(8760).optional().describe('Caducidad en horas'),
+        },
+        handler: async ({ args, app }) => bezpayMcp.createPaymentLinkDraft({ app, args }),
+    },
+    {
+        name: 'bezpay_prepare_refund',
+        planMinimo: 'creator_pro',
+        scope: 'bezpay.prepare',
+        nivelRiesgo: 1,
+        title: 'Solicitar una devolución',
+        description: 'Crea una SOLICITUD de devolución de un pago de BEZ-Pay. No devuelve nada: queda pendiente hasta que una '
+            + 'persona con rol financiero la apruebe en el panel, sea cual sea el importe. Pide al usuario el pago, el importe y el motivo.',
+        inputSchema: {
+            pago: z.string().uuid().describe('id del pago de BEZ-Pay'),
+            importe_minor: z.number().int().min(1).describe('Importe a devolver en céntimos'),
+            motivo: z.string().min(3).max(300).describe('Motivo, tal como lo da el usuario'),
+            clave_idempotencia: z.string().regex(/^[A-Za-z0-9_-]{8,80}$/)
+                .describe('Única por solicitud: repetir con la misma clave devuelve la misma solicitud, nunca otra'),
+        },
+        handler: async ({ args, app }) => bezpayMcp.prepareRefund({ app, args }),
     },
 
     // ── Tokenización de activos ──────────────────────────────────────────────

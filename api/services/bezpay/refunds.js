@@ -130,11 +130,12 @@ async function executeRefund(refundId) {
  * Pide una devolución. Devuelve la devolución pública (estado 'pending_approval'
  * si necesita la segunda firma).
  */
-async function requestRefund({ organizationId, userId, intentId, input = {} }) {
+async function requestRefund({ organizationId, userId, intentId, input = {}, forceApproval = false }) {
     const amountMinor = validateAmountMinor(input.amountMinor, { min: 1 });
     const reason = input.reason ? String(input.reason).slice(0, 300) : null;
     const refundId = crypto.randomUUID();
-    const needsApproval = amountMinor >= approvalThreshold();
+    // Lo que pide un agente (MCP) espera SIEMPRE a una persona, sea cual sea el importe.
+    const needsApproval = forceApproval || amountMinor >= approvalThreshold();
 
     const refund = await intents.withTransaction(async (c) => {
         const i = (await c.query(
@@ -163,7 +164,7 @@ async function requestRefund({ organizationId, userId, intentId, input = {} }) {
                 String(userId), `bezpay_ref_${refundId}`]
         )).rows[0];
     });
-    await audit('bezpay.refund.requested', userId, refund, { needsApproval, threshold: approvalThreshold() });
+    await audit('bezpay.refund.requested', userId, refund, { needsApproval, forceApproval, threshold: approvalThreshold() });
     if (needsApproval) return publicRefund(refund);
     return publicRefund(await executeRefund(refund.id));
 }

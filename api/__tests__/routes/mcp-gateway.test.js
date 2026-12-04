@@ -111,8 +111,13 @@ describe('MCP de cara al cliente (/api/mcp)', () => {
             // v1 es de solo lectura a propósito: votar o proponer exige la firma
             // del votante, y un agente que vota «en nombre de» decide gobernanza
             // por su cuenta.
+            // Se comparan PALABRAS del nombre, no subcadenas: «bezpay» es una marca y
+            // «settlements» un sustantivo; lo prohibido es el verbo («pay», «settle»).
+            const PROHIBIDAS = new Set(['vote', 'propose', 'execute', 'send', 'transfer', 'settle', 'pay', 'create', 'delete', 'approve']);
             for (const t of TOOLS) {
-                expect(t.name).not.toMatch(/vote|propose|execute|send|transfer|settle|pay|create|delete/);
+                const palabras = t.name.split('_');
+                expect(palabras.filter((w) => PROHIBIDAS.has(w))).toEqual([]);
+                expect(t.name).not.toMatch(/vote|propose|execute|transfer|delete/);
             }
         });
 

@@ -152,7 +152,7 @@ function pageHtml(token, nonce) {
       if (paymentId) { el('pay').hidden = true; poll(); timer = setInterval(poll, 4000); return; }
       if (link.state !== 'active') {
         el('pay').hidden = true;
-        state({ cancelled: 'El comercio ha desactivado este enlace.', expired: 'Este enlace ha caducado.', completed: 'Este enlace ya se ha pagado.' }[link.state] || 'Este enlace no admite pagos.', 'warn', false);
+        state({ draft: 'Este enlace aún no está activo: el comercio tiene que activarlo.', cancelled: 'El comercio ha desactivado este enlace.', expired: 'Este enlace ha caducado.', completed: 'Este enlace ya se ha pagado.' }[link.state] || 'Este enlace no admite pagos.', 'warn', false);
       }
     })
     .catch(function () { el('loading').hidden = true; el('main').hidden = false; el('pay').hidden = true; state('Sin conexión.', 'bad', false); });

@@ -21,6 +21,7 @@
  *                                                                         maxUses?, expiresInHours? } → URL (sólo esta vez)
  *   GET  /api/organizations/:orgId/bezpay/payment-links?limit=&cursor=
  *   POST /api/organizations/:orgId/bezpay/payment-links/:linkId/cancel
+ *   POST /api/organizations/:orgId/bezpay/payment-links/:linkId/activate  (borradores preparados por un agente)
  *   GET  /api/organizations/:orgId/bezpay/reconciliation/alerts
  *   GET  /api/organizations/:orgId/bezpay/reconciliation/runs?limit=
  *   POST /api/organizations/:orgId/bezpay/reconciliation/runs              { windowDays? } (a mano; Idempotency-Key)
@@ -231,6 +232,11 @@ router.get(`${base}/payment-links`, authenticateToken, requireOrgRole(...ANY_MEM
 
 router.post(`${base}/payment-links/:linkId/cancel`, authenticateToken, requireOrgRole(...CANCELLERS), wrap(async (req, res) => {
     const paymentLink = await paymentLinks.cancelLink({ organizationId: req.params.orgId, linkId: uuidParam(req, 'linkId', 'Enlace de pago'), userId: req.user.userId });
+    res.json({ success: true, paymentLink });
+}));
+
+router.post(`${base}/payment-links/:linkId/activate`, authenticateToken, requireOrgRole(...CHARGERS), wrap(async (req, res) => {
+    const paymentLink = await paymentLinks.activateLink({ organizationId: req.params.orgId, linkId: uuidParam(req, 'linkId', 'Enlace de pago'), userId: req.user.userId });
     res.json({ success: true, paymentLink });
 }));
 

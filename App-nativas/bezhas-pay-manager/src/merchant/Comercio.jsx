@@ -5,7 +5,7 @@ import { createMerchantApi, errorMessage, idempotencyKey } from './api.js';
 import {
   ACCOUNT_LABELS, CATEGORY_LABELS, CURRENCIES, EXCEPTION_LABELS, LINK_LABELS, PAYOUT_LABELS, RECON_LABELS,
   REFUND_LABELS, RUN_LABELS, STATUS_LABELS,
-  canDecideRefund, formatMinor, groupBalances, parseToMinor, refundableMinor, settlementBalanced, sortAlerts, statusTone,
+  canDecideRefund, formatMinor, linkTone, groupBalances, parseToMinor, refundableMinor, settlementBalanced, sortAlerts, statusTone,
 } from './format.js';
 import './merchant.css';
 
@@ -308,6 +308,11 @@ function Enlaces({ api, canCreate, canCancel }) {
     try { await api.cancelLink(id); } catch (err) { setError(err); }
     reload();
   };
+  const activate = async (id) => {
+    setError(null);
+    try { await api.activateLink(id); } catch (err) { setError(err); }
+    reload();
+  };
   const copy = async () => {
     try { await navigator.clipboard.writeText(created); setCopied(true); } catch { /* sin portapapeles */ }
   };
@@ -345,10 +350,18 @@ function Enlaces({ api, canCreate, canCancel }) {
             {list.data?.data.map((l) => (
               <tr key={l.id}>
                 <td>{l.description || '—'} <span className="m-dim m-mono">…{l.tokenHint}</span></td>
-                <td><Badge status={l.state === 'active' ? 'succeeded' : 'cancelled'} labels={{ succeeded: LINK_LABELS.active, cancelled: LINK_LABELS[l.state] }} /></td>
+                <td>
+                  <Badge status={linkTone(l.state)} labels={{ [linkTone(l.state)]: LINK_LABELS[l.state] || l.state }} />
+                  {l.createdVia === 'mcp' && <span className="m-dim m-small"> · preparado por un agente</span>}
+                </td>
                 <td className="m-num">{formatMinor(l.amountMinor, l.currency)}</td>
                 <td className="m-num">{l.paidCount}{l.maxUses ? ` / ${l.maxUses}` : ''}</td>
-                <td>{canCancel && l.state === 'active' && <button type="button" className="m-link" onClick={() => cancel(l.id)} title="Desactivar"><X size={14} /></button>}</td>
+                <td>
+                  <span className="m-actions">
+                    {canCreate && l.state === 'draft' && <button type="button" className="m-btn m-small" onClick={() => activate(l.id)}><Check size={14} /> Activar</button>}
+                    {canCancel && ['active', 'draft'].includes(l.state) && <button type="button" className="m-link" onClick={() => cancel(l.id)} title="Desactivar"><X size={14} /></button>}
+                  </span>
+                </td>
               </tr>
             ))}
           </tbody>

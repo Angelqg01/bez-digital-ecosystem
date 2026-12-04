@@ -248,15 +248,47 @@ Variables nuevas: `BEZPAY_REFUND_APPROVAL_THRESHOLD_MINOR`, `BEZPAY_LINK_MAX_OPE
 - Enviar las alertas de operación a Telegram (`messaging-mcp`). Hoy sólo van al log.
 - Aplicar 085 con el flujo de despliegue.
 
-### Fase 5 · MCP de BEZ-Pay y migración de la venta de BEZ (≈2 semanas)
+### Fase 5 · MCP de BEZ-Pay — ✅ herramientas hechas (2026-12-04); venta de BEZ aplazada
 
-- Herramientas de lectura (`bezpay_get_payment_status`, `bezpay_list_transactions`,
-  `bezpay_get_reconciliation_status`…) y de preparación (`bezpay_create_payment_link_draft`,
-  `bezpay_prepare_refund`) en `config/mcp-tools.js`, con scopes `bezpay.*.read` / `.prepare`.
-  La organización sale siempre de la api-key, nunca de un parámetro.
-- `bezpay_execute_refund` sólo crea una solicitud que tiene que aprobar una persona.
-- Registrar a BeZhas como comercio y llevar la venta de BEZ al núcleo nuevo; `bezhas_checkout_*`
-  pasan a ser una fachada. Retirar los Payment Links estáticos cuando no quede tráfico.
+- **Organización desde la api-key** (`services/bezpay/mcp.js`):
+  - La empresa de la api-key (`app_registry.enterprise_id`) tiene que ser exactamente una organización (`organizations.legacy_enterprise_id`).
+  - Sin vínculo, o con dos organizaciones, se responde `organization_not_linked` (403).
+  - Ningún argumento elige la organización.
+- **Scopes propios:** `bezpay.read` y `bezpay.prepare`.
+  - Sólo por api-key: el consentimiento OAuth (`SCOPES_MAXIMOS`) sigue limitado a token, contracts y wallet.
+  - Plan mínimo: Creator Pro.
+- **Lectura** (`bezpay.read`):
+  - `bezpay_get_payment_status`
+  - `bezpay_list_transactions`
+  - `bezpay_get_reconciliation_status`: alertas, últimas ejecuciones y excepciones abiertas.
+  - `bezpay_list_settlements`
+  - No devuelven URLs de checkout.
+- **Preparación** (`bezpay.prepare`). Ninguna herramienta cobra, devuelve, aprueba ni ejecuta, y un test lo vigila:
+  - `bezpay_draft_payment_link`: el enlace nace en `draft` (migración `086_bezpay_mcp_drafts.sql`).
+    - La URL existe, pero la página y el checkout lo rechazan hasta que una persona con rol de cobro lo activa en el panel, con `POST …/payment-links/:id/activate` y el botón «Activar».
+    - La base exige que un borrador del agente activado tenga `activated_by`.
+  - `bezpay_prepare_refund`: crea una solicitud que espera SIEMPRE a una persona (`forceApproval`), sea cual sea el umbral.
+    - Es idempotente con la tabla de claves de la API.
+    - Queda auditada con actor `mcp:<app_id>`.
+  - Sustituye al `bezpay_execute_refund` del borrador del plan.
+- **Panel:**
+  - Estado «Borrador» con la marca «preparado por un agente».
+  - Botón «Activar» para los roles owner, admin, financial y operator.
+- **Tests:**
+  - 5 en `core.pg.test.js`: vínculo con la organización, aislamiento, borrador y activación, devolución con aprobación, idempotencia y auditoría, y catálogo.
+  - 1 en el panel.
+  - El test «no expone herramientas de escritura» compara palabras del nombre («bezpay» no es el verbo «pay»).
+  - `docs/reference/CATALOGO_MCP.md` está regenerado.
+
+**Aplazado — venta de BEZ por el núcleo nuevo:**
+- Registrar a BeZhas como comercio exige una cuenta conectada de Stripe a nombre de BeZhas, que no puede ser la propia plataforma, y cobros en live.
+- `BEZPAY_ALLOW_LIVE` sigue apagado hasta el dictamen (D7). Mover ahora `bezhas_checkout_*` dejaría la venta de BEZ sin cobro real.
+- Se hará cuando D7 esté resuelta, tras el piloto en Stripe test. Los Payment Links estáticos se quedan hasta entonces.
+
+**Pendiente:**
+- Dar los scopes `bezpay.*` desde la consola de claves del Hub.
+- Decidir si entran en el consentimiento OAuth.
+- Aplicar 086 con el flujo de despliegue.
 
 ### Fases posteriores (sólo con caso comercial y contrato)
 

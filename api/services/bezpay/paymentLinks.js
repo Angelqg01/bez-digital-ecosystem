@@ -33,6 +33,7 @@ const OPEN_SQL = `(status IN ('processing', 'authorized', 'unknown')
 
 function linkState(row, usage) {
     if (row.status === 'cancelled') return 'cancelled';
+    if (row.status === 'draft') return 'draft';
     if (row.expires_at && new Date(row.expires_at).getTime() <= Date.now()) return 'expired';
     if (row.max_uses && usage.paid >= row.max_uses) return 'completed';
     return 'active';
@@ -53,6 +54,9 @@ function publicLink(row, usage = { paid: 0, open: 0 }) {
         tokenHint: row.token_hint,
         expiresAt: row.expires_at,
         createdBy: row.created_by,
+        createdVia: row.created_via || 'panel',
+        activatedBy: row.activated_by || null,
+        activatedAt: row.activated_at || null,
         createdAt: row.created_at,
         cancelledAt: row.cancelled_at,
     };
@@ -68,7 +72,11 @@ async function usageOf(linkId, query = db.query) {
     return rows[0];
 }
 
-async function createLink({ organizationId, userId, input = {} }) {
+/**
+ * Crea un enlace. Con `draft: true` (lo que hace el MCP) nace en 'draft': la URL ya
+ * existe pero no admite pagos hasta que una persona lo activa (activateLink).
+ */
+async function createLink({ organizationId, userId, input = {}, draft = false, via = 'panel' }) {
     const amountMinor = validateAmountMinor(input.amountMinor);
     const currency = normalizeCurrency(input.currency);
     const description = input.description ? String(input.description).slice(0, 300) : null;
@@ -97,11 +105,12 @@ async function createLink({ organizationId, userId, input = {} }) {
     const token = `bzl_${crypto.randomBytes(32).toString('base64url')}`;
     const { rows } = await db.query(
         `INSERT INTO bezpay_payment_links
-             (organization_id, token_hash, token_hint, amount_minor, currency, description, order_ref, max_uses, expires_at, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+             (organization_id, token_hash, token_hint, amount_minor, currency, description, order_ref, max_uses, expires_at, created_by,
+              status, created_via)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
          RETURNING *`,
         [organizationId, hashToken(token), token.slice(-6), amountMinor, currency, description, orderRef, maxUses, expiresAt,
-            userId ? String(userId) : null]
+            userId ? String(userId) : null, draft ? 'draft' : 'active', via]
     );
     // La URL completa sólo se devuelve aquí: en la base queda el hash.
     return { paymentLink: publicLink(rows[0]), url: linkUrl(token) };
@@ -143,6 +152,23 @@ async function cancelLink({ organizationId, linkId, userId }) {
         [linkId, organizationId, userId ? String(userId) : null]
     );
     if (!rows.length) throw new BezPayError('not_found', 'Enlace de pago no encontrado', { status: 404 });
+    return publicLink(rows[0], await usageOf(rows[0].id));
+}
+
+/** Una persona de la organización activa un borrador (p. ej. preparado por un agente). */
+async function activateLink({ organizationId, linkId, userId }) {
+    const { rows } = await db.query(
+        `UPDATE bezpay_payment_links
+         SET status = 'active', activated_by = $3, activated_at = NOW(), updated_at = NOW()
+         WHERE id = $1 AND organization_id = $2 AND status = 'draft'
+         RETURNING *`,
+        [linkId, organizationId, String(userId)]
+    );
+    if (!rows.length) {
+        const { rows: ex } = await db.query('SELECT status FROM bezpay_payment_links WHERE id = $1 AND organization_id = $2', [linkId, organizationId]);
+        if (!ex.length) throw new BezPayError('not_found', 'Enlace de pago no encontrado', { status: 404 });
+        throw new BezPayError('not_draft', `El enlace no es un borrador (${ex[0].status})`, { status: 409 });
+    }
     return publicLink(rows[0], await usageOf(rows[0].id));
 }
 
@@ -233,5 +259,5 @@ async function getLinkPayment(token, paymentId) {
 }
 
 module.exports = {
-    TOKEN_RE, hashToken, findByToken, createLink, listLinks, cancelLink, getPublicLink, checkoutFromLink, getLinkPayment, publicLink, linkState,
+    TOKEN_RE, hashToken, findByToken, createLink, activateLink, listLinks, cancelLink, getPublicLink, checkoutFromLink, getLinkPayment, publicLink, linkState,
 };

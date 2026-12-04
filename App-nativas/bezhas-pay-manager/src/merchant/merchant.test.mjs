@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseToMinor, formatMinor, refundableMinor, canDecideRefund, groupBalances, statusTone, sortAlerts, settlementBalanced } from './format.js';
+import { parseToMinor, formatMinor, refundableMinor, canDecideRefund, groupBalances, statusTone, sortAlerts, settlementBalanced, linkTone } from './format.js';
 import { createMerchantApi, errorMessage, BezPayApiError } from './api.js';
 
 const ORG = '11111111-2222-3333-4444-555555555555';
@@ -131,4 +131,14 @@ test('api: conciliación a mano con Idempotency-Key y resolución con nota', asy
   assert.equal(f.calls[1].url, `/api/organizations/${ORG}/bezpay/reconciliation/items/${PI}/resolve`);
   assert.deepEqual(JSON.parse(f.calls[1].init.body), { note: 'abono manual' });
   await assert.rejects(api.settlement('nope'), /Identificador inválido/);
+});
+
+test('enlaces: un borrador se ve pendiente y se activa por su ruta', async () => {
+  assert.equal(linkTone('draft'), 'pending_approval');
+  assert.equal(linkTone('active'), 'succeeded');
+  assert.equal(linkTone('expired'), 'cancelled');
+  const f = fakeFetch([{ status: 200, body: { success: true } }]);
+  await createMerchantApi({ orgId: ORG, fetchImpl: f }).activateLink(PI);
+  assert.equal(f.calls[0].url, `/api/organizations/${ORG}/bezpay/payment-links/${PI}/activate`);
+  assert.equal(f.calls[0].init.method, 'POST');
 });

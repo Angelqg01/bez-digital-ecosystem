@@ -69,6 +69,7 @@ export function createMerchantApi({ apiBase = '', orgId, authHeaders = () => ({}
     links: async ({ limit, cursor } = {}) => call(`/payment-links${qs({ limit, cursor })}`),
     createLink: async (input) => call('/payment-links', { method: 'POST', body: input }),
     cancelLink: async (linkId) => call(`/payment-links/${id(linkId)}/cancel`, { method: 'POST' }),
+    activateLink: async (linkId) => call(`/payment-links/${id(linkId)}/activate`, { method: 'POST' }),
     reconAlerts: async () => call('/reconciliation/alerts'),
     reconRuns: async ({ limit } = {}) => call(`/reconciliation/runs${qs({ limit })}`),
     runReconciliation: async ({ windowDays } = {}, key = idempotencyKey('rec')) =>
@@ -86,6 +87,7 @@ export function errorMessage(e) {
   if (e.status === 403 && e.code === 'self_approval') return 'La devolución la tiene que aprobar otra persona, no quien la pidió.';
   if (e.status === 403) return 'Tu rol en esta organización no permite esta acción.';
   if (e.code === 'merchant_not_ready') return 'Primero hay que activar la cuenta de cobro (pestaña Resumen).';
+  if (e.code === 'not_draft') return 'El enlace ya no es un borrador.';
   if (e.code === 'reconciliation_running') return 'Ya hay una conciliación en marcha; espera a que termine.';
   if (e.code === 'kyb_required') return 'La organización tiene que completar la verificación de empresa (KYB) en BeZhas.';
   return e.message || 'Error inesperado.';

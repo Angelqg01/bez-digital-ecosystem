@@ -8,11 +8,11 @@ dominio: api
 > **Generado** por `api/scripts/generar-catalogo-mcp.js`. No editar a mano: un test falla si no
 > coincide con el código. Detalle, ejemplos y precios en `docs/BEZHAS_MCP_GUIA_INTEGRACION.md`.
 
-Son **38** herramientas en dos catálogos separados a propósito
+Son **44** herramientas en dos catálogos separados a propósito
 (ver la cabecera de `api/config/mcp-onboarding-tools.js`): un control de acceso con excepciones es cómo
 se sirve por error una herramienta de cliente a un desconocido.
 
-## Cliente (`config/mcp-tools.js`, 28) — api-key, sin firmar nada
+## Cliente (`config/mcp-tools.js`, 34) — api-key, sin firmar nada
 
 | Herramienta | Scope | Plan mínimo | Qué hace |
 |---|---|---|---|
@@ -44,6 +44,12 @@ se sirve por error una herramienta de cliente a un desconocido.
 | `bezhas_tokenize_prepare` | `contracts` | creator_pro | Prepara la tokenización de un activo real (inmueble, hotel, local, vehículo, barco, aeronave, objeto) en fracciones, con un contrato RWAFactory de BeZhas en Polygon: «activos» para el registro general y «industrial» para clientes de Factory industrial (plantas, maquinaria, lotes). |
 | `bezhas_tx_prepare` | `wallet` | creator_pro | Prepara un pago o transferencia (cripto→cripto, FIAT→cripto, cripto→FIAT o FIAT→FIAT) y devuelve la decisión de la política, el riesgo, la simulación y cuántas aprobaciones humanas firmadas necesita. |
 | `bezhas_tx_status` | `wallet` | creator_pro | Estado de una operación preparada por esta misma api-key: decisión, aprobaciones y ejecución. |
+| `bezpay_draft_payment_link` | `bezpay.prepare` | creator_pro | Prepara un enlace de pago de BEZ-Pay por un importe fijo. |
+| `bezpay_get_payment_status` | `bezpay.read` | creator_pro | Estado de un pago de la organización de esta api-key (cobrado, pendiente, fallido, devuelto, en disputa…). |
+| `bezpay_get_reconciliation_status` | `bezpay.read` | creator_pro | Alertas, últimas conciliaciones con Stripe y excepciones abiertas de la organización de esta api-key. |
+| `bezpay_list_settlements` | `bezpay.read` | creator_pro | Liquidaciones de Stripe al banco de la organización de esta api-key y si cuadran con sus movimientos. |
+| `bezpay_list_transactions` | `bezpay.read` | creator_pro | Pagos de la organización de esta api-key, del más reciente al más antiguo, con filtro opcional por estado. |
+| `bezpay_prepare_refund` | `bezpay.prepare` | creator_pro | Crea una SOLICITUD de devolución de un pago de BEZ-Pay. |
 
 ## Alta y despliegue (`config/mcp-onboarding-tools.js`, 10)
 
