@@ -18,6 +18,7 @@ const { getAdapter } = require('./adapters');
 const { BezPayError, ProviderError } = require('./errors');
 const { normalizeCurrency, validateAmountMinor, feeFromBps } = require('./money');
 const sm = require('./stateMachine');
+const ledger = require('./ledger');
 
 const OPEN_STATES = ['created', 'requires_action', 'processing', 'authorized', 'unknown'];
 
@@ -122,6 +123,8 @@ async function applyAttemptResult(attemptId, result) {
                  RETURNING *`,
                 [i.id, to, result.failureCode || null, result.expiresAt || null]
             )).rows[0];
+            // Asientos en la misma transacción que el cambio de estado.
+            await ledger.recordTransition(c, i, intent);
         } else if (result.expiresAt && !i.expires_at) {
             intent = (await c.query(
                 'UPDATE bezpay_payment_intents SET expires_at = $2, updated_at = NOW() WHERE id = $1 RETURNING *',
@@ -132,8 +135,11 @@ async function applyAttemptResult(attemptId, result) {
     });
 }
 
-/** Cambio de estado de la intención sin pasar por el intento (devoluciones, disputas). */
-async function applyIntentStatus(intentId, to, { amountRefundedMinor } = {}) {
+/**
+ * Cambio de estado de la intención sin pasar por el intento (devoluciones, disputas).
+ * `dispute` ({ ref, amountMinor }) identifica la disputa para sus asientos.
+ */
+async function applyIntentStatus(intentId, to, { amountRefundedMinor, dispute } = {}) {
     return withTransaction(async (c) => {
         const i = (await c.query('SELECT * FROM bezpay_payment_intents WHERE id = $1 FOR UPDATE', [intentId])).rows[0];
         if (!i) return { intent: null, applied: false };
@@ -148,6 +154,7 @@ async function applyIntentStatus(intentId, to, { amountRefundedMinor } = {}) {
              WHERE id = $1 RETURNING *`,
             [i.id, decision === 'apply', to, refunded]
         )).rows[0];
+        await ledger.recordTransition(c, i, intent, dispute ? { disputeRef: dispute.ref, disputeAmountMinor: dispute.amountMinor } : {});
         return { intent, applied: decision === 'apply' };
     });
 }

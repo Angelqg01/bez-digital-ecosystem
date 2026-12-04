@@ -150,18 +150,33 @@ evento live: no hay pagos reales hasta D7), `BEZPAY_CONNECT_ACCOUNT_TYPE` (`stan
 `BEZPAY_APPLICATION_FEE_BPS` (0 por defecto, D3), `BEZPAY_PUBLIC_URL`, `BEZPAY_REQUIRE_KYB`,
 `BEZPAY_MAX_AMOUNT_MINOR`, `BEZPAY_WORKER_INTERVAL_MS`.
 
-### Fase 2 · Libro de doble partida (≈2 semanas, puede solaparse con la 3)
+### Fase 2 · Libro de doble partida — ✅ código hecho (2026-12-04)
 
-- Migración `083_bezpay_ledger.sql`: `ledger_accounts`, `journal_entries`, `journal_lines`.
-  Trigger que rechaza un asiento contabilizado que no cuadre por moneda y cualquier `UPDATE`/`DELETE`
-  de líneas contabilizadas.
-- `services/bezpay/ledger.js`: plan de cuentas mínimo por comercio (cobros pendientes en PSP,
-  comisiones PSP, comisión BeZhas, devoluciones, liquidado). Cada transición de pago y devolución
-  genera su asiento dentro de la misma transacción SQL que el cambio de estado.
-- Dejar claro en el código y en el panel que es un registro contable, no un saldo disponible.
+**Es un registro contable, no un saldo disponible.** Refleja lo que el PSP ha cobrado, devuelto o
+retenido en la cuenta conectada del comercio; nada de esto permite mover fondos.
 
-**Salida:** propiedad comprobada por test: la suma de cada asiento es cero por moneda tras
-cualquier secuencia de eventos del proveedor simulado.
+- Migración `api/db/migrations/083_bezpay_ledger.sql`: `bezpay_ledger_accounts`,
+  `bezpay_journal_entries`, `bezpay_journal_lines` (prefijo `bezpay_` como el resto del núcleo).
+  - Triggers diferidos: al `COMMIT` cada asiento tiene ≥ 2 líneas y suma cero por moneda.
+  - Una línea debe ir en la moneda de su cuenta y en una cuenta de la organización del asiento.
+  - `UPDATE`/`DELETE` prohibidos en líneas, asientos y cuentas: se corrige con un asiento contrario.
+  - `source_ref` único por organización: reprocesar un webhook no duplica apuntes.
+- `api/services/bezpay/ledger.js`: plan de cuentas por organización y moneda (`psp_receivable`,
+  `sales`, `platform_fee`, `psp_fees`, `refunds`, `disputes`, `settled`). `planEntries` (puro) decide
+  los asientos de cada transición:
+  - cobro: `sales` al haber, `psp_receivable` y `platform_fee` al debe;
+  - devolución: diferencia sobre el acumulado, `refunds` contra `psp_receivable`;
+  - disputa abierta: retiene en `disputes`; ganada: se libera; perdida: queda retenida.
+  `recordTransition` los graba en la misma transacción que `applyAttemptResult`/`applyIntentStatus`.
+- Rutas (owner, admin, financial, auditor): `GET …/bezpay/ledger/balances` y
+  `GET …/bezpay/payment-intents/:id/ledger`. Las respuestas llevan `kind: "accounting_record"` y una
+  nota de que no es saldo disponible.
+- Tests: `__tests__/bezpay/ledger.unit.test.js` (CI, 300 secuencias aleatorias: cada asiento cuadra y
+  los saldos coinciden con la intención) y 5 más en `core.pg.test.js` (flujo con webhooks repetidos,
+  comisión, rechazos de la base, secuencia aleatoria contra Postgres, permisos HTTP).
+
+`psp_fees` y `settled` quedan sin apuntes hasta la conciliación (Fase 4), que es la que conoce las
+comisiones reales de Stripe y las liquidaciones.
 
 ### Fase 3 · Checkout, enlaces de pago y panel del comercio (≈3 semanas)
 

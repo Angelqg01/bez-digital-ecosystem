@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: BEZ-Pay para comercios
-  version: 0.1.0
+  version: 0.2.0
   description: |
     Cobros de una organización a sus clientes mediante su cuenta conectada de Stripe (Connect,
     cargos directos). Autenticación con el JWT de BeZhas; la organización sale de la ruta y se
@@ -91,6 +91,44 @@ paths:
                 properties:
                   data: { type: array, items: { $ref: '#/components/schemas/PaymentIntent' } }
                   nextCursor: { type: string, nullable: true }
+  /{orgId}/bezpay/payment-intents/{id}/ledger:
+    get:
+      summary: Asientos contables de un pago (owner, admin, financial, auditor). Registro contable, no saldo
+      parameters: [{ $ref: '#/components/parameters/OrgId' }, { $ref: '#/components/parameters/Id' }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  kind: { type: string, enum: [accounting_record] }
+                  note: { type: string }
+                  entries: { type: array, items: { $ref: '#/components/schemas/JournalEntry' } }
+        '404': { $ref: '#/components/responses/Error' }
+  /{orgId}/bezpay/ledger/balances:
+    get:
+      summary: Saldos contables por cuenta y moneda (owner, admin, financial, auditor). NO es saldo disponible
+      parameters: [{ $ref: '#/components/parameters/OrgId' }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  kind: { type: string, enum: [accounting_record] }
+                  note: { type: string }
+                  accounts:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        code: { $ref: '#/components/schemas/LedgerAccount' }
+                        currency: { type: string }
+                        balanceMinor: { type: integer, description: 'Positivo = debe, negativo = haber' }
 components:
   securitySchemes:
     bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
@@ -152,3 +190,21 @@ components:
         livemode: { type: boolean }
         country: { type: string, nullable: true }
         defaultCurrency: { type: string, nullable: true }
+    LedgerAccount:
+      type: string
+      enum: [psp_receivable, sales, platform_fee, psp_fees, refunds, disputes, settled]
+    JournalEntry:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        type: { type: string, enum: [payment_captured, refund, dispute_opened, dispute_won, psp_fee, payout, adjustment] }
+        description: { type: string, nullable: true }
+        occurredAt: { type: string, format: date-time }
+        lines:
+          type: array
+          items:
+            type: object
+            properties:
+              account: { $ref: '#/components/schemas/LedgerAccount' }
+              currency: { type: string }
+              amountMinor: { type: integer }

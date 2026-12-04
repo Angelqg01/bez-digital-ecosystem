@@ -97,7 +97,9 @@ async function handleEvent(row) {
         );
         // Ganada: vuelve a cobrado. Perdida: sigue en disputa (el dinero se retiró; lo refleja la conciliación).
         const to = d.status === 'won' ? 'succeeded' : 'disputed';
-        await intents.applyIntentStatus(attempt.payment_intent_id, to);
+        await intents.applyIntentStatus(attempt.payment_intent_id, to, {
+            dispute: { ref: row.object_ref || null, amountMinor: Number.isSafeInteger(d.amountMinor) ? d.amountMinor : undefined },
+        });
         return 'processed';
     }
 

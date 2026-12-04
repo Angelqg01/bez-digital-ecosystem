@@ -37,7 +37,7 @@ maybe('BEZ-Pay núcleo (Postgres real)', () => {
         process.env.DATABASE_URL = URL;
         process.env.BEZPAY_REQUIRE_KYB = 'true';
         db = require('../../db/pool');
-        await db.query('DROP TABLE IF EXISTS bezpay_disputes, bezpay_refunds, bezpay_idempotency_keys, bezpay_provider_events, bezpay_payment_attempts, bezpay_payment_intents, bezpay_merchant_accounts, organization_members, organizations CASCADE');
+        await db.query('DROP TABLE IF EXISTS bezpay_journal_lines, bezpay_journal_entries, bezpay_ledger_accounts, bezpay_disputes, bezpay_refunds, bezpay_idempotency_keys, bezpay_provider_events, bezpay_payment_attempts, bezpay_payment_intents, bezpay_merchant_accounts, organization_members, organizations CASCADE');
         await db.query(`CREATE TABLE organizations (
             id UUID PRIMARY KEY DEFAULT gen_random_uuid(), name TEXT NOT NULL,
             verification_status VARCHAR(20) NOT NULL DEFAULT 'verified')`);
@@ -45,6 +45,7 @@ maybe('BEZ-Pay núcleo (Postgres real)', () => {
             organization_id UUID NOT NULL REFERENCES organizations(id), user_id TEXT NOT NULL,
             role VARCHAR(20) NOT NULL, status VARCHAR(20) NOT NULL DEFAULT 'active')`);
         await db.query(fs.readFileSync(path.join(__dirname, '../../db/migrations/082_bezpay_core.sql'), 'utf8'));
+        await db.query(fs.readFileSync(path.join(__dirname, '../../db/migrations/083_bezpay_ledger.sql'), 'utf8'));
 
         intents = require('../../services/bezpay/intents');
         inbox = require('../../services/bezpay/inbox');
@@ -61,7 +62,7 @@ maybe('BEZ-Pay núcleo (Postgres real)', () => {
     beforeEach(async () => {
         fake = require('../../services/bezpay/adapters/fake').createFakeAdapter();
         adapters.setAdapterForTests('stripe_connect', fake);
-        await db.query('TRUNCATE bezpay_disputes, bezpay_refunds, bezpay_idempotency_keys, bezpay_provider_events, bezpay_payment_attempts, bezpay_payment_intents, bezpay_merchant_accounts, organization_members, organizations CASCADE');
+        await db.query('TRUNCATE bezpay_journal_lines, bezpay_journal_entries, bezpay_ledger_accounts, bezpay_disputes, bezpay_refunds, bezpay_idempotency_keys, bezpay_provider_events, bezpay_payment_attempts, bezpay_payment_intents, bezpay_merchant_accounts, organization_members, organizations CASCADE');
         orgA = (await db.query(`INSERT INTO organizations (name) VALUES ('Tienda A') RETURNING id`)).rows[0].id;
         orgB = (await db.query(`INSERT INTO organizations (name) VALUES ('Tienda B') RETURNING id`)).rows[0].id;
         await db.query(`INSERT INTO organization_members (organization_id, user_id, role) VALUES
@@ -318,6 +319,152 @@ maybe('BEZ-Pay núcleo (Postgres real)', () => {
             expect(ok.body.onboardingUrl).toContain('fake.test/onboard');
             const st = await request(app).get(`/api/organizations/${orgA}/bezpay/merchant-account`).set('x-test-user', 'dev');
             expect(st.body.account).toMatchObject({ status: 'active', chargesEnabled: true });
+        });
+    });
+
+    describe('libro de doble partida', () => {
+        const ledgerSvc = () => require('../../services/bezpay/ledger');
+        const sm = require('../../services/bezpay/stateMachine');
+        const bal = async (org = orgA) => Object.fromEntries((await ledgerSvc().balances(db.query, org)).accounts.map((a) => [a.code, a.balanceMinor]));
+        const unbalanced = async () => (await db.query(`SELECT entry_id FROM bezpay_journal_lines GROUP BY entry_id, currency HAVING SUM(amount_minor) <> 0`)).rows;
+        const paidIntent = async (over) => {
+            const pi = await create(over);
+            const [att] = await attemptOf(pi.id);
+            fake.setStatus(att.provider_ref, 'succeeded');
+            await intents.refreshIntent({ organizationId: orgA, intentId: pi.id });
+            return { pi, att };
+        };
+
+        test('cobro, devolución parcial, disputa ganada: asientos cuadrados y sin duplicar', async () => {
+            const { pi, att } = await paidIntent();
+            await intents.refreshIntent({ organizationId: orgA, intentId: pi.id }); // repetir no apunta dos veces
+            expect(await bal()).toEqual({ psp_receivable: 2599, sales: -2599 });
+
+            const origVerify = fake.verifyWebhook;
+            fake.verifyWebhook = async (a) => ({ ...(await origVerify(a)), refund: { amountRefundedMinor: 1000 } });
+            const refundEvt = { id: 'evt_r1', type: 'charge.refunded', kind: 'refund', account: 'acct_A', paymentRef: att.provider_payment_ref };
+            await webhook(refundEvt);
+            await webhook({ ...refundEvt, id: 'evt_r1_bis' }); // mismo acumulado con otro id: no apunta otra vez
+            await settle();
+            expect(await bal()).toEqual({ psp_receivable: 1599, sales: -2599, refunds: 1000 });
+
+            fake.verifyWebhook = async (a) => ({ ...(await origVerify(a)), dispute: { status: 'needs_response', amountMinor: 1599, currency: 'EUR' } });
+            await webhook({ id: 'evt_d1', type: 'charge.dispute.created', kind: 'dispute', account: 'acct_A', objectRef: 'dp_9', paymentRef: att.provider_payment_ref });
+            await settle();
+            expect(await bal()).toEqual({ psp_receivable: 0, sales: -2599, refunds: 1000, disputes: 1599 });
+
+            fake.verifyWebhook = async (a) => ({ ...(await origVerify(a)), dispute: { status: 'won', amountMinor: 1599, currency: 'EUR' } });
+            await webhook({ id: 'evt_d2', type: 'charge.dispute.closed', kind: 'dispute', account: 'acct_A', objectRef: 'dp_9', paymentRef: att.provider_payment_ref });
+            await settle();
+            fake.verifyWebhook = origVerify;
+            expect(await bal()).toEqual({ psp_receivable: 1599, sales: -2599, refunds: 1000, disputes: 0 });
+
+            const res = await request(app).get(`/api/organizations/${orgA}/bezpay/payment-intents/${pi.id}/ledger`).set('x-test-user', 'ana');
+            expect(res.status).toBe(200);
+            expect(res.body.kind).toBe('accounting_record');
+            expect(res.body.entries.map((e) => e.type)).toEqual(['payment_captured', 'refund', 'dispute_opened', 'dispute_won']);
+            for (const e of res.body.entries) expect(e.lines.reduce((x, l) => x + l.amountMinor, 0)).toBe(0);
+            expect(await unbalanced()).toEqual([]);
+        });
+
+        test('comisión de BeZhas: se apunta como gasto del comercio', async () => {
+            process.env.BEZPAY_APPLICATION_FEE_BPS = '150';
+            try {
+                await paidIntent({ amountMinor: 10000 });
+            } finally {
+                delete process.env.BEZPAY_APPLICATION_FEE_BPS;
+            }
+            expect(await bal()).toEqual({ psp_receivable: 9850, sales: -10000, platform_fee: 150 });
+        });
+
+        test('la base rechaza asientos descuadrados, de una sola línea, y cualquier cambio', async () => {
+            const { pi } = await paidIntent();
+            const client = await db.getClient();
+            const tryTx = async (fn) => {
+                await client.query('BEGIN');
+                try { await fn(); await client.query('COMMIT'); return null; } catch (e) { await client.query('ROLLBACK').catch(() => {}); return e; }
+            };
+            try {
+                const accs = (await client.query(`SELECT id, code FROM bezpay_ledger_accounts WHERE organization_id = $1`, [orgA])).rows;
+                const acc = (c) => accs.find((a) => a.code === c).id;
+                const mk = async (ref) => (await client.query(
+                    `INSERT INTO bezpay_journal_entries (organization_id, payment_intent_id, entry_type, source_ref) VALUES ($1, $2, 'adjustment', $3) RETURNING id`,
+                    [orgA, pi.id, ref])).rows[0].id;
+
+                let err = await tryTx(async () => {
+                    const e = await mk('adj-1');
+                    await client.query(`INSERT INTO bezpay_journal_lines (entry_id, account_id, currency, amount_minor) VALUES ($1, $2, 'EUR', 5), ($1, $3, 'EUR', -4)`, [e, acc('sales'), acc('psp_receivable')]);
+                });
+                expect(err && err.message).toMatch(/no cuadra/);
+                err = await tryTx(async () => { await mk('adj-2'); });
+                expect(err && err.message).toMatch(/mínimo 2/);
+                err = await tryTx(async () => {
+                    const e = await mk('adj-3');
+                    await client.query(`INSERT INTO bezpay_journal_lines (entry_id, account_id, currency, amount_minor) VALUES ($1, $2, 'USD', 5), ($1, $3, 'EUR', -5)`, [e, acc('sales'), acc('psp_receivable')]);
+                });
+                expect(err && err.message).toMatch(/la línea es en USD/);
+                const other = (await client.query(`INSERT INTO bezpay_ledger_accounts (organization_id, code, currency) VALUES ($1, 'sales', 'EUR') RETURNING id`, [orgB])).rows[0].id;
+                err = await tryTx(async () => {
+                    const e = await mk('adj-4');
+                    await client.query(`INSERT INTO bezpay_journal_lines (entry_id, account_id, currency, amount_minor) VALUES ($1, $2, 'EUR', 5), ($1, $3, 'EUR', -5)`, [e, other, acc('psp_receivable')]);
+                });
+                expect(err && err.message).toMatch(/no es de la organización/);
+                // Una corrección cuadrada sí entra.
+                expect(await tryTx(async () => {
+                    const e = await mk('adj-ok');
+                    await client.query(`INSERT INTO bezpay_journal_lines (entry_id, account_id, currency, amount_minor) VALUES ($1, $2, 'EUR', 5), ($1, $3, 'EUR', -5)`, [e, acc('sales'), acc('psp_receivable')]);
+                })).toBeNull();
+                for (const sql of ['UPDATE bezpay_journal_lines SET amount_minor = amount_minor * 2', 'DELETE FROM bezpay_journal_lines',
+                    "UPDATE bezpay_journal_entries SET description = 'x'", 'DELETE FROM bezpay_journal_entries', 'DELETE FROM bezpay_ledger_accounts']) {
+                    err = await tryTx(async () => { await client.query(sql); });
+                    expect(err && err.message).toMatch(/no permitido/);
+                }
+            } finally {
+                client.release();
+            }
+            expect(await unbalanced()).toEqual([]);
+        });
+
+        test('propiedad: secuencias aleatorias de eventos contra la base cuadran siempre', async () => {
+            let s = 7;
+            const r = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 2 ** 32; };
+            const created = [];
+            for (let k = 0; k < 6; k += 1) created.push(await create({ orderRef: `P-${k}`, amountMinor: 100 + Math.floor(r() * 90000) }));
+            for (let step = 0; step < 120; step += 1) {
+                const pi = created[Math.floor(r() * created.length)];
+                const [att] = await attemptOf(pi.id);
+                const op = r();
+                if (op < 0.35) {
+                    const to = ['succeeded', 'failed', 'processing', 'expired'][Math.floor(r() * 4)];
+                    await intents.applyAttemptResult(att.id, { status: to });
+                } else {
+                    const to = sm.STATES[Math.floor(r() * sm.STATES.length)];
+                    const opts = r() < 0.4 ? { amountRefundedMinor: Math.floor(r() * 100000) } : {};
+                    if (r() < 0.5) opts.dispute = { ref: `dp_${step}`, amountMinor: r() < 0.5 ? Math.floor(r() * 50000) : undefined };
+                    await intents.applyIntentStatus(pi.id, to, opts);
+                }
+            }
+            expect(await unbalanced()).toEqual([]);
+            const b = await bal();
+            expect(Object.values(b).reduce((x, v) => x + v, 0)).toBe(0);
+            const rows = (await db.query('SELECT * FROM bezpay_payment_intents WHERE organization_id = $1', [orgA])).rows;
+            const paid = rows.filter((x) => sm.PAID.includes(x.status));
+            expect(-(b.sales || 0)).toBe(paid.reduce((x, i) => x + Number(i.amount_minor), 0));
+            expect(b.refunds || 0).toBe(paid.reduce((x, i) => x + Number(i.amount_refunded_minor), 0));
+            expect(b.disputes || 0).toBeGreaterThanOrEqual(0);
+        });
+
+        test('HTTP: saldos son registro contable; developer no entra; otra organización tampoco', async () => {
+            await paidIntent();
+            const ok = await request(app).get(`/api/organizations/${orgA}/bezpay/ledger/balances`).set('x-test-user', 'ana');
+            expect(ok.status).toBe(200);
+            expect(ok.body).toMatchObject({ kind: 'accounting_record', note: expect.stringMatching(/No es un saldo disponible/) });
+            expect((await request(app).get(`/api/organizations/${orgA}/bezpay/ledger/balances`).set('x-test-user', 'dev')).status).toBe(403);
+            const { pi } = await paidIntent({ orderRef: 'X' });
+            const other = await request(app).get(`/api/organizations/${orgB}/bezpay/payment-intents/${pi.id}/ledger`).set('x-test-user', 'bea');
+            expect(other.status).toBe(404);
+            const empty = await request(app).get(`/api/organizations/${orgB}/bezpay/ledger/balances`).set('x-test-user', 'bea');
+            expect(empty.body.accounts).toEqual([]);
         });
     });
 });

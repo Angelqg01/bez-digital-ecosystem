@@ -9,6 +9,9 @@
  *   POST /api/organizations/:orgId/bezpay/payment-intents/:id/refresh   consulta el estado real al PSP
  *   POST /api/organizations/:orgId/bezpay/payment-intents/:id/cancel
  *   GET  /api/organizations/:orgId/bezpay/transactions?limit=&cursor=&status=
+ *   GET  /api/organizations/:orgId/bezpay/payment-intents/:id/ledger    asientos del pago
+ *   GET  /api/organizations/:orgId/bezpay/ledger/balances               saldos contables por cuenta
+ *                                                                       (registro contable, NO saldo disponible)
  *
  * La organización sale SIEMPRE de la ruta y se valida contra la pertenencia del
  * usuario (requireOrgRole); ningún cuerpo puede elegirla. Los errores siguen el
@@ -23,6 +26,7 @@ const { BezPayError } = require('../services/bezpay/errors');
 const idem = require('../services/bezpay/idempotency');
 const intents = require('../services/bezpay/intents');
 const merchantAccounts = require('../services/bezpay/merchantAccounts');
+const ledger = require('../services/bezpay/ledger');
 
 const router = Router();
 
@@ -30,6 +34,7 @@ const ANY_MEMBER = ['owner', 'admin', 'developer', 'auditor', 'financial', 'oper
 const CHARGERS = ['owner', 'admin', 'financial', 'operator'];
 const CANCELLERS = ['owner', 'admin', 'financial'];
 const ACCOUNT_ADMINS = ['owner', 'admin'];
+const BOOKKEEPERS = ['owner', 'admin', 'financial', 'auditor'];
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CORR_RE = /^[A-Za-z0-9_-]{8,64}$/;
 
@@ -122,6 +127,16 @@ router.get(`${base}/transactions`, authenticateToken, requireOrgRole(...ANY_MEMB
         status: req.query.status,
     });
     res.json({ success: true, ...out });
+}));
+
+router.get(`${base}/payment-intents/:id/ledger`, authenticateToken, requireOrgRole(...BOOKKEEPERS), wrap(async (req, res) => {
+    const id = intentId(req);
+    await intents.getIntent({ organizationId: req.params.orgId, intentId: id }); // 404 si no es de la organización
+    res.json({ success: true, ...(await ledger.entriesForIntent(db.query, req.params.orgId, id)) });
+}));
+
+router.get(`${base}/ledger/balances`, authenticateToken, requireOrgRole(...BOOKKEEPERS), wrap(async (req, res) => {
+    res.json({ success: true, ...(await ledger.balances(db.query, req.params.orgId)) });
 }));
 
 module.exports = router;
