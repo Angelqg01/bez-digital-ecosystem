@@ -1,0 +1,113 @@
+// Formato e importes del panel del comercio de BEZ-Pay. Sin React: lo prueban los .test.mjs.
+//
+// La API trabaja SIEMPRE en unidades menores enteras (céntimos). Aquí se convierte
+// lo que escribe la persona («25,99») a 2599 sin pasar por float.
+
+export const CURRENCIES = ['EUR', 'USD', 'GBP', 'CHF', 'SEK', 'DKK', 'NOK', 'PLN'];
+
+export function formatMinor(amountMinor, currency = 'EUR') {
+  const n = Number(amountMinor);
+  if (!Number.isFinite(n)) return '—';
+  try {
+    return new Intl.NumberFormat('es-ES', { style: 'currency', currency }).format(n / 100);
+  } catch {
+    return `${(n / 100).toFixed(2)} ${currency}`;
+  }
+}
+
+/**
+ * «25,99», «25.99», «1.234,5», «25» → unidades menores (2 decimales). null si no es válido.
+ * El último separador con 1-2 dígitos detrás es el decimal; los demás son de miles.
+ */
+export function parseToMinor(text) {
+  const s = String(text ?? '').trim().replace(/\s/g, '');
+  if (!/^\d[\d.,]*$/.test(s)) return null;
+  const m = s.match(/^(.*?)(?:[.,](\d{1,2}))?$/);
+  const intPart = m[1].replace(/[.,]/g, '');
+  if (!/^\d+$/.test(intPart)) return null;
+  // Separadores de miles mal colocados («1,2,3») o más de 2 decimales: inválido.
+  if (/[.,]/.test(m[1]) && !/^\d{1,3}([.,]\d{3})+$/.test(m[1])) return null;
+  const dec = (m[2] || '').padEnd(2, '0');
+  const minor = Number(intPart) * 100 + Number(dec);
+  return Number.isSafeInteger(minor) && minor > 0 ? minor : null;
+}
+
+export const STATUS_LABELS = {
+  created: 'Creado',
+  requires_action: 'Pendiente de pago',
+  processing: 'En proceso',
+  authorized: 'Autorizado',
+  succeeded: 'Cobrado',
+  failed: 'Fallido',
+  cancelled: 'Cancelado',
+  expired: 'Caducado',
+  partially_refunded: 'Devuelto en parte',
+  refunded: 'Devuelto',
+  disputed: 'En disputa',
+  unknown: 'Sin confirmar',
+};
+
+export const REFUND_LABELS = {
+  pending_approval: 'Esperando aprobación',
+  rejected: 'Rechazada',
+  requested: 'Enviando',
+  pending: 'En curso',
+  succeeded: 'Devuelta',
+  failed: 'Fallida',
+  cancelled: 'Cancelada',
+  unknown: 'Sin confirmar',
+};
+
+export const LINK_LABELS = { active: 'Activo', cancelled: 'Desactivado', expired: 'Caducado', completed: 'Completado' };
+
+export const ACCOUNT_LABELS = {
+  psp_receivable: 'Cobrado pendiente de liquidar',
+  sales: 'Ventas',
+  platform_fee: 'Comisión BeZhas',
+  psp_fees: 'Comisiones del proveedor',
+  refunds: 'Devoluciones',
+  disputes: 'Retenido por disputas',
+  settled: 'Liquidado al banco',
+};
+
+export function statusTone(status) {
+  if (['succeeded', 'partially_refunded'].includes(status)) return 'ok';
+  if (['failed', 'cancelled', 'expired', 'disputed', 'rejected'].includes(status)) return 'bad';
+  if (['refunded', 'unknown', 'pending_approval'].includes(status)) return 'warn';
+  return 'dim';
+}
+
+/**
+ * Lo que aún se puede devolver de un pago: cobrado − devuelto − devoluciones en curso.
+ * Es orientativo; la API vuelve a comprobarlo con el pago bloqueado.
+ */
+export function refundableMinor(intent, refunds = []) {
+  if (!intent || !['succeeded', 'partially_refunded'].includes(intent.status)) return 0;
+  const busy = refunds
+    .filter((r) => ['pending_approval', 'requested', 'pending', 'unknown'].includes(r.status))
+    .reduce((s, r) => s + Number(r.amountMinor || 0), 0);
+  return Math.max(Number(intent.amountMinor) - Number(intent.amountRefundedMinor || 0) - busy, 0);
+}
+
+/** ¿Puede este usuario decidir esta devolución? Nunca quien la pidió. */
+export function canDecideRefund(refund, userId, role) {
+  return refund?.status === 'pending_approval'
+    && ['owner', 'admin', 'financial'].includes(role)
+    && String(refund.requestedBy) !== String(userId);
+}
+
+/**
+ * Saldos contables agrupados por moneda, en el orden del plan de cuentas.
+ * Es un REGISTRO CONTABLE: el panel nunca lo presenta como saldo disponible.
+ */
+export function groupBalances(accounts = []) {
+  const order = Object.keys(ACCOUNT_LABELS);
+  const byCur = {};
+  for (const a of accounts) (byCur[a.currency] ||= []).push(a);
+  return Object.entries(byCur)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([currency, list]) => ({
+      currency,
+      accounts: list.slice().sort((x, y) => order.indexOf(x.code) - order.indexOf(y.code)),
+    }));
+}

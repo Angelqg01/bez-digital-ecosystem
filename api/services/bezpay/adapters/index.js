@@ -13,7 +13,8 @@
  *   getPayment({ accountRef, providerRef }) → { providerRef, providerPaymentRef, status, method, failureCode }
  *   cancelPayment({ accountRef, providerRef }) → { status }
  *   refundPayment({ accountRef, providerPaymentRef, amountMinor, idempotencyKey, reason })
- *                                          → { providerRef, status }
+ *                                          → { providerRef, status }   status: pending|succeeded|failed|cancelled
+ *   getRefund({ accountRef, providerRef }) → { providerRef, status, failureCode }
  *   verifyWebhook({ rawBody, headers })    → evento normalizado (ver stripeConnect.normalizeEvent)
  *                                            o lanza si la firma no vale
  *   createAccount({ organizationId, country, email }) → { accountRef, livemode }

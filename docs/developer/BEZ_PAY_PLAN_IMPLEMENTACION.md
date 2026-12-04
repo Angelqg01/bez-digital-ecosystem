@@ -178,19 +178,45 @@ retenido en la cuenta conectada del comercio; nada de esto permite mover fondos.
 `psp_fees` y `settled` quedan sin apuntes hasta la conciliación (Fase 4), que es la que conoce las
 comisiones reales de Stripe y las liquidaciones.
 
-### Fase 3 · Checkout, enlaces de pago y panel del comercio (≈3 semanas)
+### Fase 3 · Checkout, enlaces de pago y panel del comercio — ✅ código hecho (2026-12-04)
 
-- `payment_links` (token aleatorio guardado como hash, caducidad, usos máximos, cancelación).
-  Sustituye para comercios a los Payment Links estáticos de Stripe.
-- Checkout alojado: ampliar `/c/<token>` para que redirija a la sesión del proveedor y muestre el
-  estado que da el servidor, nunca el retorno del navegador.
-- `bezhas-pay-manager`: nueva sección «Comercio» (resumen, transacciones, detalle con línea de
-  tiempo de eventos e intentos, enlaces de pago, devoluciones). Login con organización.
-- Devoluciones desde el panel: rol `financial` o `admin`; por encima de un umbral configurable,
-  segunda aprobación de otro miembro (tabla `bezpay_approvals`). Auditoría en `securityAudit`.
-- Tests de UI con Vitest y del flujo de devolución con doble aprobación.
+- Migración `api/db/migrations/084_bezpay_links_refunds.sql`:
+  - Tabla `bezpay_payment_links`: token aleatorio de 256 bits guardado como SHA-256, caducidad, usos máximos y cancelación.
+  - Columna `payment_link_id` en las intenciones.
+  - Devoluciones con nuevos estados `pending_approval` y `rejected`, y con clave de idempotencia hacia el PSP.
+  - Tabla `bezpay_approvals`: una decisión por devolución, y quien decide no puede ser quien la pidió (también lo impone la base).
+- **Enlaces de pago** (`services/bezpay/paymentLinks.js`):
+  - La URL `/c/bzl_…` sólo se muestra al crearla.
+  - Cada pago crea su intención con el núcleo de la Fase 1.
+  - Los usos cuentan los pagos cobrados más las sesiones abiertas, con la fila del enlace bloqueada. Un enlace de un uso no se cobra dos veces aunque lo abran dos personas a la vez, y una sesión caducada libera la plaza.
+- **Checkout alojado:**
+  - Página `/c/bzl_<token>` (`routes/bezpay-link-page.js`, con CSP de nonce y `frame-ancestors 'none'`).
+  - Rutas públicas `routes/bezpay-public.js` en `/api/bezpay/public/links/:token…`, con límite por IP.
+  - El checkout exige `Idempotency-Key`. Al volver de Stripe (`?pago=<id>`) la página pregunta el estado al servidor, que lo consulta al PSP.
+  - `pay.bezhas.com/c/<token>` redirige conservando la query.
+- **Devoluciones** (`services/bezpay/refunds.js`):
+  - Pueden pedirlas los roles owner, admin y financial.
+  - Se comprueba lo que queda por devolver con la intención bloqueada, contando las devoluciones en curso.
+  - Desde `BEZPAY_REFUND_APPROVAL_THRESHOLD_MINOR` (50000 por defecto; D4 sigue abierta) queda `pending_approval` hasta que otra persona la apruebe o rechace.
+  - Si el PSP no responde, queda `unknown`, y el barrido la repite con la misma clave sin duplicarla.
+  - Al confirmarse, el acumulado pasa a la intención y al libro.
+  - Cada paso queda en `security_audit_log`.
+- **Línea de tiempo** (`services/bezpay/timeline.js`): intentos, webhooks (sólo el tipo y el estado de proceso), devoluciones y disputas.
+- **Panel del comercio**: sección «Cobros de empresa» en `bezhas-pay-manager`, ruta `/comercio`, en `src/merchant/`. Pestañas:
+  - **Resumen:** cuenta de cobro, alta en Stripe y registro contable con el aviso de que no es saldo disponible.
+  - **Pagos:** filtro por estado y detalle con línea de tiempo, asientos y devolución.
+  - **Enlaces:** creación con URL de un solo uso visible, listado y desactivación.
+  - **Devoluciones:** aprobar o rechazar.
+- Tests:
+  - 14 nuevos en `api/__tests__/bezpay/core.pg.test.js`: umbral, auto-aprobación, rol, otra organización, concurrencia, idempotencia, timeout del PSP, enlace de un uso con visitas simultáneas, caducidad, tokens falsos y página.
+  - 10 en `bezhas-pay-manager/src/merchant/merchant.test.mjs` (`node --test`, como el resto de la SubApp, en vez de Vitest): importes sin float, cliente de la API, permisos de aprobación.
 
-**Salida:** un comercio piloto cobra en modo test, ve el pago, devuelve parte y todo cuadra.
+**Pendiente:**
+- Avisos salientes al comercio (`payment_intent.*` por `paymentWebhooks.js`).
+- Probar el piloto en Stripe test, el criterio de salida de esta fase.
+- Aplicar 082-084 con el flujo de despliegue.
+
+Variables nuevas: `BEZPAY_REFUND_APPROVAL_THRESHOLD_MINOR`, `BEZPAY_LINK_MAX_OPEN`, `BEZPAY_PUBLIC_CHECKOUT_LIMIT`, `BEZPAY_PUBLIC_READ_LIMIT`.
 
 ### Fase 4 · Conciliación y liquidaciones (≈2 semanas)
 

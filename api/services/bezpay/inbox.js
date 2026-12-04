@@ -185,6 +185,7 @@ function start({ intervalMs = Number(process.env.BEZPAY_WORKER_INTERVAL_MS) || 3
     timer = setInterval(() => {
         processPending()
             .then(() => intents.sweepOpenIntents())
+            .then(() => require('./refunds').sweepRefunds())
             .catch((err) => logger.warn({ err: err.message }, '[bezpay] worker'));
     }, intervalMs);
     timer.unref?.();

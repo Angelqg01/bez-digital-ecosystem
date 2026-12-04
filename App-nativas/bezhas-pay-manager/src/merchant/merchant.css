@@ -1,0 +1,38 @@
+/* Panel del comercio de BEZ-Pay. Usa las variables de index.css. */
+.m-wrap { width: 100%; max-width: 980px; margin: 0 auto; padding: 0 16px 24px; }
+.m-head { margin-bottom: 1rem; }
+.m-head h2 { font-size: 1.4rem; }
+.m-grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); margin-top: 16px; }
+.m-card { background: var(--bezhas-surface); border: 1px solid var(--bezhas-border-subtle); border-radius: var(--radius-xl); padding: 1.25rem; display: flex; flex-direction: column; gap: .75rem; margin-top: 16px; }
+.m-grid > .m-card { margin-top: 0; }
+.m-card h3 { font-size: 1.05rem; } .m-card h4 { font-size: .95rem; }
+.m-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.m-dim { color: var(--bezhas-text-secondary); font-size: .85rem; }
+.m-note { font-size: .85rem; color: var(--bezhas-text-secondary); background: var(--bezhas-surface-2); border-radius: var(--radius-md); padding: .6rem .8rem; }
+.m-error { color: var(--bezhas-error); font-size: .85rem; }
+.m-mono { font-family: var(--font-mono); font-size: .8rem; word-break: break-all; }
+.m-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.m-small { font-size: .8rem; }
+.m-tabs { display: flex; gap: 6px; flex-wrap: wrap; border-bottom: 1px solid var(--bezhas-border); }
+.m-tabs button { background: none; border: 0; color: var(--bezhas-text-secondary); padding: .6rem .9rem; cursor: pointer; font: inherit; border-bottom: 2px solid transparent; }
+.m-tabs button.on { color: var(--bezhas-text); border-bottom-color: var(--bezhas-primary); }
+.m-table { width: 100%; border-collapse: collapse; font-size: .88rem; }
+.m-table th { text-align: left; color: var(--bezhas-text-secondary); font-weight: 500; padding: .4rem; border-bottom: 1px solid var(--bezhas-border); }
+.m-table td { padding: .5rem .4rem; border-bottom: 1px solid var(--bezhas-border-subtle); vertical-align: middle; }
+.m-click { cursor: pointer; } .m-click:hover { background: var(--bezhas-surface-2); }
+.m-badge { display: inline-block; padding: .1rem .55rem; border-radius: var(--radius-full); font-size: .75rem; background: var(--bezhas-surface-2); }
+.m-ok { color: var(--bezhas-success); } .m-bad { color: var(--bezhas-error); } .m-warn { color: var(--bezhas-warning); } .m-dim.m-badge { color: var(--bezhas-text-secondary); }
+.m-btn { display: inline-flex; align-items: center; justify-content: center; gap: .4rem; padding: .6rem 1rem; border: 0; border-radius: var(--radius-md); background: linear-gradient(135deg, var(--bezhas-primary), var(--bezhas-secondary)); color: #fff; font-weight: 600; cursor: pointer; }
+.m-btn:disabled { opacity: .5; cursor: not-allowed; }
+.m-btn.m-small { padding: .3rem .6rem; }
+.m-link { display: inline-flex; align-items: center; gap: .3rem; background: none; border: 0; color: var(--bezhas-primary); cursor: pointer; font: inherit; font-size: .85rem; padding: .2rem; align-self: flex-start; }
+.m-form { display: flex; flex-direction: column; gap: .6rem; }
+.m-form label { display: flex; flex-direction: column; gap: .25rem; font-size: .8rem; color: var(--bezhas-text-secondary); flex: 1; }
+.m-form input, .m-card select { background: var(--bezhas-surface-2); border: 1px solid var(--bezhas-border); border-radius: var(--radius-md); color: var(--bezhas-text); padding: .55rem .7rem; font: inherit; }
+.m-dl { display: grid; grid-template-columns: max-content 1fr; gap: .3rem 1rem; font-size: .88rem; }
+.m-dl dt { color: var(--bezhas-text-secondary); }
+.m-timeline { list-style: none; display: flex; flex-direction: column; gap: .5rem; font-size: .85rem; }
+.m-timeline span { color: var(--bezhas-text-secondary); margin-right: .4rem; }
+.m-entry { border-top: 1px solid var(--bezhas-border-subtle); padding-top: .4rem; }
+.m-created { background: rgba(16,185,129,.08); border: 1px solid var(--bezhas-success); border-radius: var(--radius-md); padding: .7rem; font-size: .85rem; }
+.m-actions { display: inline-flex; gap: .4rem; align-items: center; }

@@ -36,8 +36,9 @@ maybe('BEZ-Pay núcleo (Postgres real)', () => {
     beforeAll(async () => {
         process.env.DATABASE_URL = URL;
         process.env.BEZPAY_REQUIRE_KYB = 'true';
+        process.env.BEZPAY_PUBLIC_CHECKOUT_LIMIT = '1000';
         db = require('../../db/pool');
-        await db.query('DROP TABLE IF EXISTS bezpay_journal_lines, bezpay_journal_entries, bezpay_ledger_accounts, bezpay_disputes, bezpay_refunds, bezpay_idempotency_keys, bezpay_provider_events, bezpay_payment_attempts, bezpay_payment_intents, bezpay_merchant_accounts, organization_members, organizations CASCADE');
+        await db.query('DROP TABLE IF EXISTS security_audit_log, bezpay_approvals, bezpay_payment_links, bezpay_journal_lines, bezpay_journal_entries, bezpay_ledger_accounts, bezpay_disputes, bezpay_refunds, bezpay_idempotency_keys, bezpay_provider_events, bezpay_payment_attempts, bezpay_payment_intents, bezpay_merchant_accounts, organization_members, organizations CASCADE');
         await db.query(`CREATE TABLE organizations (
             id UUID PRIMARY KEY DEFAULT gen_random_uuid(), name TEXT NOT NULL,
             verification_status VARCHAR(20) NOT NULL DEFAULT 'verified')`);
@@ -46,6 +47,10 @@ maybe('BEZ-Pay núcleo (Postgres real)', () => {
             role VARCHAR(20) NOT NULL, status VARCHAR(20) NOT NULL DEFAULT 'active')`);
         await db.query(fs.readFileSync(path.join(__dirname, '../../db/migrations/082_bezpay_core.sql'), 'utf8'));
         await db.query(fs.readFileSync(path.join(__dirname, '../../db/migrations/083_bezpay_ledger.sql'), 'utf8'));
+        await db.query(fs.readFileSync(path.join(__dirname, '../../db/migrations/084_bezpay_links_refunds.sql'), 'utf8'));
+        await db.query(`CREATE TABLE security_audit_log (
+            seq BIGINT PRIMARY KEY, prev_hash CHAR(66) NOT NULL, hash CHAR(66) NOT NULL UNIQUE, occurred_at TIMESTAMPTZ NOT NULL,
+            app_id TEXT, agent_id VARCHAR(64), actor VARCHAR(120), event_type VARCHAR(60) NOT NULL, intent_id UUID, payload JSONB)`);
 
         intents = require('../../services/bezpay/intents');
         inbox = require('../../services/bezpay/inbox');
@@ -57,16 +62,18 @@ maybe('BEZ-Pay núcleo (Postgres real)', () => {
         app.use('/api/webhooks/bezpay', require('../../routes/bezpay-webhooks'));
         app.use(express.json());
         app.use('/api/organizations', require('../../routes/bezpay'));
+        app.use('/api/bezpay/public', require('../../routes/bezpay-public'));
+        app.use('/c', require('../../routes/bezpay-link-page'));
     });
 
     beforeEach(async () => {
         fake = require('../../services/bezpay/adapters/fake').createFakeAdapter();
         adapters.setAdapterForTests('stripe_connect', fake);
-        await db.query('TRUNCATE bezpay_journal_lines, bezpay_journal_entries, bezpay_ledger_accounts, bezpay_disputes, bezpay_refunds, bezpay_idempotency_keys, bezpay_provider_events, bezpay_payment_attempts, bezpay_payment_intents, bezpay_merchant_accounts, organization_members, organizations CASCADE');
+        await db.query('TRUNCATE security_audit_log, bezpay_approvals, bezpay_journal_lines, bezpay_journal_entries, bezpay_ledger_accounts, bezpay_disputes, bezpay_refunds, bezpay_idempotency_keys, bezpay_provider_events, bezpay_payment_attempts, bezpay_payment_intents, bezpay_payment_links, bezpay_merchant_accounts, organization_members, organizations CASCADE');
         orgA = (await db.query(`INSERT INTO organizations (name) VALUES ('Tienda A') RETURNING id`)).rows[0].id;
         orgB = (await db.query(`INSERT INTO organizations (name) VALUES ('Tienda B') RETURNING id`)).rows[0].id;
         await db.query(`INSERT INTO organization_members (organization_id, user_id, role) VALUES
-            ($1, 'ana', 'owner'), ($1, 'dev', 'developer'), ($2, 'bea', 'owner')`, [orgA, orgB]);
+            ($1, 'ana', 'owner'), ($1, 'dev', 'developer'), ($1, 'fin', 'financial'), ($1, 'ope', 'operator'), ($2, 'bea', 'owner')`, [orgA, orgB]);
         for (const [org, ref] of [[orgA, 'acct_A'], [orgB, 'acct_B']]) {
             await db.query(`INSERT INTO bezpay_merchant_accounts (organization_id, provider, provider_account_ref, status, charges_enabled)
                 VALUES ($1, 'stripe_connect', $2, 'active', TRUE)`, [org, ref]);
@@ -465,6 +472,229 @@ maybe('BEZ-Pay núcleo (Postgres real)', () => {
             expect(other.status).toBe(404);
             const empty = await request(app).get(`/api/organizations/${orgB}/bezpay/ledger/balances`).set('x-test-user', 'bea');
             expect(empty.body.accounts).toEqual([]);
+        });
+    });
+
+    describe('Fase 3: devoluciones con doble aprobación', () => {
+        const refundsSvc = () => require('../../services/bezpay/refunds');
+        const api = (path) => `/api/organizations/${orgA}/bezpay${path}`;
+        const paid = async (over) => {
+            const pi = await create(over);
+            const [att] = await attemptOf(pi.id);
+            fake.setStatus(att.provider_ref, 'succeeded');
+            await intents.refreshIntent({ organizationId: orgA, intentId: pi.id });
+            return pi;
+        };
+        const refundReq = (piId, body, user = 'fin', key = `dev-${Math.random().toString(36).slice(2)}`) =>
+            request(app).post(api(`/payment-intents/${piId}/refunds`)).set('x-test-user', user).set('Idempotency-Key', key).send(body);
+        const intentRow = async (id) => (await db.query('SELECT * FROM bezpay_payment_intents WHERE id = $1', [id])).rows[0];
+        const bal = async () => Object.fromEntries((await require('../../services/bezpay/ledger').balances(db.query, orgA)).accounts.map((a) => [a.code, a.balanceMinor]));
+
+        beforeEach(() => { process.env.BEZPAY_REFUND_APPROVAL_THRESHOLD_MINOR = '1000'; });
+        afterAll(() => { delete process.env.BEZPAY_REFUND_APPROVAL_THRESHOLD_MINOR; });
+
+        test('bajo el umbral: va directa al PSP; al confirmarse pasa a la intención y al libro', async () => {
+            const pi = await paid();
+            const r = await refundReq(pi.id, { amountMinor: 500, reason: 'talla' });
+            expect(r.status).toBe(201);
+            expect(r.body.refund).toMatchObject({ status: 'pending', amountMinor: 500 });
+            expect(fake.calls.refundPayment).toBe(1);
+            // El PSP la completa; el barrido lo detecta.
+            const row = (await db.query('SELECT * FROM bezpay_refunds')).rows[0];
+            expect(row.provider_idempotency_key).toBe(`bezpay_ref_${row.id}`);
+            fake.setRefundStatus(row.provider_ref, 'succeeded');
+            await db.query(`UPDATE bezpay_refunds SET updated_at = NOW() - INTERVAL '5 minutes'`);
+            expect(await refundsSvc().sweepRefunds()).toEqual({ checked: 1, resolved: 1 });
+            expect(await intentRow(pi.id)).toMatchObject({ status: 'partially_refunded', amount_refunded_minor: '500' });
+            expect(await bal()).toMatchObject({ refunds: 500, psp_receivable: 2099 });
+            const audit = (await db.query('SELECT event_type, actor FROM security_audit_log ORDER BY seq')).rows.map((x) => x.event_type);
+            expect(audit).toEqual(['bezpay.refund.requested', 'bezpay.refund.pending', 'bezpay.refund.succeeded']);
+        });
+
+        test('sobre el umbral: espera aprobación; quien la pidió no puede aprobarla; otra persona sí', async () => {
+            const pi = await paid();
+            const r = await refundReq(pi.id, { amountMinor: 2000 }, 'fin');
+            expect(r.status).toBe(202);
+            const refundId = r.body.refund.id;
+            expect(r.body.refund.status).toBe('pending_approval');
+            expect(fake.calls.refundPayment).toBe(0);
+
+            const self = await request(app).post(api(`/refunds/${refundId}/approve`)).set('x-test-user', 'fin');
+            expect(self.status).toBe(403);
+            expect(self.body.code).toBe('self_approval');
+            expect((await request(app).post(api(`/refunds/${refundId}/approve`)).set('x-test-user', 'ope')).status).toBe(403); // rol sin permiso
+            expect((await request(app).post(api(`/refunds/${refundId}/approve`)).set('x-test-user', 'bea')).status).toBe(403); // otra organización
+
+            const ok = await request(app).post(api(`/refunds/${refundId}/approve`)).set('x-test-user', 'ana').send({ note: 'ok' });
+            expect(ok.status).toBe(200);
+            expect(ok.body.refund.status).toBe('pending');
+            expect(fake.calls.refundPayment).toBe(1);
+            const again = await request(app).post(api(`/refunds/${refundId}/approve`)).set('x-test-user', 'ana');
+            expect(again.status).toBe(409);
+            expect((await db.query('SELECT decided_by, decision FROM bezpay_approvals')).rows).toEqual([{ decided_by: 'ana', decision: 'approved' }]);
+        });
+
+        test('rechazada: no llega al PSP y libera el importe', async () => {
+            const pi = await paid();
+            const r = await refundReq(pi.id, { amountMinor: 2599 }, 'fin');
+            const id = r.body.refund.id;
+            expect((await refundReq(pi.id, { amountMinor: 100 }, 'fin')).body.code).toBe('amount_exceeds_refundable');
+            const rej = await request(app).post(api(`/refunds/${id}/reject`)).set('x-test-user', 'ana');
+            expect(rej.body.refund.status).toBe('rejected');
+            expect(fake.calls.refundPayment).toBe(0);
+            expect((await refundReq(pi.id, { amountMinor: 100 }, 'fin')).status).toBe(201);
+        });
+
+        test('no se devuelve más de lo cobrado, ni un pago no cobrado, ni sin rol', async () => {
+            const pi = await paid();
+            expect((await refundReq(pi.id, { amountMinor: 2600 })).body.code).toBe('amount_exceeds_refundable');
+            const open = await create({ orderRef: 'abierto' });
+            expect((await refundReq(open.id, { amountMinor: 100 })).body.code).toBe('not_refundable');
+            expect((await refundReq(pi.id, { amountMinor: 100 }, 'ope')).status).toBe(403);
+            expect((await refundReq(pi.id, { amountMinor: 100 }, 'bea')).status).toBe(403);
+            expect((await request(app).post(api(`/payment-intents/${pi.id}/refunds`)).set('x-test-user', 'fin').send({ amountMinor: 100 })).status).toBe(400);
+        });
+
+        test('peticiones simultáneas no superan lo cobrado', async () => {
+            const pi = await paid({ amountMinor: 1000 });
+            process.env.BEZPAY_REFUND_APPROVAL_THRESHOLD_MINOR = '100000';
+            const res = await Promise.all(Array.from({ length: 6 }, (_, k) => refundReq(pi.id, { amountMinor: 400 }, 'fin', `conc-${k}-xxxxxx`)));
+            expect(res.filter((x) => x.status === 201)).toHaveLength(2);
+            const total = (await db.query(`SELECT SUM(amount_minor)::int AS s FROM bezpay_refunds`)).rows[0].s;
+            expect(total).toBe(800);
+        });
+
+        test('misma Idempotency-Key: una sola devolución', async () => {
+            const pi = await paid();
+            const a = await refundReq(pi.id, { amountMinor: 300 }, 'fin', 'misma-clave-123');
+            const b = await refundReq(pi.id, { amountMinor: 300 }, 'fin', 'misma-clave-123');
+            expect(b.headers['idempotent-replayed']).toBe('true');
+            expect(b.body.refund.id).toBe(a.body.refund.id);
+            expect(fake.calls.refundPayment).toBe(1);
+        });
+
+        test('PSP sin respuesta: unknown, y el barrido repite con la MISMA clave sin duplicar', async () => {
+            const pi = await paid();
+            fake.behaviour.refund = 'timeout_after';
+            const r = await refundReq(pi.id, { amountMinor: 700 });
+            expect(r.body.refund.status).toBe('unknown');
+            fake.behaviour.refund = 'ok';
+            await db.query(`UPDATE bezpay_refunds SET updated_at = NOW() - INTERVAL '5 minutes'`);
+            await refundsSvc().sweepRefunds();
+            expect((await db.query('SELECT status FROM bezpay_refunds')).rows[0].status).toBe('pending');
+            expect(fake.refunds.size).toBe(1);
+            expect(fake.calls.refundPayment).toBe(2);
+        });
+
+        test('línea de tiempo del pago: intentos, devoluciones; ajena → 404', async () => {
+            const pi = await paid();
+            await refundReq(pi.id, { amountMinor: 200 });
+            const t = await request(app).get(api(`/payment-intents/${pi.id}/timeline`)).set('x-test-user', 'dev');
+            expect(t.status).toBe(200);
+            expect(t.body.attempts).toHaveLength(1);
+            expect(t.body.refunds).toHaveLength(1);
+            expect(t.body.paymentIntent.id).toBe(pi.id);
+            const other = await request(app).get(`/api/organizations/${orgB}/bezpay/payment-intents/${pi.id}/timeline`).set('x-test-user', 'bea');
+            expect(other.status).toBe(404);
+        });
+    });
+
+    describe('Fase 3: enlaces de pago', () => {
+        const api = (path) => `/api/organizations/${orgA}/bezpay${path}`;
+        const newLink = (body, user = 'ana') => request(app).post(api('/payment-links')).set('x-test-user', user).send(body);
+        const pub = (token, path = '') => `/api/bezpay/public/links/${token}${path}`;
+        const checkout = (token, key = `k-${Math.random().toString(36).slice(2)}xx`) => request(app).post(pub(token, '/checkout')).set('Idempotency-Key', key);
+        const tokenOf = (url) => url.split('/c/')[1];
+
+        test('crear: la URL sólo se ve una vez y en la base queda el hash', async () => {
+            const r = await newLink({ amountMinor: 1500, currency: 'eur', description: 'Clase de yoga', maxUses: 2 });
+            expect(r.status).toBe(201);
+            expect(r.body.url).toMatch(/\/c\/bzl_[A-Za-z0-9_-]{43}$/);
+            const token = tokenOf(r.body.url);
+            const row = (await db.query('SELECT * FROM bezpay_payment_links')).rows[0];
+            expect(row.token_hash).toHaveLength(64);
+            expect(JSON.stringify(row)).not.toContain(token);
+            const list = await request(app).get(api('/payment-links')).set('x-test-user', 'dev');
+            expect(list.body.data[0]).toMatchObject({ state: 'active', amountMinor: 1500, currency: 'EUR', paidCount: 0, maxUses: 2 });
+            expect(JSON.stringify(list.body)).not.toContain(token);
+            expect((await newLink({ amountMinor: 1500, currency: 'EUR' }, 'dev')).status).toBe(403);
+        });
+
+        test('pagar por el enlace: página pública, checkout idempotente, estado consultado al PSP', async () => {
+            const { url } = (await newLink({ amountMinor: 1500, currency: 'EUR', description: 'Clase' })).body;
+            const token = tokenOf(url);
+            const info = await request(app).get(pub(token));
+            expect(info.body.link).toEqual({ merchantName: 'Tienda A', state: 'active', amountMinor: 1500, currency: 'EUR', description: 'Clase', expiresAt: null });
+
+            const a = await checkout(token, 'visita-0001');
+            const b = await checkout(token, 'visita-0001');
+            expect(a.status).toBe(201);
+            expect(b.body.payment.paymentId).toBe(a.body.payment.paymentId);
+            expect(a.body.payment.checkoutUrl).toContain('fake.test/pay');
+            expect(fake.calls.createPayment).toBe(1);
+            const pi = await intents.getIntent({ organizationId: orgA, intentId: a.body.payment.paymentId });
+            expect(pi).toMatchObject({ amountMinor: 1500, paymentLinkId: expect.any(String) });
+            const intent = (await db.query('SELECT return_url FROM bezpay_payment_intents WHERE id = $1', [pi.id])).rows[0];
+            expect(intent.return_url).toBe(`${url}?pago=${pi.id}`);
+
+            const [att] = await attemptOf(pi.id);
+            fake.setStatus(att.provider_ref, 'succeeded');
+            const st = await request(app).get(pub(token, `/payments/${pi.id}`));
+            expect(st.body.payment.status).toBe('succeeded');
+            // El id de un pago sólo vale con SU enlace.
+            const { url: url2 } = (await newLink({ amountMinor: 900, currency: 'EUR' })).body;
+            expect((await request(app).get(pub(tokenOf(url2), `/payments/${pi.id}`))).status).toBe(404);
+        });
+
+        test('un solo uso: dos visitas simultáneas no cobran dos veces; cancelado y caducado no aceptan pagos', async () => {
+            const { url } = (await newLink({ amountMinor: 1500, currency: 'EUR', maxUses: 1 })).body;
+            const token = tokenOf(url);
+            const res = await Promise.all(Array.from({ length: 5 }, (_, k) => checkout(token, `simul-${k}-xxxx`)));
+            expect(res.filter((r) => r.status === 201)).toHaveLength(1);
+            expect(res.filter((r) => r.status === 409).every((r) => r.body.code === 'link_busy')).toBe(true);
+
+            const pid = res.find((r) => r.status === 201).body.payment.paymentId;
+            const [att] = await attemptOf(pid);
+            fake.setStatus(att.provider_ref, 'succeeded');
+            await intents.refreshIntent({ organizationId: orgA, intentId: pid });
+            expect((await request(app).get(pub(token))).body.link.state).toBe('completed');
+            expect((await checkout(token)).body.code).toBe('link_unavailable');
+
+            const { url: u2, paymentLink } = (await newLink({ amountMinor: 1500, currency: 'EUR' })).body;
+            expect((await request(app).post(api(`/payment-links/${paymentLink.id}/cancel`)).set('x-test-user', 'ope')).status).toBe(403);
+            expect((await request(app).post(api(`/payment-links/${paymentLink.id}/cancel`)).set('x-test-user', 'ana')).body.paymentLink.state).toBe('cancelled');
+            expect((await checkout(tokenOf(u2))).status).toBe(409);
+            expect((await request(app).post(`/api/organizations/${orgB}/bezpay/payment-links/${paymentLink.id}/cancel`).set('x-test-user', 'bea')).status).toBe(404);
+
+            const { url: u3 } = (await newLink({ amountMinor: 1500, currency: 'EUR', expiresInHours: 1 })).body;
+            await db.query(`UPDATE bezpay_payment_links SET expires_at = NOW() - INTERVAL '1 minute' WHERE token_hash = $1`, [require('../../services/bezpay/paymentLinks').hashToken(tokenOf(u3))]);
+            expect((await request(app).get(pub(tokenOf(u3)))).body.link.state).toBe('expired');
+        });
+
+        test('una sesión caducada sin pagar libera la plaza del enlace de un uso', async () => {
+            const { url } = (await newLink({ amountMinor: 1500, currency: 'EUR', maxUses: 1 })).body;
+            const token = tokenOf(url);
+            expect((await checkout(token)).status).toBe(201);
+            expect((await checkout(token)).body.code).toBe('link_busy');
+            await db.query(`UPDATE bezpay_payment_intents SET expires_at = NOW() - INTERVAL '1 minute'`);
+            expect((await checkout(token)).status).toBe(201);
+        });
+
+        test('tokens falsos o mal formados → 404; la página HTML sólo para tokens válidos', async () => {
+            expect((await request(app).get(pub('bzl_' + 'A'.repeat(43)))).status).toBe(404);
+            expect((await request(app).get(pub('../../x'))).status).toBe(404);
+            expect((await request(app).post(pub('bzl_' + 'A'.repeat(43), '/checkout')).set('Idempotency-Key', 'abcdefgh1')).status).toBe(404);
+            const { url } = (await newLink({ amountMinor: 1500, currency: 'EUR' })).body;
+            const page = await request(app).get(`/c/${tokenOf(url)}`);
+            expect(page.status).toBe(200);
+            expect(page.headers['content-security-policy']).toMatch(/frame-ancestors 'none'/);
+            expect(page.text).toContain('/api/bezpay/public/links/');
+            expect((await request(app).get('/c/bzl_corto')).status).toBe(404);
+        });
+
+        test('sin cuenta de cobro activa no se crean enlaces', async () => {
+            await db.query(`UPDATE bezpay_merchant_accounts SET charges_enabled = FALSE, status = 'restricted' WHERE organization_id = $1`, [orgA]);
+            expect((await newLink({ amountMinor: 1500, currency: 'EUR' })).body.code).toBe('merchant_not_ready');
         });
     });
 });

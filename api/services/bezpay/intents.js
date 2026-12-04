@@ -47,6 +47,7 @@ function publicIntent(intent, attempt) {
         amountRefundedMinor: num(intent.amount_refunded_minor),
         orderRef: intent.order_ref,
         description: intent.description,
+        paymentLinkId: intent.payment_link_id || null,
         checkoutUrl: showCheckout ? attempt.redirect_url : null,
         provider: attempt ? attempt.provider : null,
         method: attempt ? attempt.method : null,
@@ -188,12 +189,17 @@ async function callCreate(adapter, intent, attempt) {
 
 /**
  * Crea una intención de pago y su sesión de checkout en el PSP del comercio.
+ *
+ * Opciones internas (no salen del cuerpo de la petición): `intentId` fijado de
+ * antemano (para construir la URL de vuelta), `paymentLinkId`, y `guard(c)`, que
+ * se ejecuta dentro de la transacción de alta antes de insertar (bloqueos y cupos).
  * @returns {Promise<object>} intención pública (status puede ser 'unknown')
  */
-async function createIntent({ organizationId, userId, input }) {
+async function createIntent({ organizationId, userId, input, intentId: fixedId, paymentLinkId = null, guard, returnUrlFor }) {
     const amountMinor = validateAmountMinor(input.amountMinor);
     const currency = normalizeCurrency(input.currency);
-    const returnUrl = validateReturnUrl(input.returnUrl);
+    const intentId = fixedId || crypto.randomUUID();
+    const returnUrl = validateReturnUrl(returnUrlFor ? returnUrlFor(intentId) : input.returnUrl);
     const orderRef = input.orderRef ? String(input.orderRef).slice(0, 120) : null;
     const description = input.description ? String(input.description).slice(0, 300) : null;
     const minutes = Math.min(Math.max(Number(input.expiresInMinutes) || 60, 30), 24 * 60 - 1);
@@ -210,18 +216,18 @@ async function createIntent({ organizationId, userId, input }) {
     }
 
     const feeMinor = feeFromBps(amountMinor, process.env.BEZPAY_APPLICATION_FEE_BPS || 0);
-    const intentId = crypto.randomUUID();
     const attemptId = crypto.randomUUID();
 
     const { intent, attempt } = await withTransaction(async (c) => {
+        if (guard) await guard(c);
         const intent = (await c.query(
             `INSERT INTO bezpay_payment_intents
                  (id, organization_id, merchant_account_id, order_ref, description, amount_minor, currency,
-                  application_fee_minor, return_url, created_by, expires_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW() + make_interval(mins => $11))
+                  application_fee_minor, return_url, created_by, expires_at, payment_link_id)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW() + make_interval(mins => $11), $12)
              RETURNING *`,
             [intentId, organizationId, merchant.id, orderRef, description, amountMinor, currency, feeMinor,
-                returnUrl, userId ? String(userId) : null, minutes]
+                returnUrl, userId ? String(userId) : null, minutes, paymentLinkId]
         )).rows[0];
         const attempt = (await c.query(
             `INSERT INTO bezpay_payment_attempts
@@ -395,6 +401,7 @@ async function sweepOpenIntents({ limit = 50 } = {}) {
 }
 
 module.exports = {
+    withTransaction, OPEN_STATES,
     createIntent, getIntent, refreshIntent, cancelIntent, listTransactions, sweepOpenIntents,
     applyAttemptResult, applyIntentStatus, refreshAttempt, latestAttempt, publicIntent, validateReturnUrl,
     encodeCursor, decodeCursor,

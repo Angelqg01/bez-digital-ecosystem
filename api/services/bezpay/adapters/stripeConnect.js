@@ -234,6 +234,11 @@ function createStripeConnectAdapter({ stripe, webhookSecret } = {}) {
             return { providerRef: refund.id, status: refundStatus(refund) };
         },
 
+        async getRefund({ accountRef, providerRef }) {
+            const refund = await call((s) => s.refunds.retrieve(providerRef, {}, { stripeAccount: accountRef }));
+            return { providerRef: refund.id, status: refundStatus(refund), failureCode: refund.failure_reason || null };
+        },
+
         async verifyWebhook({ rawBody, headers }) {
             const secret = getWebhookSecret();
             if (!secret) throw new ProviderError('Falta STRIPE_CONNECT_WEBHOOK_SECRET', { definitive: true, code: 'not_configured' });

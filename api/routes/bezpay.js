@@ -12,6 +12,15 @@
  *   GET  /api/organizations/:orgId/bezpay/payment-intents/:id/ledger    asientos del pago
  *   GET  /api/organizations/:orgId/bezpay/ledger/balances               saldos contables por cuenta
  *                                                                       (registro contable, NO saldo disponible)
+ *   GET  /api/organizations/:orgId/bezpay/payment-intents/:id/timeline  intentos, webhooks, devoluciones y disputas
+ *   POST /api/organizations/:orgId/bezpay/payment-intents/:id/refunds   { amountMinor, reason? } + Idempotency-Key
+ *   GET  /api/organizations/:orgId/bezpay/refunds?status=&paymentIntentId=
+ *   POST /api/organizations/:orgId/bezpay/refunds/:refundId/approve     { note? } (otra persona, no quien la pidió)
+ *   POST /api/organizations/:orgId/bezpay/refunds/:refundId/reject      { note? }
+ *   POST /api/organizations/:orgId/bezpay/payment-links                 { amountMinor, currency, description?, orderRef?,
+ *                                                                         maxUses?, expiresInHours? } → URL (sólo esta vez)
+ *   GET  /api/organizations/:orgId/bezpay/payment-links?limit=&cursor=
+ *   POST /api/organizations/:orgId/bezpay/payment-links/:linkId/cancel
  *
  * La organización sale SIEMPRE de la ruta y se valida contra la pertenencia del
  * usuario (requireOrgRole); ningún cuerpo puede elegirla. Los errores siguen el
@@ -27,6 +36,9 @@ const idem = require('../services/bezpay/idempotency');
 const intents = require('../services/bezpay/intents');
 const merchantAccounts = require('../services/bezpay/merchantAccounts');
 const ledger = require('../services/bezpay/ledger');
+const refunds = require('../services/bezpay/refunds');
+const paymentLinks = require('../services/bezpay/paymentLinks');
+const { timeline } = require('../services/bezpay/timeline');
 
 const router = Router();
 
@@ -35,6 +47,7 @@ const CHARGERS = ['owner', 'admin', 'financial', 'operator'];
 const CANCELLERS = ['owner', 'admin', 'financial'];
 const ACCOUNT_ADMINS = ['owner', 'admin'];
 const BOOKKEEPERS = ['owner', 'admin', 'financial', 'auditor'];
+const REFUNDERS = ['owner', 'admin', 'financial'];
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CORR_RE = /^[A-Za-z0-9_-]{8,64}$/;
 
@@ -60,6 +73,35 @@ const wrap = (fn) => async (req, res) => {
         sendError(req, res, err);
     }
 };
+
+function uuidParam(req, name, what) {
+    if (!UUID_RE.test(req.params[name])) throw new BezPayError('not_found', `${what} no encontrado`, { status: 404 });
+    return req.params[name];
+}
+
+/** Ejecuta `run` bajo Idempotency-Key: misma clave y cuerpo → misma respuesta. */
+async function idempotent(req, res, endpoint, run) {
+    const scope = {
+        organizationId: req.params.orgId,
+        endpoint,
+        key: idem.validateKey(req.headers['idempotency-key']),
+        requestHash: idem.hashRequest(req.body),
+    };
+    const prior = await idem.begin(scope, db.query);
+    if (prior.state === 'replay') {
+        res.set('Idempotent-Replayed', 'true');
+        return res.status(prior.status).json(prior.body);
+    }
+    let out;
+    try {
+        out = await run();
+    } catch (err) {
+        await idem.abandon(scope, db.query).catch(() => {});
+        throw err;
+    }
+    await idem.complete(scope, out.status, out.body, db.query);
+    return res.status(out.status).json(out.body);
+}
 
 function intentId(req) {
     if (!UUID_RE.test(req.params.id)) throw new BezPayError('not_found', 'Intención de pago no encontrada', { status: 404 });
@@ -139,4 +181,51 @@ router.get(`${base}/ledger/balances`, authenticateToken, requireOrgRole(...BOOKK
     res.json({ success: true, ...(await ledger.balances(db.query, req.params.orgId)) });
 }));
 
+router.get(`${base}/payment-intents/:id/timeline`, authenticateToken, requireOrgRole(...ANY_MEMBER), wrap(async (req, res) => {
+    res.json({ success: true, ...(await timeline({ organizationId: req.params.orgId, intentId: intentId(req) })) });
+}));
+
+router.post(`${base}/payment-intents/:id/refunds`, authenticateToken, requireOrgRole(...REFUNDERS), wrap(async (req, res) => {
+    const id = intentId(req);
+    await idempotent(req, res, `refunds.create:${id}`, async () => {
+        const refund = await refunds.requestRefund({ organizationId: req.params.orgId, userId: req.user.userId, intentId: id, input: req.body || {} });
+        return { status: refund.status === 'pending_approval' ? 202 : 201, body: { success: true, refund } };
+    });
+}));
+
+router.get(`${base}/refunds`, authenticateToken, requireOrgRole(...ANY_MEMBER), wrap(async (req, res) => {
+    const pid = req.query.paymentIntentId;
+    if (pid && !UUID_RE.test(String(pid))) throw new BezPayError('invalid_payment_intent', 'paymentIntentId inválido', { status: 400 });
+    res.json({ success: true, ...(await refunds.listRefunds({ organizationId: req.params.orgId, status: req.query.status, intentId: pid, limit: req.query.limit })) });
+}));
+
+for (const [action, fn] of [['approve', refunds.approveRefund], ['reject', refunds.rejectRefund]]) {
+    router.post(`${base}/refunds/:refundId/${action}`, authenticateToken, requireOrgRole(...REFUNDERS), wrap(async (req, res) => {
+        const refund = await fn({
+            organizationId: req.params.orgId,
+            userId: req.user.userId,
+            refundId: uuidParam(req, 'refundId', 'Devolución'),
+            note: req.body && req.body.note,
+        });
+        res.json({ success: true, refund });
+    }));
+}
+
+router.post(`${base}/payment-links`, authenticateToken, requireOrgRole(...CHARGERS), wrap(async (req, res) => {
+    const out = await paymentLinks.createLink({ organizationId: req.params.orgId, userId: req.user.userId, input: req.body || {} });
+    res.set('Cache-Control', 'no-store');
+    res.status(201).json({ success: true, ...out });
+}));
+
+router.get(`${base}/payment-links`, authenticateToken, requireOrgRole(...ANY_MEMBER), wrap(async (req, res) => {
+    res.json({ success: true, ...(await paymentLinks.listLinks({ organizationId: req.params.orgId, limit: req.query.limit, cursor: req.query.cursor })) });
+}));
+
+router.post(`${base}/payment-links/:linkId/cancel`, authenticateToken, requireOrgRole(...CANCELLERS), wrap(async (req, res) => {
+    const paymentLink = await paymentLinks.cancelLink({ organizationId: req.params.orgId, linkId: uuidParam(req, 'linkId', 'Enlace de pago'), userId: req.user.userId });
+    res.json({ success: true, paymentLink });
+}));
+
 module.exports = router;
+module.exports.sendError = sendError;
+module.exports.correlation = correlation;

@@ -23,13 +23,14 @@ function normalizeCurrency(currency) {
     return c;
 }
 
-function validateAmountMinor(amountMinor) {
+/** `min` permite importes menores al mínimo de cobro (p. ej. una devolución de 0,10). */
+function validateAmountMinor(amountMinor, { min = MIN_AMOUNT_MINOR } = {}) {
     const n = typeof amountMinor === 'string' && /^\d+$/.test(amountMinor) ? Number(amountMinor) : amountMinor;
     if (!Number.isSafeInteger(n) || n <= 0) {
         throw new BezPayError('invalid_amount', 'amountMinor debe ser un entero positivo en unidades menores', { status: 422 });
     }
-    if (n < MIN_AMOUNT_MINOR) {
-        throw new BezPayError('amount_too_small', `Importe mínimo: ${MIN_AMOUNT_MINOR} unidades menores`, { status: 422 });
+    if (n < min) {
+        throw new BezPayError('amount_too_small', `Importe mínimo: ${min} unidades menores`, { status: 422 });
     }
     if (n > MAX_AMOUNT_MINOR) {
         throw new BezPayError('amount_too_large', `Importe máximo: ${MAX_AMOUNT_MINOR} unidades menores`, { status: 422 });

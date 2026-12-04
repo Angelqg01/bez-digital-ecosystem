@@ -396,6 +396,7 @@ app.use('/api/organizations', organizationTechRoutes);
 app.use('/api/organizations', organizationBillingRoutes);
 app.use('/api/organizations', gasTankRoutes);
 app.use('/api/organizations', require('./routes/bezpay')); // BEZ-Pay para comercios
+app.use('/api/bezpay/public', require('./routes/bezpay-public')); // enlaces de pago de BEZ-Pay (público, por token)
 app.use('/api/rpc/paymaster', gasTankRpcRoutes);
 app.use('/api/ai-workspace/public', aiWorkspaceRoutes.publicRouter); // una pregunta gratis sin sesión
 app.use('/api/ai-workspace', aiWorkspaceRoutes);   // chat de la plataforma con RAG (sesión obligatoria)
@@ -505,6 +506,7 @@ app.use('/oauth', oauthRoutes.router);
 
 app.use('/api/erp', require('./routes/erp'));   // conexiones gestionadas con el ERP del cliente
 app.use('/c', require('./routes/checkout')); // hosted checkout (pay.bezhas.com/c/<token>)
+app.use('/c', require('./routes/bezpay-link-page')); // enlaces de pago de BEZ-Pay (pay.bezhas.com/c/bzl_<token>)
 app.use('/o', require('./routes/onboarding-pages')); // alta guiada (onb.bezhas.com/o/<token>)
 app.use('/api/onboarding/guided', require('./routes/onboarding-guided')); // cuestionario del chat → alta segura
 app.use('/api/funnel', require('./routes/funnel-events')); // eventos anónimos del embudo del chat

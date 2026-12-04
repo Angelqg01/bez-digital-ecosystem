@@ -1,0 +1,446 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Loader2, RefreshCw, Link2, Copy, X, Check, Undo2, ChevronLeft } from 'lucide-react';
+import { useAuth, OrganizationBar } from '../../../_shared/BezhasAuthProvider.jsx';
+import { createMerchantApi, errorMessage, idempotencyKey } from './api.js';
+import {
+  ACCOUNT_LABELS, CURRENCIES, LINK_LABELS, REFUND_LABELS, STATUS_LABELS,
+  canDecideRefund, formatMinor, groupBalances, parseToMinor, refundableMinor, statusTone,
+} from './format.js';
+import './merchant.css';
+
+// Panel del comercio de BEZ-Pay: cobros por Stripe Connect sobre la cuenta del comercio.
+// El dinero está en la cuenta conectada de Stripe del comercio; aquí sólo se ve y se gestiona.
+
+const TABS = [
+  ['resumen', 'Resumen'],
+  ['pagos', 'Pagos'],
+  ['enlaces', 'Enlaces de pago'],
+  ['devoluciones', 'Devoluciones'],
+];
+const fecha = (d) => (d ? new Date(d).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' }) : '—');
+
+function Badge({ status, labels = STATUS_LABELS }) {
+  return <span className={`m-badge m-${statusTone(status)}`}>{labels[status] || status}</span>;
+}
+
+function ErrorBox({ error }) {
+  if (!error) return null;
+  return <div className="m-error" role="alert">{errorMessage(error)}</div>;
+}
+
+/** Carga asíncrona con recarga manual. El setState sólo ocurre al resolver la promesa. */
+function useLoad(fn, deps) {
+  const [state, setState] = useState({ loading: true, data: null, error: null });
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    fn().then(
+      (data) => { if (alive) setState({ loading: false, data, error: null }); },
+      (error) => { if (alive) setState({ loading: false, data: null, error }); },
+    );
+    return () => { alive = false; };
+  }, [...deps, tick]); // eslint-disable-line react-hooks/exhaustive-deps
+  const reload = useCallback(() => {
+    setState((s) => ({ ...s, loading: true, error: null }));
+    setTick((t) => t + 1);
+  }, []);
+  return [state, reload];
+}
+
+function Resumen({ api, canAdmin }) {
+  const [account, reloadAccount] = useLoad(() => api.merchantAccount(), [api]);
+  const [balances] = useLoad(() => api.balances(), [api]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+
+  const onboard = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api.startOnboarding();
+      window.location.assign(r.onboardingUrl);
+    } catch (e) {
+      setError(e);
+      setBusy(false);
+    }
+  };
+
+  const acc = account.data?.account;
+  return (
+    <div className="m-grid">
+      <section className="m-card">
+        <h3>Cuenta de cobro</h3>
+        {account.loading ? <Loader2 className="spin" size={18} /> : (
+          <>
+            <ErrorBox error={account.error} />
+            {!acc && !account.error && <p className="m-dim">Aún no hay cuenta de cobro. Se crea en Stripe a nombre de tu empresa: Stripe te paga directamente.</p>}
+            {acc && (
+              <dl className="m-dl">
+                <dt>Estado</dt><dd><Badge status={acc.status === 'active' ? 'succeeded' : 'unknown'} labels={{ succeeded: 'Activa', unknown: acc.status }} /></dd>
+                <dt>Cobros</dt><dd>{acc.chargesEnabled ? 'Habilitados' : 'No habilitados'}</dd>
+                <dt>Pagos al banco</dt><dd>{acc.payoutsEnabled ? 'Habilitados' : 'No habilitados'}</dd>
+                <dt>Modo</dt><dd>{acc.livemode ? 'Real' : 'Pruebas'}</dd>
+              </dl>
+            )}
+            {canAdmin && (!acc || acc.status !== 'active') && (
+              <button type="button" className="m-btn" onClick={onboard} disabled={busy}>
+                {busy ? <Loader2 className="spin" size={16} /> : null} {acc ? 'Continuar el alta en Stripe' : 'Activar cobros con Stripe'}
+              </button>
+            )}
+            <ErrorBox error={error} />
+            <button type="button" className="m-link" onClick={reloadAccount}><RefreshCw size={14} /> Actualizar</button>
+          </>
+        )}
+      </section>
+
+      <section className="m-card">
+        <h3>Registro contable</h3>
+        <p className="m-note">Resumen de lo que el proveedor ha cobrado, devuelto o retenido en tu cuenta. <b>No es un saldo disponible</b>: el dinero está en tu cuenta de Stripe y Stripe lo liquida a tu banco.</p>
+        {balances.loading ? <Loader2 className="spin" size={18} /> : <ErrorBox error={balances.error} />}
+        {balances.data && groupBalances(balances.data.accounts).map((g) => (
+          <table className="m-table" key={g.currency}>
+            <thead><tr><th>{g.currency}</th><th className="m-num">Importe</th></tr></thead>
+            <tbody>
+              {g.accounts.map((a) => (
+                <tr key={a.code}><td>{ACCOUNT_LABELS[a.code] || a.code}</td><td className="m-num">{formatMinor(Math.abs(a.balanceMinor), g.currency)}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        ))}
+        {balances.data && balances.data.accounts.length === 0 && <p className="m-dim">Sin movimientos todavía.</p>}
+      </section>
+    </div>
+  );
+}
+
+function RefundForm({ api, intent, refunds, onDone }) {
+  const max = refundableMinor(intent, refunds);
+  const [amount, setAmount] = useState('');
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const [key] = useState(() => idempotencyKey('ref'));
+  if (max <= 0) return null;
+  const minor = parseToMinor(amount);
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!minor || minor > max) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api.requestRefund(intent.id, { amountMinor: minor, reason: reason || undefined }, key);
+      onDone(r.refund);
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form className="m-form" onSubmit={submit}>
+      <h4>Devolver</h4>
+      <label>Importe ({intent.currency}), máximo {formatMinor(max, intent.currency)}
+        <input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0,00" />
+      </label>
+      <label>Motivo (opcional)
+        <input value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} />
+      </label>
+      {amount && (!minor || minor > max) && <div className="m-error">Importe no válido.</div>}
+      <ErrorBox error={error} />
+      <button type="submit" className="m-btn" disabled={busy || !minor || minor > max}>
+        {busy ? <Loader2 className="spin" size={16} /> : <Undo2 size={16} />} Pedir devolución
+      </button>
+      <p className="m-dim">Por encima del umbral de tu organización, la devolución necesita la aprobación de otra persona.</p>
+    </form>
+  );
+}
+
+function Detalle({ api, intentId, canRefund, onBack }) {
+  const [tl, reload] = useLoad(() => api.timeline(intentId), [api, intentId]);
+  const [ledger] = useLoad(() => api.ledgerOf(intentId).catch(() => null), [api, intentId]);
+  const [refreshing, setRefreshing] = useState(false);
+  const refresh = async () => {
+    setRefreshing(true);
+    try { await api.refresh(intentId); } catch { /* el estado se ve igual */ }
+    await reload();
+    setRefreshing(false);
+  };
+  if (tl.loading && !tl.data) return <Loader2 className="spin" size={20} />;
+  if (tl.error) return <ErrorBox error={tl.error} />;
+  const { paymentIntent: pi, attempts, events, refunds, disputes } = tl.data;
+  return (
+    <div>
+      <button type="button" className="m-link" onClick={onBack}><ChevronLeft size={14} /> Volver a pagos</button>
+      <div className="m-card">
+        <div className="m-row">
+          <h3>{formatMinor(pi.amountMinor, pi.currency)}</h3>
+          <Badge status={pi.status} />
+        </div>
+        <dl className="m-dl">
+          <dt>Referencia</dt><dd>{pi.orderRef || '—'}</dd>
+          <dt>Descripción</dt><dd>{pi.description || '—'}</dd>
+          <dt>Devuelto</dt><dd>{formatMinor(pi.amountRefundedMinor, pi.currency)}</dd>
+          <dt>Creado</dt><dd>{fecha(pi.createdAt)}</dd>
+          <dt>Id</dt><dd className="m-mono">{pi.id}</dd>
+        </dl>
+        <button type="button" className="m-link" onClick={refresh} disabled={refreshing}><RefreshCw size={14} className={refreshing ? 'spin' : ''} /> Consultar al proveedor</button>
+      </div>
+
+      <div className="m-grid">
+        <section className="m-card">
+          <h4>Línea de tiempo</h4>
+          <ul className="m-timeline">
+            {attempts.map((a) => <li key={a.id}><span>{fecha(a.createdAt)}</span> Intento en {a.provider}: <Badge status={a.status} />{a.failureCode ? ` (${a.failureCode})` : ''}</li>)}
+            {events.map((e, i) => <li key={`e${i}`}><span>{fecha(e.receivedAt)}</span> Aviso del proveedor <code>{e.type}</code> ({e.processing})</li>)}
+            {refunds.map((r) => <li key={r.id}><span>{fecha(r.createdAt)}</span> Devolución {formatMinor(r.amountMinor, r.currency)}: <Badge status={r.status} labels={REFUND_LABELS} /></li>)}
+            {disputes.map((d, i) => <li key={`d${i}`}><span>{fecha(d.createdAt)}</span> Disputa {d.amountMinor !== null ? formatMinor(d.amountMinor, d.currency) : ''}: {d.status}</li>)}
+          </ul>
+        </section>
+        <section className="m-card">
+          <h4>Asientos contables</h4>
+          {!ledger.data && <p className="m-dim">Sin acceso o sin asientos.</p>}
+          {ledger.data?.entries?.map((e) => (
+            <div key={e.id} className="m-entry">
+              <div className="m-dim">{fecha(e.occurredAt)} · {e.description}</div>
+              {e.lines.map((l, i) => (
+                <div key={i} className="m-row m-small"><span>{ACCOUNT_LABELS[l.account] || l.account}</span><span className="m-num">{l.amountMinor > 0 ? 'Debe' : 'Haber'} {formatMinor(Math.abs(l.amountMinor), l.currency)}</span></div>
+              ))}
+            </div>
+          ))}
+        </section>
+      </div>
+      {canRefund && <RefundForm api={api} intent={pi} refunds={refunds} onDone={() => reload()} />}
+    </div>
+  );
+}
+
+function Pagos({ api, canRefund }) {
+  const [status, setStatus] = useState('');
+  const [selected, setSelected] = useState(null);
+  const [first, reload] = useLoad(() => api.transactions({ limit: 25, status: status || undefined }), [api, status]);
+  const [more, setMore] = useState({ rows: [], cursor: undefined, loading: false, error: null });
+  // Al cambiar el filtro o recargar, las páginas extra se descartan.
+  const [moreKey, setMoreKey] = useState(first.data);
+  if (moreKey !== first.data) {
+    setMoreKey(first.data);
+    setMore({ rows: [], cursor: undefined, loading: false, error: null });
+  }
+  const rows = [...(first.data?.data || []), ...more.rows];
+  const cursor = more.cursor === undefined ? first.data?.nextCursor : more.cursor;
+  const loading = first.loading || more.loading;
+  const error = first.error || more.error;
+
+  const loadMore = async () => {
+    setMore((m) => ({ ...m, loading: true, error: null }));
+    try {
+      const r = await api.transactions({ limit: 25, cursor, status: status || undefined });
+      setMore((m) => ({ rows: [...m.rows, ...r.data], cursor: r.nextCursor, loading: false, error: null }));
+    } catch (e) {
+      setMore((m) => ({ ...m, loading: false, error: e }));
+    }
+  };
+
+  if (selected) return <Detalle api={api} intentId={selected} canRefund={canRefund} onBack={() => { setSelected(null); reload(); }} />;
+  return (
+    <section className="m-card">
+      <div className="m-row">
+        <h3>Pagos</h3>
+        <select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Filtrar por estado">
+          <option value="">Todos</option>
+          {Object.entries(STATUS_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+        </select>
+      </div>
+      <ErrorBox error={error} />
+      <table className="m-table">
+        <thead><tr><th>Fecha</th><th>Referencia</th><th>Estado</th><th className="m-num">Importe</th></tr></thead>
+        <tbody>
+          {rows.map((p) => (
+            <tr key={p.id} className="m-click" onClick={() => setSelected(p.id)}>
+              <td>{fecha(p.createdAt)}</td><td>{p.orderRef || p.description || '—'}</td><td><Badge status={p.status} /></td>
+              <td className="m-num">{formatMinor(p.amountMinor, p.currency)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {!loading && rows.length === 0 && !error && <p className="m-dim">No hay pagos.</p>}
+      {loading && <Loader2 className="spin" size={18} />}
+      {cursor && !loading && <button type="button" className="m-link" onClick={loadMore}>Cargar más</button>}
+    </section>
+  );
+}
+
+function Enlaces({ api, canCreate, canCancel }) {
+  const [list, reload] = useLoad(() => api.links({ limit: 50 }), [api]);
+  const [form, setForm] = useState({ amount: '', currency: 'EUR', description: '', maxUses: '', expiresInHours: '' });
+  const [created, setCreated] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const [copied, setCopied] = useState(false);
+  const minor = parseToMinor(form.amount);
+  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
+
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!minor) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api.createLink({
+        amountMinor: minor,
+        currency: form.currency,
+        description: form.description || undefined,
+        maxUses: form.maxUses ? Number(form.maxUses) : undefined,
+        expiresInHours: form.expiresInHours ? Number(form.expiresInHours) : undefined,
+      });
+      setCreated(r.url);
+      setCopied(false);
+      setForm((f) => ({ ...f, amount: '', description: '' }));
+      reload();
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const cancel = async (id) => {
+    try { await api.cancelLink(id); } catch (err) { setError(err); }
+    reload();
+  };
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(created); setCopied(true); } catch { /* sin portapapeles */ }
+  };
+
+  return (
+    <div className="m-grid">
+      {canCreate && (
+        <form className="m-card m-form" onSubmit={submit}>
+          <h3>Nuevo enlace de pago</h3>
+          <div className="m-row">
+            <label>Importe<input inputMode="decimal" value={form.amount} onChange={set('amount')} placeholder="25,00" /></label>
+            <label>Moneda<select value={form.currency} onChange={set('currency')}>{CURRENCIES.map((c) => <option key={c}>{c}</option>)}</select></label>
+          </div>
+          <label>Concepto<input value={form.description} maxLength={300} onChange={set('description')} /></label>
+          <div className="m-row">
+            <label>Usos máximos<input type="number" min="1" value={form.maxUses} onChange={set('maxUses')} placeholder="Sin límite" /></label>
+            <label>Caduca en (horas)<input type="number" min="1" value={form.expiresInHours} onChange={set('expiresInHours')} placeholder="Nunca" /></label>
+          </div>
+          <ErrorBox error={error} />
+          <button type="submit" className="m-btn" disabled={busy || !minor}>{busy ? <Loader2 className="spin" size={16} /> : <Link2 size={16} />} Crear enlace</button>
+          {created && (
+            <div className="m-created">
+              <p><b>Copia el enlace ahora:</b> por seguridad no se puede volver a mostrar.</p>
+              <div className="m-row"><code className="m-mono">{created}</code><button type="button" className="m-link" onClick={copy}>{copied ? <Check size={14} /> : <Copy size={14} />}</button></div>
+            </div>
+          )}
+        </form>
+      )}
+      <section className="m-card">
+        <h3>Enlaces</h3>
+        <ErrorBox error={list.error} />
+        <table className="m-table">
+          <thead><tr><th>Concepto</th><th>Estado</th><th className="m-num">Importe</th><th className="m-num">Pagos</th><th /></tr></thead>
+          <tbody>
+            {list.data?.data.map((l) => (
+              <tr key={l.id}>
+                <td>{l.description || '—'} <span className="m-dim m-mono">…{l.tokenHint}</span></td>
+                <td><Badge status={l.state === 'active' ? 'succeeded' : 'cancelled'} labels={{ succeeded: LINK_LABELS.active, cancelled: LINK_LABELS[l.state] }} /></td>
+                <td className="m-num">{formatMinor(l.amountMinor, l.currency)}</td>
+                <td className="m-num">{l.paidCount}{l.maxUses ? ` / ${l.maxUses}` : ''}</td>
+                <td>{canCancel && l.state === 'active' && <button type="button" className="m-link" onClick={() => cancel(l.id)} title="Desactivar"><X size={14} /></button>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {list.loading && <Loader2 className="spin" size={18} />}
+      </section>
+    </div>
+  );
+}
+
+function Devoluciones({ api, userId, role }) {
+  const [status, setStatus] = useState('pending_approval');
+  const [list, reload] = useLoad(() => api.refunds({ status: status || undefined }), [api, status]);
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(null);
+  const act = async (fn, id) => {
+    setBusy(id);
+    setError(null);
+    try { await fn(id); } catch (e) { setError(e); }
+    setBusy(null);
+    reload();
+  };
+  return (
+    <section className="m-card">
+      <div className="m-row">
+        <h3>Devoluciones</h3>
+        <select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Filtrar devoluciones">
+          <option value="">Todas</option>
+          {Object.entries(REFUND_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+        </select>
+      </div>
+      <ErrorBox error={error || list.error} />
+      <table className="m-table">
+        <thead><tr><th>Fecha</th><th>Motivo</th><th>Pedida por</th><th>Estado</th><th className="m-num">Importe</th><th /></tr></thead>
+        <tbody>
+          {list.data?.data.map((r) => (
+            <tr key={r.id}>
+              <td>{fecha(r.createdAt)}</td><td>{r.reason || '—'}</td><td className="m-mono">{r.requestedBy}</td>
+              <td><Badge status={r.status} labels={REFUND_LABELS} /></td>
+              <td className="m-num">{formatMinor(r.amountMinor, r.currency)}</td>
+              <td>
+                {canDecideRefund(r, userId, role) && (
+                  <span className="m-actions">
+                    <button type="button" className="m-btn m-small" disabled={busy === r.id} onClick={() => act((id) => api.approveRefund(id), r.id)}><Check size={14} /> Aprobar</button>
+                    <button type="button" className="m-link" disabled={busy === r.id} onClick={() => act((id) => api.rejectRefund(id), r.id)}><X size={14} /> Rechazar</button>
+                  </span>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {list.data && list.data.data.length === 0 && <p className="m-dim">Nada que mostrar.</p>}
+    </section>
+  );
+}
+
+export default function Comercio() {
+  const { isAuthenticated, isLoading, apiBase, authHeaders, activeOrganization, openLoginModal, user } = useAuth();
+  const [tab, setTab] = useState('resumen');
+  const orgId = activeOrganization?.id;
+  const role = activeOrganization?.my_role;
+  const userId = user?.userId ?? user?.id;
+  const api = useMemo(() => (orgId ? createMerchantApi({ apiBase, orgId, authHeaders }) : null), [apiBase, orgId, authHeaders]);
+
+  if (isLoading) return <div className="m-wrap"><Loader2 className="spin" size={24} /></div>;
+  if (!isAuthenticated) {
+    return (
+      <div className="m-wrap m-card">
+        <h2>Cobros de tu empresa</h2>
+        <p className="m-dim">Inicia sesión para gestionar los cobros de tu organización con BEZ-Pay.</p>
+        <button type="button" className="m-btn" onClick={openLoginModal}>Iniciar sesión</button>
+      </div>
+    );
+  }
+  return (
+    <div className="m-wrap">
+      <div className="m-row m-head">
+        <h2>Cobros de tu empresa</h2>
+        <OrganizationBar />
+      </div>
+      {!api ? <p className="m-dim">Crea o elige una organización para empezar.</p> : (
+        <>
+          <nav className="m-tabs" role="tablist">
+            {TABS.map(([k, label]) => (
+              <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{label}</button>
+            ))}
+          </nav>
+          {tab === 'resumen' && <Resumen api={api} canAdmin={['owner', 'admin'].includes(role)} />}
+          {tab === 'pagos' && <Pagos api={api} canRefund={['owner', 'admin', 'financial'].includes(role)} />}
+          {tab === 'enlaces' && <Enlaces api={api} canCreate={['owner', 'admin', 'financial', 'operator'].includes(role)} canCancel={['owner', 'admin', 'financial'].includes(role)} />}
+          {tab === 'devoluciones' && <Devoluciones api={api} userId={userId} role={role} />}
+        </>
+      )}
+    </div>
+  );
+}

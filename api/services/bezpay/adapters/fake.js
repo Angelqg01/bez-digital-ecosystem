@@ -16,16 +16,18 @@ function createFakeAdapter({ secret = 'fake-secret' } = {}) {
     const payments = new Map();      // providerRef → { status, accountRef, amountMinor, … }
     const byKey = new Map();         // idempotencyKey → providerRef
     const refunds = new Map();
-    const calls = { createPayment: 0, getPayment: 0, cancelPayment: 0, refundPayment: 0 };
+    const calls = { createPayment: 0, getPayment: 0, cancelPayment: 0, refundPayment: 0, getRefund: 0 };
     let seq = 0;
     // 'ok' | 'decline' | 'timeout_before' | 'timeout_after'
-    const behaviour = { create: 'ok', get: 'ok' };
+    // refund: 'ok' | 'decline' | 'timeout_before' | 'timeout_after'; refundStatus: estado inicial de la devolución
+    const behaviour = { create: 'ok', get: 'ok', refund: 'ok', refundStatus: 'pending' };
 
     const adapter = {
         name: 'fake',
         calls,
         behaviour,
         payments,
+        refunds,
 
         getCapabilities() {
             return { idempotentCreate: true, cancel: true, refunds: true, partialRefunds: true, onboarding: true, methods: ['card'] };
@@ -73,8 +75,27 @@ function createFakeAdapter({ secret = 'fake-secret' } = {}) {
 
         async refundPayment({ providerPaymentRef, amountMinor, idempotencyKey }) {
             calls.refundPayment += 1;
-            if (!refunds.has(idempotencyKey)) refunds.set(idempotencyKey, { id: `fake_re_${refunds.size + 1}`, providerPaymentRef, amountMinor });
-            return { providerRef: refunds.get(idempotencyKey).id, status: 'pending' };
+            if (behaviour.refund === 'timeout_before') throw new ProviderError('timeout', { definitive: false });
+            if (behaviour.refund === 'decline') throw new ProviderError('rechazada', { definitive: true, code: 'charge_already_refunded' });
+            if (!refunds.has(idempotencyKey)) {
+                refunds.set(idempotencyKey, { id: `fake_re_${refunds.size + 1}`, providerPaymentRef, amountMinor, status: behaviour.refundStatus || 'pending' });
+            }
+            if (behaviour.refund === 'timeout_after') throw new ProviderError('timeout tras crear', { definitive: false });
+            const r = refunds.get(idempotencyKey);
+            return { providerRef: r.id, status: r.status };
+        },
+
+        async getRefund({ providerRef }) {
+            calls.getRefund += 1;
+            const r = [...refunds.values()].find((x) => x.id === providerRef);
+            if (!r) throw new ProviderError('no existe', { definitive: true, code: 'resource_missing' });
+            return { providerRef: r.id, status: r.status, failureCode: null };
+        },
+
+        /** Simula que el PSP completa (o falla) una devolución. */
+        setRefundStatus(providerRef, status) {
+            const r = [...refunds.values()].find((x) => x.id === providerRef);
+            r.status = status;
         },
 
         /** Simula que el PSP cambia el estado (lo que luego vería getPayment). */

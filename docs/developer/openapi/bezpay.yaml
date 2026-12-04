@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: BEZ-Pay para comercios
-  version: 0.2.0
+  version: 0.3.0
   description: |
     Cobros de una organización a sus clientes mediante su cuenta conectada de Stripe (Connect,
     cargos directos). Autenticación con el JWT de BeZhas; la organización sale de la ruta y se
@@ -129,6 +129,100 @@ paths:
                         code: { $ref: '#/components/schemas/LedgerAccount' }
                         currency: { type: string }
                         balanceMinor: { type: integer, description: 'Positivo = debe, negativo = haber' }
+  /{orgId}/bezpay/payment-intents/{id}/timeline:
+    get:
+      summary: Intentos, webhooks recibidos (tipo y estado de proceso), devoluciones y disputas de un pago
+      parameters: [{ $ref: '#/components/parameters/OrgId' }, { $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: OK }
+        '404': { $ref: '#/components/responses/Error' }
+  /{orgId}/bezpay/payment-intents/{id}/refunds:
+    post:
+      summary: Pide una devolución (owner, admin, financial). Desde el umbral queda pending_approval
+      parameters:
+        - $ref: '#/components/parameters/OrgId'
+        - $ref: '#/components/parameters/Id'
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amountMinor]
+              properties:
+                amountMinor: { type: integer, minimum: 1 }
+                reason: { type: string, maxLength: 300 }
+      responses:
+        '201': { description: Enviada al PSP, content: { application/json: { schema: { $ref: '#/components/schemas/RefundEnvelope' } } } }
+        '202': { description: Espera la aprobación de otra persona, content: { application/json: { schema: { $ref: '#/components/schemas/RefundEnvelope' } } } }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /{orgId}/bezpay/refunds:
+    get:
+      summary: Devoluciones de la organización
+      parameters:
+        - $ref: '#/components/parameters/OrgId'
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/RefundStatus' } }
+        - { name: paymentIntentId, in: query, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/Refund' } } } } } } }
+  /{orgId}/bezpay/refunds/{refundId}/approve:
+    post:
+      summary: Aprueba y ejecuta (owner, admin, financial; nunca quien la pidió → 403 self_approval)
+      parameters: [{ $ref: '#/components/parameters/OrgId' }, { name: refundId, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { content: { application/json: { schema: { type: object, properties: { note: { type: string, maxLength: 300 } } } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/RefundEnvelope' } } } }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /{orgId}/bezpay/refunds/{refundId}/reject:
+    post:
+      summary: Rechaza (owner, admin, financial; nunca quien la pidió)
+      parameters: [{ $ref: '#/components/parameters/OrgId' }, { name: refundId, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/RefundEnvelope' } } } }
+  /{orgId}/bezpay/payment-links:
+    post:
+      summary: Crea un enlace de pago (owner, admin, financial, operator). La URL sólo se devuelve aquí
+      parameters: [{ $ref: '#/components/parameters/OrgId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amountMinor, currency]
+              properties:
+                amountMinor: { type: integer, minimum: 50 }
+                currency: { type: string }
+                description: { type: string, maxLength: 300 }
+                orderRef: { type: string, maxLength: 120 }
+                maxUses: { type: integer, minimum: 1 }
+                expiresInHours: { type: number, minimum: 1, maximum: 8760 }
+      responses:
+        '201':
+          description: Creado
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  paymentLink: { $ref: '#/components/schemas/PaymentLink' }
+                  url: { type: string, format: uri }
+        '409': { $ref: '#/components/responses/Error' }
+    get:
+      summary: Enlaces de pago (sin URL)
+      parameters: [{ $ref: '#/components/parameters/OrgId' }]
+      responses:
+        '200': { description: OK }
+  /{orgId}/bezpay/payment-links/{linkId}/cancel:
+    post:
+      summary: Desactiva un enlace (owner, admin, financial)
+      parameters: [{ $ref: '#/components/parameters/OrgId' }, { name: linkId, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200': { description: OK }
+        '404': { $ref: '#/components/responses/Error' }
 components:
   securitySchemes:
     bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
@@ -208,3 +302,37 @@ components:
               account: { $ref: '#/components/schemas/LedgerAccount' }
               currency: { type: string }
               amountMinor: { type: integer }
+    RefundStatus:
+      type: string
+      enum: [pending_approval, rejected, requested, pending, succeeded, failed, cancelled, unknown]
+    Refund:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        paymentIntentId: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/RefundStatus' }
+        amountMinor: { type: integer }
+        currency: { type: string }
+        reason: { type: string, nullable: true }
+        requestedBy: { type: string }
+        failureCode: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    RefundEnvelope:
+      type: object
+      properties:
+        success: { type: boolean }
+        refund: { $ref: '#/components/schemas/Refund' }
+    PaymentLink:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        state: { type: string, enum: [active, cancelled, expired, completed] }
+        amountMinor: { type: integer }
+        currency: { type: string }
+        description: { type: string, nullable: true }
+        maxUses: { type: integer, nullable: true }
+        paidCount: { type: integer }
+        openCount: { type: integer }
+        tokenHint: { type: string, description: 'Últimos 6 caracteres del token' }
+        expiresAt: { type: string, format: date-time, nullable: true }

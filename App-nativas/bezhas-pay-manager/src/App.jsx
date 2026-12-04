@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Routes, Route, Navigate, useParams } from 'react-router-dom';
+import { Routes, Route, Navigate, useParams, useLocation, Link } from 'react-router-dom';
 import { CreditCard, Landmark, ShieldCheck, ArrowRight, Loader2, AlertCircle, CheckCircle, ExternalLink } from 'lucide-react';
 import { HeaderAuthButton, useAuth } from '../../_shared/BezhasAuthProvider.jsx';
 import { fetchBezPrice, monedaPedido } from './price.js';
 import AIWorkspaceBar from '../../_shared/ai-chat/AIWorkspaceBar.jsx';
+import Comercio from './merchant/Comercio.jsx';
 
 // Compra de BEZ-Coin con fiat contra el Gateway (/payments/buy).
 //
@@ -237,14 +238,19 @@ function Comprar() {
   );
 }
 
-/** Enlaces de cobro pay.bezhas.com/c/<token>: la página real la sirve la API. */
+/**
+ * Enlaces de cobro pay.bezhas.com/c/<token>: la página real la sirve la API.
+ * Dos formatos: pedidos de BEZ (32 hex) y enlaces de pago de comercios (bzl_…).
+ * Se conserva la query (?pago=<id>): es la vuelta desde Stripe.
+ */
 function CheckoutRedirect() {
   const { token } = useParams();
+  const { search } = useLocation();
   const { apiBase } = useAuth();
-  const valido = /^[0-9a-f]{32}$/.test(token || '');
+  const valido = /^[0-9a-f]{32}$/.test(token || '') || /^bzl_[A-Za-z0-9_-]{43}$/.test(token || '');
   useEffect(() => {
-    if (valido) window.location.replace(`${apiBase}/c/${token}`);
-  }, [valido, apiBase, token]);
+    if (valido) window.location.replace(`${apiBase}/c/${token}${search || ''}`);
+  }, [valido, apiBase, token, search]);
   if (!valido) return <Navigate to="/" replace />;
   return (
     <div className="pay-container text-center animate-in">
@@ -255,16 +261,22 @@ function CheckoutRedirect() {
 }
 
 export default function App() {
+  const { pathname } = useLocation();
+  const comercio = pathname.startsWith('/comercio');
   return (
     // padding inferior: la barra del chat es fija y no puede tapar el botón de pago.
-    <div className="pay-app-wrapper" style={{ paddingBottom: 120 }}>
-      <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '12px 16px', maxWidth: 520, margin: '0 auto' }}>
-        <span style={{ fontWeight: 800, fontSize: 14, color: '#FFD700', letterSpacing: '.02em' }}>BeZhas Pay</span>
-        <HeaderAuthButton compact />
+    <div className="pay-app-wrapper" style={{ paddingBottom: 120, maxWidth: comercio ? 1012 : undefined }}>
+      <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '12px 16px', maxWidth: comercio ? 980 : 520, margin: '0 auto' }}>
+        <Link to="/" style={{ fontWeight: 800, fontSize: 14, color: '#FFD700', letterSpacing: '.02em', textDecoration: 'none' }}>BeZhas Pay</Link>
+        <nav style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <Link to={comercio ? '/' : '/comercio'} style={{ fontSize: 13, color: '#9CA3AF', textDecoration: 'none' }}>{comercio ? 'Comprar BEZ' : 'Cobros de empresa'}</Link>
+          <HeaderAuthButton compact />
+        </nav>
       </header>
       <Routes>
         <Route path="/" element={<Comprar />} />
         <Route path="/c/:token" element={<CheckoutRedirect />} />
+        <Route path="/comercio" element={<Comercio />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       {/* Chat de la plataforma (el mismo de www.bezhas.com), con la sesión de esta app */}
