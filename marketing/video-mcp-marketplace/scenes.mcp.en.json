@@ -1,0 +1,737 @@
+[
+ {
+  "id": "hook",
+  "chapter": "BeZhas",
+  "type": "kinetic",
+  "say": "What if your AI could tokenize a building, bill an API call and pay payroll, without you touching a single smart contract? That's BeZhas.",
+  "items": [
+   {
+    "w": "tokenize",
+    "text": "TOKENIZE.",
+    "font": "'Bebas Neue',sans-serif",
+    "weight": 400,
+    "size": 300,
+    "color": "#00D4AA",
+    "ls": ".02em",
+    "from": "zoom"
+   },
+   {
+    "w": "bill",
+    "text": "Bill.",
+    "font": "'Playfair Display',serif",
+    "weight": 800,
+    "italic": true,
+    "size": 250,
+    "color": "#FF6B9D",
+    "from": "right"
+   },
+   {
+    "w": "pay",
+    "text": "PAY.",
+    "font": "'Space Mono',monospace",
+    "weight": 700,
+    "size": 210,
+    "color": "#FFD700",
+    "from": "up"
+   },
+   {
+    "w": "without",
+    "text": "No contract<br>to touch",
+    "font": "Inter,sans-serif",
+    "weight": 900,
+    "size": 130,
+    "color": "#e9eef5",
+    "from": "left"
+   },
+   {
+    "w": "that",
+    "text": "BeZhas",
+    "font": "Syne,sans-serif",
+    "weight": 800,
+    "size": 270,
+    "color": "#00D4AA",
+    "stroke": true,
+    "sub": "enterprise blockchain + AI",
+    "from": "zoom"
+   }
+  ]
+ },
+ {
+  "id": "intro",
+  "chapter": "What is BeZhas",
+  "type": "title",
+  "kicker": "BeZhas Blockchain",
+  "title": "Enterprise blockchain<br><em>your AI knows how to use</em>",
+  "sub": "Polygon · BEZ-Coin · MCP connector",
+  "w": "i'm",
+  "say": "BeZhas is an enterprise blockchain on Polygon, with its own token, BEZ-Coin, and a connector, the MCP, that gives your AI the tools to work with it. I'm BeZhas's CTO, and in nine minutes I'll show you how to plug in, step by step."
+ },
+ {
+  "id": "objetivo",
+  "chapter": "Research goal",
+  "type": "cards",
+  "cols": 3,
+  "colsV": 1,
+  "minh": 420,
+  "title": "Three goals, <em>one platform</em>",
+  "say": "First, why did we research this? Three goals. One: take a company from zero to on-chain without building infrastructure. Two: give every operation human control and a trail. And three: make any AI, the one you already use, your control panel. We don't sell software: we offer an ecosystem of verified partners.",
+  "items": [
+   {
+    "icon": "🚀",
+    "name": "Zero to on-chain",
+    "desc": "No infrastructure of your own",
+    "w": "one:"
+   },
+   {
+    "icon": "🛡",
+    "name": "Control and traceability",
+    "desc": "Human approval and a record of every operation",
+    "w": "two:"
+   },
+   {
+    "icon": "🧠",
+    "name": "Your AI, your control panel",
+    "desc": "Any MCP-compatible assistant",
+    "w": "three:"
+   }
+  ],
+  "foot": "An ecosystem of verified partners",
+  "footw": "we don",
+  "nameSize": 38,
+  "descSize": 27
+ },
+ {
+  "id": "automatiza",
+  "chapter": "Types of automation",
+  "type": "cards",
+  "cols": 3,
+  "colsV": 2,
+  "minh": 250,
+  "title": "Six automations, <em>one control</em>",
+  "say": "Six types of automation. Payments and collections: SEPA, card or BEZ, with hosted checkout. Logistics and customs: shipment tracking and clearance certificates. Tokenization: real assets in fractions. Human resources: payroll payments with approvals, in beta. Treasury: BEZ swaps and staking. And AI agents per department, with OPERANT. All under an amount policy: above one limit one person signs; above another, two.",
+  "items": [
+   {
+    "icon": "💳",
+    "name": "Payments",
+    "desc": "SEPA · card · BEZ",
+    "w": "payments and"
+   },
+   {
+    "icon": "🚢",
+    "name": "Logistics & customs",
+    "desc": "Tracking and certificates",
+    "w": "logistics"
+   },
+   {
+    "icon": "🏢",
+    "name": "Tokenization",
+    "desc": "Real assets in fractions",
+    "w": "tokenization:"
+   },
+   {
+    "icon": "👥",
+    "name": "Payroll",
+    "desc": "Payments with approvals",
+    "tag": "BETA",
+    "w": "human resources"
+   },
+   {
+    "icon": "🏦",
+    "name": "Treasury",
+    "desc": "Swaps · staking BEZ",
+    "w": "treasury"
+   },
+   {
+    "icon": "🤖",
+    "name": "OPERANT agents",
+    "desc": "AI per department",
+    "w": "and ai agents"
+   }
+  ],
+  "nameSize": 34,
+  "descSize": 25
+ },
+ {
+  "id": "mercado",
+  "chapter": "Tokenization today",
+  "type": "bars",
+  "title": "How much is <em>at stake</em> today?",
+  "say": "How much is at stake today? Tokenized real-world assets, excluding stablecoins, sit around thirty-eight to forty billion dollars, according to rwa.xyz. Tokenized US Treasuries alone, about sixteen billion. Careful: that's value on-chain, not anyone's revenue. It runs from government debt to money-market funds, private credit, commodities and real estate, and real estate is the frontier.",
+  "items": [
+   {
+    "label": "Tokenized real-world assets (ex-stablecoins)",
+    "v": 100,
+    "val": "≈ $38–40 B",
+    "w": "thirty-eight"
+   },
+   {
+    "label": "Tokenized US Treasuries",
+    "v": 41,
+    "val": "≈ $16 B",
+    "w": "sixteen"
+   }
+  ],
+  "foot": "Value on-chain, not revenue · Source: rwa.xyz (Nov 2026)",
+  "footw": "careful"
+ },
+ {
+  "id": "conectar",
+  "chapter": "Step 1 · Connect",
+  "type": "terminal",
+  "chip": "STEP 1 · CONNECT THE MCP",
+  "title": "bash — bezhas",
+  "minh": 470,
+  "say": "Step one: connect. Your API key is in the BeZhas dashboard. Open your terminal and type: claude mcp add, transport http, name bezhas, the URL mcp dot bezhas dot com, and your key in the x-api-key header. If you use Claude Desktop or Cursor, it's the same in the menu. Done: thirty-eight tools available, depending on your plan. And with no key you can already try the onboarding ones: ask what the platform does or which plan fits you.",
+  "lines": [
+   {
+    "k": "cmd",
+    "x": "claude mcp add --transport http bezhas https://mcp.bezhas.com/mcp --header \"x-api-key: <YOUR_KEY>\"",
+    "w": "claude mcp add"
+   },
+   {
+    "k": "out",
+    "x": "Added HTTP MCP server bezhas",
+    "w": "if you use"
+   },
+   {
+    "k": "cmd",
+    "x": "claude mcp list",
+    "w": "done"
+   },
+   {
+    "k": "ok",
+    "x": "bezhas: https://mcp.bezhas.com/mcp (HTTP) - ✓ Connected",
+    "w": "thirty-eight"
+   },
+   {
+    "k": "note",
+    "x": "→ 38 tools: 28 client + 10 onboarding",
+    "w": "thirty-eight tools"
+   }
+  ],
+  "cam": [
+   {
+    "w": "claude mcp add",
+    "x": 0.5,
+    "y": 0.34,
+    "s": 1.4,
+    "f": 1
+   },
+   {
+    "w": "done",
+    "x": 0.5,
+    "y": 0.62,
+    "s": 1.3,
+    "f": 1
+   },
+   {
+    "w": "and with no key",
+    "x": 0.5,
+    "y": 0.5,
+    "s": 1,
+    "f": 0
+   }
+  ]
+ },
+ {
+  "id": "explora",
+  "chapter": "Step 1 · Connect",
+  "type": "chat",
+  "demo": true,
+  "title": "Claude · BeZhas MCP",
+  "minh": 640,
+  "chip": "TEST YOUR CONNECTION",
+  "say": "Now that you're connected, try it. Ask your AI: which plan do I have and how much would tokenizing cost. It calls bezhas subscription, to see your plan, modules and limits, and bezhas cost estimate, to calculate the cost before doing anything. No surprises: estimate first, operate after. And if you have questions, bezhas knowledge search looks through the public docs: plans, pricing, BEZ-Coin and security.",
+  "msgs": [
+   {
+    "k": "u",
+    "x": "Which plan do I have, and how much would tokenizing an asset cost?",
+    "w": "ask your"
+   },
+   {
+    "k": "tool",
+    "name": "bezhas_subscription",
+    "json": "→ plan · active modules · limits",
+    "w": "bezhas subscription"
+   },
+   {
+    "k": "tool",
+    "name": "bezhas_cost_estimate",
+    "json": "→ calls · AI actions · on-chain sends · fee",
+    "w": "cost estimate"
+   },
+   {
+    "k": "a",
+    "x": "I'll show your plan and the estimated cost before operating. You decide.",
+    "w": "no surprises"
+   }
+  ],
+  "cam": [
+   {
+    "w": "bezhas subscription",
+    "x": 0.5,
+    "y": 0.5,
+    "s": 1.35,
+    "f": 1
+   },
+   {
+    "w": "and if you",
+    "x": 0.5,
+    "y": 0.5,
+    "s": 1,
+    "f": 0
+   }
+  ]
+ },
+ {
+  "id": "tokenizar",
+  "chapter": "Step 2 · Tokenize",
+  "type": "chat",
+  "chip": "STEP 2 · TOKENIZE FROM YOUR AI",
+  "demo": true,
+  "title": "Claude · BeZhas MCP",
+  "minh": 640,
+  "say": "Step two: tokenize. Tell your AI: tokenize this Madrid penthouse, valued at one point two million dollars, into ten thousand fractions. Watch. It calls bezhas tokenize prepare, and returns unsigned transactions for the RWAFactory contract on Polygon. Your AI doesn't sign — your wallet does. The fee: one hundred BEZ. The yield is declared by the issuer; nobody guarantees it.",
+  "msgs": [
+   {
+    "k": "u",
+    "x": "Tokenize this Madrid penthouse, valued at $1,200,000, into 10,000 fractions.",
+    "w": "tell your"
+   },
+   {
+    "k": "tool",
+    "name": "bezhas_tokenize_prepare",
+    "json": "network: <em>Polygon (137)</em>\nfactory: <em>assets</em> · fee <em>100 BEZ</em>\nasset: Penthouse Madrid Centro\nfractions: <em>10,000</em> · valuation $1,200,000\nprice/fraction: 16,000 BEZ (≈ $120)\ntransactions: <em>2, unsigned</em>",
+    "w": "it calls"
+   },
+   {
+    "k": "a",
+    "x": "Ready: 2 unsigned transactions (approve 100 BEZ and create the asset). Your wallet signs them.",
+    "w": "your ai doesn"
+   }
+  ],
+  "cam": [
+   {
+    "w": "it calls",
+    "x": 0.5,
+    "y": 0.55,
+    "s": 1.45,
+    "f": 1
+   },
+   {
+    "w": "your ai doesn",
+    "x": 0.5,
+    "y": 0.78,
+    "s": 1.35,
+    "f": 1
+   },
+   {
+    "w": "the yield",
+    "x": 0.5,
+    "y": 0.5,
+    "s": 1,
+    "f": 0
+   }
+  ],
+  "coin": true
+ },
+ {
+  "id": "venta",
+  "chapter": "Step 2 · Tokenize",
+  "type": "cards",
+  "cols": 4,
+  "colsV": 2,
+  "minh": 390,
+  "demo": true,
+  "title": "From the asset to <em>sale and rent</em>",
+  "say": "Tokenizing is just the start. In our demonstration environment, the creator opens the primary sale with bezhas rwa sale list prepare. Buyers pay in BEZ: the BEZ goes to the issuer and the fractions to their wallet, in the same transaction. When the asset earns rent, the split is computed from Polygon, pro rata, and each holder collects their share. Everything is prepared unsigned: each party's wallet always signs.",
+  "items": [
+   {
+    "icon": "🏷",
+    "name": "Open the sale",
+    "desc": "rwa_sale_list_prepare",
+    "w": "opens the primary"
+   },
+   {
+    "icon": "🛒",
+    "name": "Buy in BEZ",
+    "desc": "rwa_sale_buy_prepare",
+    "w": "buyers"
+   },
+   {
+    "icon": "📊",
+    "name": "Rent split",
+    "desc": "rwa_rent_distribute_prepare",
+    "w": "earns rent"
+   },
+   {
+    "icon": "✅",
+    "name": "Holder collects",
+    "desc": "rwa_rent_claim_prepare",
+    "w": "collects their"
+   }
+  ],
+  "descSize": 19,
+  "nameSize": 38,
+  "coin": true
+ },
+ {
+  "id": "market-flujo",
+  "chapter": "Step 3 · API Marketplace",
+  "type": "cards",
+  "cols": 4,
+  "colsV": 2,
+  "minh": 390,
+  "chip": "STEP 3 · API MARKETPLACE",
+  "badge": "In development",
+  "title": "An API store, <em>non-custodial</em>",
+  "say": "Step three: the API Marketplace. Think of an API store. A provider publishes a service with its OpenAPI contract and a price. BeZhas validates each call, forwards it to the provider, meters it and issues a receipt. And the key point: money never touches BeZhas accounts; the provider is paid in BEZ through a non-custodial settlement contract.",
+  "items": [
+   {
+    "icon": "📦",
+    "name": "Provider lists",
+    "desc": "OpenAPI contract and price",
+    "w": "a provider"
+   },
+   {
+    "icon": "🛂",
+    "name": "Gateway validates",
+    "desc": "Your usual api-key",
+    "w": "validates"
+   },
+   {
+    "icon": "🧾",
+    "name": "Metering and receipt",
+    "desc": "Every call is metered",
+    "w": "meters"
+   },
+   {
+    "icon": "💰",
+    "name": "Paid in BEZ",
+    "desc": "No BeZhas custody",
+    "w": "money"
+   }
+  ],
+  "nameSize": 38,
+  "descSize": 27,
+  "coin": true
+ },
+ {
+  "id": "proveedor",
+  "chapter": "Step 3 · API Marketplace",
+  "type": "cards",
+  "cols": 4,
+  "colsV": 2,
+  "minh": 390,
+  "badge": "In development",
+  "title": "Want to sell <em>your own API</em>?",
+  "say": "And if you want to sell your own API? Four steps. One: register as a provider. Two: publish your listing, with your OpenAPI contract, your URL and your price. Three: submit it for review. And four: it goes live once your company has completed verification. Every call reaches you signed with your secret, and if something fails, a kill switch suspends the listing.",
+  "items": [
+   {
+    "icon": "1️⃣",
+    "name": "Register",
+    "desc": "POST /providers",
+    "w": "one:"
+   },
+   {
+    "icon": "2️⃣",
+    "name": "Publish listing",
+    "desc": "POST /listings",
+    "w": "two:"
+   },
+   {
+    "icon": "3️⃣",
+    "name": "Review",
+    "desc": "POST /listings/:id/submit",
+    "w": "three:"
+   },
+   {
+    "icon": "4️⃣",
+    "name": "Go live",
+    "desc": "Once verified",
+    "w": "four:"
+   }
+  ],
+  "descSize": 21,
+  "nameSize": 38
+ },
+ {
+  "id": "market-call",
+  "chapter": "Step 3 · API Marketplace",
+  "type": "terminal",
+  "demo": true,
+  "badge": "In development",
+  "title": "bash — marketplace",
+  "minh": 420,
+  "say": "You, the consumer, call with your usual key: gateway, v1, marketplace, call and the service name. You get your response and your receipt. We're still finishing it: today we show it in a demonstration environment.",
+  "lines": [
+   {
+    "k": "cmd",
+    "x": "curl -H \"x-api-key: <YOUR_KEY>\" https://api.bezhas.com/api/gateway/v1/marketplace/call/<service>",
+    "w": "call with"
+   },
+   {
+    "k": "ok",
+    "x": "HTTP 200 · call metered · receipt issued",
+    "w": "you get"
+   },
+   {
+    "k": "note",
+    "x": "→ receipt available at /receipts/<callId>",
+    "w": "still"
+   }
+  ],
+  "cam": [
+   {
+    "w": "call with",
+    "x": 0.5,
+    "y": 0.3,
+    "s": 1.7,
+    "f": 1
+   },
+   {
+    "w": "you get",
+    "x": 0.5,
+    "y": 0.55,
+    "s": 1.6,
+    "f": 1
+   },
+   {
+    "w": "still",
+    "x": 0.5,
+    "y": 0.5,
+    "s": 1,
+    "f": 0
+   }
+  ]
+ },
+ {
+  "id": "activos",
+  "chapter": "Benefits · Assets",
+  "type": "cards",
+  "cols": 3,
+  "colsV": 1,
+  "minh": 390,
+  "title": "An asset stops being <em>a block</em>",
+  "say": "What do you gain? With assets: a building or an industrial plant stops being an indivisible block. It's sold in fractions, with anchored documents and an auditable record. And the primary sale is paid in BEZ, non-custodial.",
+  "items": [
+   {
+    "icon": "🧩",
+    "name": "Fractions",
+    "desc": "ERC-1155 on Polygon",
+    "w": "in fractions"
+   },
+   {
+    "icon": "📎",
+    "name": "Anchored documents",
+    "desc": "Fingerprint on IPFS and on-chain",
+    "w": "documents"
+   },
+   {
+    "icon": "🔎",
+    "name": "Auditable record",
+    "desc": "Every operation traceable",
+    "w": "auditable"
+   }
+  ],
+  "nameSize": 38,
+  "descSize": 27
+ },
+ {
+  "id": "pago",
+  "chapter": "Benefits · Payroll",
+  "type": "cards",
+  "cols": 4,
+  "colsV": 2,
+  "minh": 390,
+  "title": "How payroll is paid <em>today</em>",
+  "say": "Let's see how payroll is paid today. Your AI calls bezhas tx prepare with the payroll purpose. BeZhas returns the policy decision, the risk and a simulation. Depending on the amount, one or two signed human approvals are needed. Only then does it execute, with a trail. Nothing moves by surprise.",
+  "items": [
+   {
+    "icon": "📝",
+    "name": "Prepare",
+    "desc": "bezhas_tx_prepare · payroll purpose",
+    "w": "calls"
+   },
+   {
+    "icon": "⚖️",
+    "name": "Policy and risk",
+    "desc": "Limits per plan and amount",
+    "w": "the policy"
+   },
+   {
+    "icon": "🧪",
+    "name": "Simulation",
+    "desc": "See the outcome before signing",
+    "w": "simulation"
+   },
+   {
+    "icon": "✍️",
+    "name": "Signed approval",
+    "desc": "One or two people, by amount",
+    "w": "approvals"
+   }
+  ],
+  "descSize": 21,
+  "nameSize": 38
+ },
+ {
+  "id": "nomina",
+  "chapter": "Benefits · Payroll",
+  "type": "split",
+  "badge": "Beta phase",
+  "title": "Payroll: fewer <em>defaults and delays</em>",
+  "say": "And with payroll: BeZhas already prepares payroll payments with amount policy, simulation and signed approvals. On top of that, we're developing, in beta, a system to cut payroll defaults and delays as effectively as possible, providing liquidity with the BEZ-Coin token. Fewer intermediaries, less friction, every payment traceable.",
+  "left": {
+   "tag": "TODAY",
+   "title": "Payroll with control",
+   "w": "already prepares",
+   "pts": [
+    "Amount policy and prior simulation",
+    "Signed human approval (1 or 2 people)",
+    "Verifiable record of every payment"
+   ]
+  },
+  "right": {
+   "tag": "BETA · IN DEVELOPMENT",
+   "title": "Cut defaults and delays",
+   "w": "we're developing",
+   "pts": [
+    "Goal: fewer payroll defaults and delays",
+    "Liquidity provided with BEZ-Coin",
+    "Every payment traceable"
+   ]
+  },
+  "foot": "Beta feature: scope and terms may change",
+  "footw": "fewer intermediaries",
+  "coin": true
+ },
+ {
+  "id": "seguridad",
+  "chapter": "Security",
+  "type": "cards",
+  "cols": 3,
+  "colsV": 1,
+  "minh": 420,
+  "title": "Your AI proposes, <em>your team approves</em>",
+  "say": "Security, because you're a CTO and you'll ask. First: the keys are yours. The wallet is non-custodial and BeZhas doesn't move your funds. Second: your AI only prepares. The unsigned transaction waits for your approval and, for large amounts, for two people. Third: every operation leaves a record, and the platform can be suspended with a kill switch. Your AI proposes, your team approves, the blockchain records.",
+  "items": [
+   {
+    "icon": "🔑",
+    "name": "The keys are yours",
+    "desc": "Non-custodial wallet: BeZhas doesn't move your funds",
+    "w": "first"
+   },
+   {
+    "icon": "✍️",
+    "name": "AI prepares, you sign",
+    "desc": "1 or 2 approvals depending on the amount",
+    "w": "second"
+   },
+   {
+    "icon": "📜",
+    "name": "Everything leaves a trail",
+    "desc": "Per-operation record and a kill switch",
+    "w": "third"
+   }
+  ],
+  "nameSize": 38,
+  "descSize": 27
+ },
+ {
+  "id": "mundo",
+  "chapter": "World examples",
+  "type": "cards",
+  "cols": 3,
+  "colsV": 1,
+  "minh": 520,
+  "nameSize": 36,
+  "descSize": 25,
+  "title": "California · Dubai · Singapore",
+  "say": "And this isn't theory. California: Franklin Templeton, in San Mateo, has run an SEC-registered money-market fund recorded on a public blockchain since twenty twenty-one. Today its tokenized funds are about two point six billion. Dubai: the Land Department launched its first tokenized property in twenty twenty-five. It sold out in a day, with two hundred twenty-four investors, and there's been a secondary market since February. Singapore: its central bank, through Project Guardian, tests tokenized collateral and funds with dozens of institutions. Three regions, one direction.",
+  "items": [
+   {
+    "icon": "🌉",
+    "name": "California · USA",
+    "desc": "Franklin Templeton (San Mateo): SEC-registered money-market fund recorded on a public chain since 2021 · ≈ $2.6 B in tokenized funds",
+    "w": "california",
+    "bg": "assets/stock/california.jpg",
+    "tint": "#ffd70066"
+   },
+   {
+    "icon": "🏙",
+    "name": "Dubai · UAE",
+    "desc": "Dubai Land Department: first tokenized property (2025) sold out in 1 day · 224 investors · secondary market since Feb 2026",
+    "w": "dubai",
+    "bg": "assets/stock/dubai.jpg",
+    "tint": "#00d4aa66"
+   },
+   {
+    "icon": "🌆",
+    "name": "Singapore",
+    "desc": "MAS · Project Guardian: tokenized collateral and funds with dozens of institutions; SGD Testnet for settlement",
+    "w": "singapore",
+    "bg": "assets/stock/singapore.jpg",
+    "tint": "#ff6b9d66"
+   }
+  ],
+  "foot": "Sources: Stellar · WAM / Khaleej Times · MAS",
+  "footw": "three regions"
+ },
+ {
+  "id": "planes",
+  "chapter": "Plans",
+  "type": "cards",
+  "cols": 4,
+  "colsV": 2,
+  "minh": 430,
+  "title": "What do you need <em>to start</em>?",
+  "say": "What do you need to start? Starter is free: fifteen days of trial and then you pay per use. To tokenize and prepare payments from your AI you need Creator Pro, ninety-nine euros a month. Business, four hundred ninety-nine, adds the connection to your ERP. And Enterprise VIP, two thousand four hundred ninety-nine, is for holdings. Pay with BEZ-Coin and you save twenty percent.",
+  "items": [
+   {
+    "icon": "🌱",
+    "name": "Starter",
+    "desc": "€0 · 15-day trial, then pay per use",
+    "w": "starter"
+   },
+   {
+    "icon": "🚀",
+    "name": "Creator Pro",
+    "desc": "€99/mo · tokenize and prepare payments",
+    "w": "creator pro"
+   },
+   {
+    "icon": "🏭",
+    "name": "Business",
+    "desc": "€499/mo · + ERP connection",
+    "w": "business,"
+   },
+   {
+    "icon": "🏛",
+    "name": "Enterprise VIP",
+    "desc": "€2,499/mo · holdings",
+    "w": "enterprise vip"
+   }
+  ],
+  "foot": "−20% paying with BEZ-Coin · prices exclude VAT",
+  "footw": "pay with",
+  "nameSize": 38,
+  "descSize": 27,
+  "coin": true
+ },
+ {
+  "id": "cta",
+  "chapter": "Start today",
+  "type": "cta",
+  "title": "bezhas.com",
+  "sub": "Connect your AI to the BeZhas MCP",
+  "links": [
+   "bezhas.com",
+   "mcp.bezhas.com"
+  ],
+  "w": "start today",
+  "say": "Recap: connect the MCP in a minute, tokenize without touching contracts, collect and pay under control. Your AI proposes, your team approves, the blockchain records. Start today at bezhas dot com. Developers: look for MCP in the dashboard. See you inside.",
+  "coin": true,
+  "coinSize": 210
+ }
+]

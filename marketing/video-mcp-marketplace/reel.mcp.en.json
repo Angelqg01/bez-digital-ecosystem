@@ -1,0 +1,304 @@
+[
+ {
+  "id": "hook",
+  "chapter": "BeZhas",
+  "type": "kinetic",
+  "say": "What if your AI tokenized a building, billed an API and paid payroll, without touching a contract? That's BeZhas.",
+  "items": [
+   {
+    "w": "tokenized",
+    "text": "TOKENIZE.",
+    "font": "'Bebas Neue',sans-serif",
+    "weight": 400,
+    "size": 250,
+    "color": "#00D4AA",
+    "ls": ".02em",
+    "from": "zoom"
+   },
+   {
+    "w": "billed",
+    "text": "Bill.",
+    "font": "'Playfair Display',serif",
+    "weight": 800,
+    "italic": true,
+    "size": 210,
+    "color": "#FF6B9D",
+    "from": "right"
+   },
+   {
+    "w": "paid",
+    "text": "PAY.",
+    "font": "'Space Mono',monospace",
+    "weight": 700,
+    "size": 170,
+    "color": "#FFD700",
+    "from": "up"
+   },
+   {
+    "w": "without",
+    "text": "No contract<br>to touch",
+    "font": "Inter,sans-serif",
+    "weight": 900,
+    "size": 110,
+    "color": "#e9eef5",
+    "from": "left"
+   },
+   {
+    "w": "that",
+    "text": "BeZhas",
+    "font": "Syne,sans-serif",
+    "weight": 800,
+    "size": 165,
+    "color": "#00D4AA",
+    "stroke": true,
+    "sub": "enterprise blockchain + AI",
+    "from": "zoom"
+   }
+  ]
+ },
+ {
+  "id": "conectar",
+  "chapter": "Step 1 · Connect",
+  "type": "terminal",
+  "chip": "STEP 1 · CONNECT THE MCP",
+  "title": "bash — bezhas",
+  "minh": 560,
+  "say": "Step one. A single line in your terminal: claude mcp add, the mcp dot bezhas dot com URL, and your key. Connected: thirty-eight tools for your AI, ready to use.",
+  "lines": [
+   {
+    "k": "cmd",
+    "x": "claude mcp add --transport http bezhas https://mcp.bezhas.com/mcp --header \"x-api-key: <YOUR_KEY>\"",
+    "w": "claude mcp add"
+   },
+   {
+    "k": "out",
+    "x": "Added HTTP MCP server bezhas",
+    "w": "the"
+   },
+   {
+    "k": "cmd",
+    "x": "claude mcp list",
+    "w": "your key"
+   },
+   {
+    "k": "ok",
+    "x": "bezhas: https://mcp.bezhas.com/mcp (HTTP) - ✓ Connected",
+    "w": "connected"
+   }
+  ],
+  "cam": [
+   {
+    "w": "claude mcp add",
+    "x": 0.5,
+    "y": 0.3,
+    "s": 1.5,
+    "f": 1
+   },
+   {
+    "w": "connected",
+    "x": 0.5,
+    "y": 0.62,
+    "s": 1.4,
+    "f": 1
+   }
+  ]
+ },
+ {
+  "id": "tokenizar",
+  "chapter": "Step 2 · Tokenize",
+  "type": "chat",
+  "chip": "STEP 2 · TOKENIZE FROM YOUR AI",
+  "demo": true,
+  "title": "Claude · BeZhas MCP",
+  "minh": 700,
+  "say": "Step two. Tell your AI: tokenize this Madrid penthouse into ten thousand fractions. It prepares the unsigned transactions, with the contract on Polygon. Your wallet signs them, not the AI. And rent is split pro rata.",
+  "msgs": [
+   {
+    "k": "u",
+    "x": "Tokenize this Madrid penthouse, valued at $1,200,000, into 10,000 fractions.",
+    "w": "tell your"
+   },
+   {
+    "k": "tool",
+    "name": "bezhas_tokenize_prepare",
+    "json": "network: <em>Polygon (137)</em>\nfactory: <em>assets</em> · fee <em>100 BEZ</em>\nasset: Penthouse Madrid Centro\nfractions: <em>10,000</em> · valuation $1,200,000\nprice/fraction: 16,000 BEZ (≈ $120)\ntransactions: <em>2, unsigned</em>",
+    "w": "prepares"
+   },
+   {
+    "k": "a",
+    "x": "2 unsigned transactions. Your wallet signs them.",
+    "w": "your wallet signs"
+   }
+  ],
+  "cam": [
+   {
+    "w": "prepares",
+    "x": 0.5,
+    "y": 0.5,
+    "s": 1.2,
+    "f": 1
+   },
+   {
+    "w": "your wallet signs",
+    "x": 0.5,
+    "y": 0.72,
+    "s": 1.2,
+    "f": 1
+   }
+  ]
+ },
+ {
+  "id": "market-flujo",
+  "chapter": "Step 3 · API Marketplace",
+  "type": "cards",
+  "cols": 4,
+  "colsV": 2,
+  "minh": 0,
+  "chip": "STEP 3 · API MARKETPLACE",
+  "badge": "In development",
+  "title": "An API store, <em>non-custodial</em>",
+  "say": "Step three. API Marketplace: an API store. You call with your key, it's metered, you get a receipt. Paid in BEZ, non-custodial. We're finishing it.",
+  "items": [
+   {
+    "icon": "📦",
+    "name": "Provider lists",
+    "desc": "OpenAPI contract and price",
+    "w": "you call"
+   },
+   {
+    "icon": "🛂",
+    "name": "Gateway validates",
+    "desc": "Your usual api-key",
+    "w": "you call"
+   },
+   {
+    "icon": "🧾",
+    "name": "Metering and receipt",
+    "desc": "Every call is metered",
+    "w": "metered"
+   },
+   {
+    "icon": "💰",
+    "name": "Paid in BEZ",
+    "desc": "No BeZhas custody",
+    "w": "paid"
+   }
+  ],
+  "demo": true,
+  "nameSize": 34,
+  "descSize": 22,
+  "coin": true
+ },
+ {
+  "id": "nomina",
+  "chapter": "Benefits · Payroll",
+  "type": "split",
+  "badge": "Beta phase",
+  "title": "Payroll, <em>beta</em>",
+  "say": "And pay attention: we're developing, in beta, a system to cut payroll defaults and delays, providing liquidity with BEZ-Coin.",
+  "left": {
+   "tag": "TODAY",
+   "title": "Payroll with control",
+   "w": "and pay",
+   "pts": [
+    "Amount policy and prior simulation"
+   ]
+  },
+  "right": {
+   "tag": "BETA · IN DEVELOPMENT",
+   "title": "Cut defaults and delays",
+   "w": "we're",
+   "pts": [
+    "Goal: fewer payroll defaults and delays",
+    "Liquidity provided with BEZ-Coin"
+   ]
+  },
+  "foot": "Beta feature",
+  "footw": "liquidity",
+  "coin": true
+ },
+ {
+  "id": "mundo",
+  "chapter": "World examples",
+  "type": "cards",
+  "cols": 3,
+  "colsV": 1,
+  "minh": 260,
+  "nameSize": 34,
+  "descSize": 24,
+  "title": "California · Dubai · Singapore",
+  "say": "Dubai, California and Singapore already tokenize. The market is around forty billion dollars.",
+  "items": [
+   {
+    "icon": "🏙",
+    "name": "Dubai · UAE",
+    "desc": "Dubai Land Department: first tokenized property (2025) sold out in 1 day",
+    "w": "dubai",
+    "bg": "assets/stock/dubai.jpg",
+    "tint": "#00d4aa66"
+   },
+   {
+    "icon": "🌉",
+    "name": "California · USA",
+    "desc": "Franklin Templeton (San Mateo): SEC-registered money-market fund recorded on a public chain since 2021",
+    "w": "california",
+    "bg": "assets/stock/california.jpg",
+    "tint": "#ffd70066"
+   },
+   {
+    "icon": "🌆",
+    "name": "Singapore",
+    "desc": "MAS",
+    "w": "singapore",
+    "bg": "assets/stock/singapore.jpg",
+    "tint": "#ff6b9d66"
+   }
+  ],
+  "foot": "Source: rwa.xyz (Nov 2026) · on-chain value",
+  "footw": "the market"
+ },
+ {
+  "id": "planes",
+  "chapter": "Plans",
+  "type": "cards",
+  "cols": 2,
+  "colsV": 2,
+  "minh": 0,
+  "title": "What do you need <em>to start</em>?",
+  "say": "To start: Creator Pro, from ninety-nine euros a month. And pay with BEZ-Coin for twenty percent off.",
+  "items": [
+   {
+    "icon": "🚀",
+    "name": "Creator Pro",
+    "desc": "€99/mo · tokenize and prepare payments",
+    "w": "creator pro"
+   },
+   {
+    "icon": "🪙",
+    "name": "BEZ-Coin",
+    "desc": "−20% on the subscription",
+    "w": "twenty"
+   }
+  ],
+  "foot": "Prices exclude VAT",
+  "footw": "for twenty",
+  "nameSize": 34,
+  "descSize": 24,
+  "coin": true
+ },
+ {
+  "id": "cta",
+  "chapter": "Start today",
+  "type": "cta",
+  "title": "bezhas.com",
+  "sub": "Connect your AI to the BeZhas MCP",
+  "links": [
+   "bezhas.com",
+   "mcp.bezhas.com"
+  ],
+  "w": "bezhas",
+  "say": "Go to bezhas dot com and connect your AI.",
+  "coin": true,
+  "coinSize": 210
+ }
+]

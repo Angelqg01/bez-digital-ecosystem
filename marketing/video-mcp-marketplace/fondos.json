@@ -1,0 +1,37 @@
+{
+  "_ayuda": "Escena -> clips de marketing/brand/fondos/ (sin .mp4). 'w' = peso del tiempo entre clips. 'over' superpone un clip con clave de croma.",
+  "long": {
+    "hook":          [{"c": "red-mundial"}],
+    "intro":         [{"c": "token-conexion"}, {"c": "singapur-atardecer"}],
+    "objetivo":      [{"c": "silicon-valley-atardecer"}],
+    "automatiza":    [{"c": "miami-ciudad"}, {"c": "token-conexion"}],
+    "mercado":       [{"c": "salud-financiera"}, {"c": "red-mundial"}],
+    "conectar":      [{"c": "token-conexion"}],
+    "explora":       [{"c": "dubai-noche"}],
+    "tokenizar":     [{"c": "dubai-construccion"}],
+    "venta":         [{"c": "miami-ciudad"}],
+    "market-flujo":  [{"c": "red-mundial"}],
+    "proveedor":     [{"c": "silicon-valley-atardecer"}],
+    "market-call":   [{"c": "token-conexion"}],
+    "activos":       [{"c": "miami-playa"}],
+    "pago":          [{"c": "nomina-teclado"}],
+    "nomina":        [{"c": "salud-financiera"}],
+    "seguridad":     [{"c": "token-conexion"}],
+    "mundo":         [{"c": "silicon-valley-atardecer", "w": 2}, {"c": "dubai-construccion"}, {"c": "dubai-noche"}, {"c": "singapur-atardecer"}, {"c": "singapur-tarde"}],
+    "planes":        [{"c": "singapur-tarde"}],
+    "cta":           [{"c": "singapur-atardecer"}]
+  },
+  "reel": {
+    "hook":          [{"c": "red-mundial"}],
+    "conectar":      [{"c": "token-conexion"}],
+    "tokenizar":     [{"c": "dubai-construccion"}],
+    "market-flujo":  [{"c": "silicon-valley-atardecer"}],
+    "nomina":        [{"c": "salud-financiera"}],
+    "mundo":         [{"c": "dubai-noche"}, {"c": "silicon-valley-atardecer"}, {"c": "singapur-atardecer"}],
+    "planes":        [{"c": "miami-playa"}],
+    "cta":           [{"c": "singapur-tarde"}]
+  },
+  "over": {
+    "nomina": {"c": "dollars-croma", "ss": 1.5, "op": 0.5}
+  }
+}

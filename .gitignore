@@ -126,3 +126,9 @@ Billetera*
 
 # Librería GPL-3.0 para las pruebas del perfil aa (se baja con smart-contracts/script/setup-aa-lib.sh)
 smart-contracts/lib/account-abstraction/
+
+# Cachés de Jest/Node que deja OpenClaw al ejecutar tests
+.openclaw/tmp/
+
+# Vídeo del simulador 360: sólo renders y audio generado (~1 GB), se regeneran
+marketing/video-simulador-360/
