@@ -1,11 +1,13 @@
 # BeZhas Pay (`pay.bezhas.com`)
 
-Frontend de BEZ-Pay: Vite + React 19. Tiene dos partes, que comparten sesión con el resto de SubApps
+Frontend de BEZ-Pay: Vite + React 19. La compra de BEZ con su área de cliente y el panel del comercio comparten sesión con el resto de SubApps
 (`../_shared/BezhasAuthProvider.jsx`).
 
 | Ruta | Qué es |
 |---|---|
-| `/` | Compra de BEZ-Coin con tarjeta (Stripe) para la wallet de la persona. Usa `/api/gateway/v1/payments/*`. La **venta** de BEZ a fiat no existe: la API responde 501 `not_available` hasta tener la respuesta legal (MiCA). |
+| `/` | Compra de BEZ-Coin con tarjeta (Stripe) o transferencia SEPA para la wallet de la persona. Usa `/api/gateway/v1/payments/*`. La **venta** de BEZ a fiat no existe: la API responde 501 `not_available` hasta tener la respuesta legal (MiCA). |
+| `/pedidos` | **Mis pedidos**: compras de BEZ de la persona con sesión, con filtro por estado (`GET /payments/mine`). |
+| `/pedido/:id` | Detalle de un pedido. Se actualiza solo hasta «BEZ entregados» (enlace a Polygonscan) y deja imprimir el recibo. |
 | `/comercio` | Panel del comercio. Las organizaciones cobran a sus clientes con **su** cuenta de Stripe Connect. Pestañas: Resumen, Pagos, Enlaces de pago, Devoluciones (doble aprobación), Conciliación y Webhooks. Usa `/api/organizations/:orgId/bezpay/*`. |
 | `/c/:token` | Redirección a la página alojada de un enlace de pago (`/c/bzl_…` la sirve la API). |
 
@@ -18,7 +20,7 @@ Contrato de la API: [`docs/developer/openapi/bezpay.yaml`](../../docs/developer/
 ```bash
 pnpm install
 pnpm dev --port 3017      # proxya /api y /c/bzl_ a la API local (localhost:3001)
-pnpm test                 # node --test: formato de importes, cliente de la API, precio
+pnpm test                 # node --test: presupuesto, pedidos, KYC, panel del comercio y precio
 pnpm build
 ```
 
@@ -39,7 +41,8 @@ existe con `BEZPAY_DEMO_ENABLED=true` y nunca en Cloud Run.
 
 - `src/merchant/`: el panel del comercio. `api.js` (cliente sin React, con validación de ids), `format.js`
   (importes en unidades menores sin float, etiquetas y tonos), `Comercio.jsx` y sus tests en `merchant.test.mjs`.
-- `src/App.jsx`: rutas y la página de compra de BEZ.
+- `src/App.jsx`: rutas y la página de compra de BEZ, con el aviso de límite KYC antes de pagar (`GET /kyc/status/me`).
+- `src/orders.js`: presupuesto, estados del pedido, aviso KYC y cliente del área de cliente (tests en `orders.test.mjs`); `src/Pedidos.jsx`, las dos pantallas.
 - `src/price.js`: precio de BEZ para la compra.
 
 ## Despliegue

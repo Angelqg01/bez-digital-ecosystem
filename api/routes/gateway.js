@@ -22,7 +22,7 @@ const { Router } = require('express');
 const { precioUsd, bezPublicado } = require('../config/bez-price');
 const { chainCall } = require('../utils/chainCall');
 const rateLimit = require('express-rate-limit');
-const { body, param, validationResult } = require('express-validator');
+const { body, param, query: query_, validationResult } = require('express-validator');
 const { requireScope, authenticateSSOToken } = require('../middleware/gateway-auth');
 const { requireAddressAccess, exigirTitularidadEnCuerpo } = require('../middleware/address-access');
 const { cadenaOResponder400, cadenaPorDefecto } = require('../config/chain-policy');
@@ -1165,12 +1165,36 @@ router.get('/payments/:id(\\d+)', autenticarConPlan, requireScope('wallet'), [
             appId: req.registeredApp?.id || null,
             esAdmin: Boolean(req.registeredApp?.scopes?.includes('admin')),
             walletUsuario: req.user?.address || null,
+            userId: req.user?.userId ?? null,
         });
         if (!payment) return res.status(404).json({ error: 'Payment order not found' });
         res.json({ success: true, payment });
     } catch (error) {
         logger.error(error, 'Payment fetch failed');
         res.status(500).json({ error: 'Failed to fetch payment' });
+    }
+});
+
+/**
+ * GET /payments/mine — pedidos de compra de BEZ de la persona con sesión (JWT), en todas sus wallets.
+ * Sólo con sesión de persona: una api-key sola no tiene «mis pedidos» (para eso está /payments/history/:address).
+ */
+router.get('/payments/mine', autenticarConPlan, requireScope('wallet'), [
+    query_('status').optional().isIn(bezPayOrders.ESTADOS_ORDEN),
+    query_('limit').optional().isInt({ min: 1, max: 100 }),
+    query_('before').optional().isInt({ min: 1 }),
+], async (req, res) => {
+    if (!validate(req, res)) return;
+    if (!req.user?.userId) return res.status(401).json({ error: 'Inicia sesión para ver tus pedidos', code: 'USER_SESSION_REQUIRED' });
+    try {
+        const out = await bezPayOrders.listarOrdenesDeUsuario({
+            userId: req.user.userId, status: req.query.status || null, limit: req.query.limit, before: req.query.before || null,
+        });
+        res.set('Cache-Control', 'no-store');
+        res.json({ success: true, ...out });
+    } catch (error) {
+        logger.error(error, 'My payments fetch failed');
+        res.status(500).json({ error: 'Failed to fetch payments' });
     }
 });
 
@@ -1549,6 +1573,36 @@ router.post('/payments/:id(\\d+)/refund', requirePaymentSettlementKey, [
 // ═══════════════════════════════════════════════════════════
 
 /** GET /kyc/status/:address — level + remaining headroom for a wallet. */
+/**
+ * GET /kyc/status/me — nivel KYC y límite de la wallet a la que irían los BEZ de una compra con sesión.
+ * Pay lo enseña ANTES de pagar. Sin wallet todavía, nivel 0 con el límite sin estrenar.
+ */
+router.get('/kyc/status/me', autenticarConPlan, requireScope('wallet'), async (req, res) => {
+    if (!req.user?.userId) return res.status(401).json({ error: 'Inicia sesión', code: 'USER_SESSION_REQUIRED' });
+    try {
+        const walletAddress = await bezPayOrders.walletDeCompra(req.user.userId);
+        const kyc = walletAddress
+            ? await complianceGate.getKycLevel(walletAddress)
+            : { level: 0, provider: null, verifiedAt: null };
+        const limitUSD = complianceGate.TIER_LIMITS_USD[kyc.level];
+        const usedUSD = !walletAddress || limitUSD === Infinity ? 0 : await complianceGate.getRollingVolumeUSD(walletAddress);
+        res.set('Cache-Control', 'no-store');
+        res.json({
+            success: true,
+            walletAddress,
+            level: kyc.level,
+            provider: kyc.provider,
+            verifiedAt: kyc.verifiedAt,
+            limitUSD: limitUSD === Infinity ? null : limitUSD,
+            usedUSD,
+            remainingUSD: limitUSD === Infinity ? null : Math.max(limitUSD - usedUSD, 0),
+        });
+    } catch (error) {
+        logger.error(error, 'KYC self status fetch failed');
+        res.status(500).json({ error: 'Failed to fetch KYC status' });
+    }
+});
+
 router.get('/kyc/status/:address', autenticarConPlan, requireScope('wallet'), requireAddressAccess(), [
     param('address').isEthereumAddress(),
 ], async (req, res) => {

@@ -5,6 +5,8 @@ import { HeaderAuthButton, useAuth } from '../../_shared/BezhasAuthProvider.jsx'
 import { fetchBezPrice, monedaPedido } from './price.js';
 import AIWorkspaceBar from '../../_shared/ai-chat/AIWorkspaceBar.jsx';
 import Comercio from './merchant/Comercio.jsx';
+import { MisPedidos, DetallePedido } from './Pedidos.jsx';
+import { GATEWAY, avisoKyc, createPedidosApi, mensajeError, presupuesto } from './orders.js';
 
 // Compra de BEZ-Coin con fiat contra el Gateway (/payments/buy).
 //
@@ -12,7 +14,6 @@ import Comercio from './merchant/Comercio.jsx';
 // setTimeout y un «Payment Successful» con un hash inventado, sin llamar a nada.
 // Desplegada en pay.bezhas.com habría confirmado pagos que nunca existieron.
 
-const GATEWAY = '/api/gateway/v1';
 const METODOS = [
   { id: 'card', titulo: 'Tarjeta (Stripe)', desc: 'Pago con tarjeta en la página segura de Stripe', icon: CreditCard },
   { id: 'bank', titulo: 'Transferencia SEPA', desc: 'IBAN y referencia para conciliar el pedido', icon: Landmark },
@@ -44,14 +45,6 @@ async function gateway(apiBase, path, { headers, ...init } = {}) {
   return data;
 }
 
-function mensajeError(e) {
-  if (e.code === 'KYC_REQUIRED') {
-    return 'Has alcanzado el límite de compra sin verificación de identidad (KYC). Completa el KYC para seguir comprando.';
-  }
-  if (e.status === 401 || (e.status === 403 && !e.code)) return 'Tu sesión ha caducado: vuelve a iniciar sesión.';
-  return e.message || 'No se pudo crear el pedido.';
-}
-
 function Comprar() {
   const { token, apiBase, authHeaders, openLoginModal } = useAuth();
   const [importe, setImporte] = useState('');
@@ -61,6 +54,7 @@ function Comprar() {
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState('');
   const [pedido, setPedido] = useState(null);
+  const [kyc, setKyc] = useState(null);
 
   // Precio de BEZ: oráculo público, así que se ve sin iniciar sesión (ver src/price.js).
   useEffect(() => {
@@ -80,15 +74,20 @@ function Comprar() {
     return () => { vivo = false; };
   }, [token, apiBase, authHeaders]);
 
+  // Nivel KYC y lo que queda sin verificar, para avisar ANTES de pagar (no sólo cuando la API lo rechaza).
+  const pedidosApi = useMemo(() => createPedidosApi({ apiBase, authHeaders }), [apiBase, authHeaders]);
+  useEffect(() => {
+    if (!token) return undefined;
+    let vivo = true;
+    pedidosApi.kyc().then((k) => { if (vivo) setKyc(k); }).catch(() => { if (vivo) setKyc(null); });
+    return () => { vivo = false; };
+  }, [token, pedidosApi, pedido]);
+
   const cambio = token ? eurUsd : null; // sin sesión no hay cambio del BCE aunque quedara uno de una sesión anterior
   const moneda = monedaPedido(metodo, cambio != null);
-  const neto = parseFloat(importe);
-  const valido = Number.isFinite(neto) && neto >= 1;
-  // Comisión de plataforma del Gateway (config/tokenomics.js): 2,5 % sobre el neto.
-  const comision = valido ? Math.round(neto * 0.025 * 100) / 100 : 0;
-  // Precio del BEZ en la moneda del pedido (la API lo publica en USD).
-  const precioMoneda = moneda === 'EUR' ? (precio && cambio ? precio / cambio : null) : precio;
-  const recibes = useMemo(() => (valido && precioMoneda ? neto / precioMoneda : null), [valido, neto, precioMoneda]);
+  // Cálculo en src/orders.js (con tests): comisión del 2,5 % sobre el neto y BEZ al precio del oráculo.
+  const { valido, neto, comision, total, precioMoneda, recibes, totalUsd } = presupuesto({ importe, moneda, precioUsd: precio, cambio });
+  const aviso = avisoKyc(token ? kyc : null, totalUsd); // sin sesión no se enseña el de una sesión anterior
 
   async function comprar() {
     if (!token) { openLoginModal(); return; }
@@ -163,7 +162,7 @@ function Comprar() {
         </div>
         <div className="detail-row">
           <span>Total a pagar</span>
-          <strong>{valido ? dinero(neto + comision, moneda) : '—'}</strong>
+          <strong>{valido ? dinero(total, moneda) : '—'}</strong>
         </div>
         {moneda === 'EUR' && cambio && (
           <div className="detail-row">
@@ -176,6 +175,17 @@ function Comprar() {
           <strong>Polygon (BEZ-Coin)</strong>
         </div>
       </div>
+
+      {aviso && (
+        <div className={`p-kyc${aviso.excede ? ' p-kyc-excede' : ''}`} role={aviso.excede ? 'alert' : 'status'}>
+          {aviso.sinLimite
+            ? <>Identidad verificada (nivel {aviso.nivel}): sin límite de compra.</>
+            : <>
+                Nivel KYC {aviso.nivel}: te quedan <strong>{dinero(aviso.quedaUsd, 'USD')}</strong> de {dinero(aviso.limiteUsd, 'USD')} en 12 meses.
+                {aviso.excede && <> Este pedido lo supera: verifica tu identidad o compra menos.</>}
+              </>}
+        </div>
+      )}
 
       <div className="payment-methods">
         <h3>Método de pago</h3>
@@ -222,6 +232,10 @@ function Comprar() {
               <p className="pay-subtitle" style={{ marginTop: 8 }}>Usa la referencia exacta: así se concilia la transferencia con tu pedido.</p>
             </>
           )}
+          <Link className="btn-secondary mt-4 w-full" to={`/pedido/${pedido.paymentId}`}
+                style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 8, textDecoration: 'none' }}>
+            Seguir el pedido <ArrowRight size={16} />
+          </Link>
           {estadoUrl && (
             <a className="btn-secondary mt-4 w-full" href={estadoUrl} target="_blank" rel="noopener noreferrer"
                style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 8, textDecoration: 'none' }}>
@@ -269,6 +283,7 @@ export default function App() {
       <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '12px 16px', maxWidth: comercio ? 980 : 520, margin: '0 auto' }}>
         <Link to="/" style={{ fontWeight: 800, fontSize: 14, color: '#FFD700', letterSpacing: '.02em', textDecoration: 'none' }}>BeZhas Pay</Link>
         <nav style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          {!comercio && <Link to="/pedidos" style={{ fontSize: 13, color: '#9CA3AF', textDecoration: 'none' }}>Mis pedidos</Link>}
           <Link to={comercio ? '/' : '/comercio'} style={{ fontSize: 13, color: '#9CA3AF', textDecoration: 'none' }}>{comercio ? 'Comprar BEZ' : 'Cobros de empresa'}</Link>
           <HeaderAuthButton compact />
         </nav>
@@ -276,6 +291,8 @@ export default function App() {
       <Routes>
         <Route path="/" element={<Comprar />} />
         <Route path="/c/:token" element={<CheckoutRedirect />} />
+        <Route path="/pedidos" element={<MisPedidos />} />
+        <Route path="/pedido/:id" element={<DetallePedido />} />
         <Route path="/comercio" element={<Comercio />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

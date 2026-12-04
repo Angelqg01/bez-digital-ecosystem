@@ -270,20 +270,50 @@ async function crearOrden({ appId = null, walletAddress, amountUSD, amountEUR = 
  * dueña (sesión JWT) o una clave admin. Para cualquier otro es indistinguible
  * de una que no existe.
  */
-async function obtenerOrden({ id, appId = null, esAdmin = false, walletUsuario = null }) {
+/**
+ * Direcciones de una persona en minúsculas: las de su perfil y sus smart wallets. Sólo lee: no crea wallets.
+ * Hace falta porque las compras con sesión van a la Safe de la persona (resolvePrimaryWallet), que no
+ * figura en el JWT: sin esto no veía sus propios pedidos.
+ */
+async function walletsDeUsuario(userId) {
+    if (userId === undefined || userId === null || userId === '') return [];
     const { rows } = await query(
-        `SELECT id, wallet_address, amount_usd, amount_bez, platform_fee_usd, payment_method,
-                type, status, note, tx_hash, app_id, expires_at, created_at, updated_at
-         FROM payment_transactions WHERE id = $1 AND type = 'buy' LIMIT 1`,
-        [parseInt(id, 10)]
-    );
-    if (rows.length === 0) return null;
-    const order = rows[0];
-    const esSuyaComoApp = appId && order.app_id === appId;
-    const wallet = walletUsuario?.toLowerCase();
-    const esSuyaComoWallet = wallet && order.wallet_address?.toLowerCase() === wallet;
-    if (!esAdmin && !esSuyaComoApp && !esSuyaComoWallet) return null;
+        `SELECT wallet_address, primary_wallet_address, primary_smart_wallet_address FROM users WHERE id = $1 LIMIT 1`,
+        [userId]
+    ).catch(() => ({ rows: [] }));
+    const smart = await query(
+        `SELECT wallet_address FROM smart_wallets WHERE user_id = $1`,
+        [userId]
+    ).catch(() => ({ rows: [] }));
+    const todas = [
+        ...(rows[0] ? [rows[0].wallet_address, rows[0].primary_wallet_address, rows[0].primary_smart_wallet_address] : []),
+        ...smart.rows.map((r) => r.wallet_address),
+    ];
+    return [...new Set(todas.filter(Boolean).map((w) => String(w).toLowerCase()))];
+}
 
+/**
+ * La wallet a la que irían los BEZ de una compra con sesión, sin crearla: el mismo orden que
+ * walletService.ensureFiatSafeWalletForUser (smart wallet, principal, de acceso). null si aún no tiene.
+ */
+async function walletDeCompra(userId) {
+    if (userId === undefined || userId === null || userId === '') return null;
+    const { rows } = await query(
+        `SELECT u.primary_smart_wallet_address, u.primary_wallet_address, u.wallet_address,
+                (SELECT sw.wallet_address FROM smart_wallets sw WHERE sw.user_id = u.id AND sw.purpose = 'primary'
+                  ORDER BY sw.created_at ASC LIMIT 1) AS smart
+         FROM users u WHERE u.id = $1 LIMIT 1`,
+        [userId]
+    ).catch(() => ({ rows: [] }));
+    const u = rows[0];
+    if (!u) return null;
+    return u.primary_smart_wallet_address || u.smart || u.primary_wallet_address || u.wallet_address || null;
+}
+
+const ESTADOS_ORDEN = Object.freeze(['pending', 'completed', 'failed', 'expired', 'refunded']);
+
+/** Vista pública de una fila de payment_transactions (type = 'buy'). */
+function ordenPublica(order, { conCheckout = false } = {}) {
     let meta = {};
     try { meta = order.note ? JSON.parse(order.note) : {}; } catch { meta = {}; }
     return {
@@ -301,10 +331,58 @@ async function obtenerOrden({ id, appId = null, esAdmin = false, walletUsuario =
         onchain: meta.provider === 'onchain'
             ? { treasury: meta.treasury, expectedBez: meta.expectedBez, token: meta.token }
             : undefined,
+        // La página /c/<token> sólo mientras se puede pagar, y sólo para quien es dueño del pedido.
+        checkoutPath: conCheckout && order.status === 'pending' && order.checkout_token ? `/c/${order.checkout_token}` : undefined,
         expiresAt: order.expires_at,
         createdAt: order.created_at,
         updatedAt: order.updated_at,
     };
 }
 
-module.exports = { crearOrden, obtenerOrden, respuestaRepeticion, BezPayError, METODOS, PLATFORM_FEE_BPS };
+async function obtenerOrden({ id, appId = null, esAdmin = false, walletUsuario = null, userId = null }) {
+    const { rows } = await query(
+        `SELECT id, wallet_address, amount_usd, amount_bez, platform_fee_usd, payment_method,
+                type, status, note, tx_hash, app_id, expires_at, created_at, updated_at, checkout_token
+         FROM payment_transactions WHERE id = $1 AND type = 'buy' LIMIT 1`,
+        [parseInt(id, 10)]
+    );
+    if (rows.length === 0) return null;
+    const order = rows[0];
+    const esSuyaComoApp = appId && order.app_id === appId;
+    const wallet = walletUsuario?.toLowerCase();
+    let esSuyaComoWallet = Boolean(wallet && order.wallet_address?.toLowerCase() === wallet);
+    // La compra con sesión va a la Safe de la persona, que no está en el JWT: se mira en la base.
+    if (!esAdmin && !esSuyaComoApp && !esSuyaComoWallet && userId) {
+        esSuyaComoWallet = (await walletsDeUsuario(userId)).includes(order.wallet_address?.toLowerCase());
+    }
+    if (!esAdmin && !esSuyaComoApp && !esSuyaComoWallet) return null;
+    return ordenPublica(order, { conCheckout: esSuyaComoWallet });
+}
+
+/** Pedidos de compra de BEZ de una persona (todas sus wallets), del más reciente al más antiguo. */
+async function listarOrdenesDeUsuario({ userId, status = null, limit = 20, before = null }) {
+    const wallets = await walletsDeUsuario(userId);
+    if (wallets.length === 0) return { orders: [], nextBefore: null };
+    const lim = Math.min(Math.max(parseInt(limit, 10) || 20, 1), 100);
+    const params = [wallets, lim + 1];
+    let where = `LOWER(wallet_address) = ANY($1) AND type = 'buy'`;
+    if (status) { params.push(status); where += ` AND status = $${params.length}`; }
+    if (before) { params.push(parseInt(before, 10)); where += ` AND id < $${params.length}`; }
+    const { rows } = await query(
+        `SELECT id, wallet_address, amount_usd, amount_bez, platform_fee_usd, payment_method,
+                type, status, note, tx_hash, app_id, expires_at, created_at, updated_at, checkout_token
+         FROM payment_transactions WHERE ${where}
+         ORDER BY id DESC LIMIT $2`,
+        params
+    );
+    const page = rows.slice(0, lim);
+    return {
+        orders: page.map((o) => ordenPublica(o, { conCheckout: true })),
+        nextBefore: rows.length > lim ? page[page.length - 1].id : null,
+    };
+}
+
+module.exports = {
+    crearOrden, obtenerOrden, respuestaRepeticion, BezPayError, METODOS, PLATFORM_FEE_BPS,
+    walletsDeUsuario, walletDeCompra, listarOrdenesDeUsuario, ordenPublica, ESTADOS_ORDEN,
+};

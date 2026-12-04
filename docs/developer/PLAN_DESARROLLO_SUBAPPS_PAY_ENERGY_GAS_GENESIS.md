@@ -53,15 +53,15 @@ Calendario orientativo: unas 6 semanas para dejar Pay, Energy y Gas Tank en un e
 **Fase 0 · higiene (2-3 días)**
 - [ ] Enviar un evento de prueba desde el panel de Stripe al webhook `api.bezhas.com/api/webhooks/stripe` y confirmar un 200 (no un 400 de firma).
 - [x] **Pedidos SEPA en EUR** (decisión del 2026-10-27, hecho). `POST /payments/buy` acepta `amountEUR` con `paymentMethod: bank`. La orden guarda el cambio del BCE (`services/fxService.js`) y el importe EUR exacto en `note.fiat`; internamente sigue en USD para el KYC, las comisiones y el precio del BEZ. Si no hay cambio disponible, responde 503 y no inventa uno. Las instrucciones SEPA, `/payments/:id`, la página `/c/<token>` y la app de Pay muestran EUR. `GET /payments/fx` publica el cambio para el presupuesto previo. Tests en `api/__tests__/routes/gateway-payments-eur.test.js`. La tarjeta (Payment Links de Stripe) sigue en USD.
-- [ ] Tests con Vitest del cálculo (recibes, comisión, total), de `mensajeError` y del flujo de `comprar()` con `fetch` simulado.
-- [ ] Sustituir el README de plantilla por uno real (qué hace, variables, despliegue).
+- [x] Tests del cálculo (recibes, comisión, total, equivalente en USD para el KYC), de `mensajeError`, de los estados del pedido y del cliente de la API con `fetch` simulado: `src/orders.test.mjs` (`node --test`, como el resto de la app; 2026-12-04).
+- [x] README real (2026-12-04).
 
 **Fase 1 · área de cliente (1-2 semanas)**
-- [ ] Página **Mis pedidos** sobre `/payments/history/:address`, con filtros por estado.
-- [ ] **Detalle del pedido** con sondeo de `/payments/:id`: pendiente → pagado → BEZ entregados, con enlace a la transacción en Polygonscan.
-- [ ] Redirección tras pagar: la compra con tarjeta usa Payment Links (`config/stripe-payment-links.js`), cuya vuelta se configura en Stripe; en septiembre algunos aún apuntaban a `hub.bez.digital`, un dominio caducado. Hacer que vuelvan a una pantalla de resultado de Pay (`/pedido/:id`).
-- [ ] Recibo descargable o enlace a la factura de Stripe.
-- [ ] Mostrar el límite sin KYC y el nivel actual (`/kyc/status/:address`) antes de pagar, no solo cuando falla.
+- [x] Página **Mis pedidos** (`/pedidos`) con filtros por estado y paginación (2026-12-04). Usa `GET /payments/mine` y no `/payments/history/:address`: las compras con sesión van a la Safe de la persona, que no está en el JWT, así que la persona no podía ver sus propios pedidos. La API resuelve sus wallets en la base (`bezPayOrders.walletsDeUsuario`). `GET /payments/:id` hace lo mismo.
+- [x] **Detalle del pedido** (`/pedido/:id`) con sondeo cada 5 s hasta un estado final: pendiente → pagado → BEZ entregados, con enlace a Polygonscan y a la página de pago mientras está pendiente.
+- [ ] Redirección tras pagar (la pantalla `/pedido/:id` ya existe; falta cambiar la URL de vuelta de cada Payment Link en el panel de Stripe): la compra con tarjeta usa Payment Links (`config/stripe-payment-links.js`), cuya vuelta se configura en Stripe; en septiembre algunos aún apuntaban a `hub.bez.digital`, un dominio caducado. Hacer que vuelvan a una pantalla de resultado de Pay (`/pedido/:id`).
+- [x] Recibo: «Imprimir o guardar el recibo» en el detalle de un pedido pagado (hoja de impresión propia, se guarda como PDF). La factura de Stripe sigue pendiente.
+- [x] Límite sin KYC y nivel actual antes de pagar, con aviso si el pedido lo supera (`GET /kyc/status/me`, de la wallet a la que irían los BEZ).
 
 **Fase 2 · KYC real (2-3 semanas)**
 - [ ] **Proveedor recomendado: Didit** para empezar, con **Sumsub** como alternativa cuando haga falta la Travel Rule integrada.
@@ -78,7 +78,7 @@ Calendario orientativo: unas 6 semanas para dejar Pay, Energy y Gas Tank en un e
 - [ ] Revisar con asesoría si aplica la Travel Rule (Reglamento UE 2023/1113) a las entregas de BEZ.
 
 **Fase 3 · cobros para empresas (2-3 semanas)**
-- [ ] Panel de comercio: crear enlaces de cobro reutilizando `services/bezPayOrders.js` (el mismo servicio que la herramienta MCP `bezhas_checkout_prepare`), listarlos y ver su estado.
+- [x] ~~Panel de comercio: crear enlaces de cobro reutilizando `services/bezPayOrders.js`~~ Sustituido por BEZ-Pay para comercios (`/comercio`, Stripe Connect): enlaces de pago, devoluciones y webhooks. Ver `BEZ_PAY_PLAN_IMPLEMENTACION.md`. Texto original: (el mismo servicio que la herramienta MCP `bezhas_checkout_prepare`), listarlos y ver su estado.
 - [ ] Ruta de reembolso para el propio comercio, con permisos de organización. Hoy solo existe con la clave interna.
 - [ ] Webhooks del pedido hacia el comercio y conciliación SEPA por referencia.
 - [ ] Widget o botón incrustable para webs de terceros.
