@@ -36,3 +36,9 @@
 .m-entry { border-top: 1px solid var(--bezhas-border-subtle); padding-top: .4rem; }
 .m-created { background: rgba(16,185,129,.08); border: 1px solid var(--bezhas-success); border-radius: var(--radius-md); padding: .7rem; font-size: .85rem; }
 .m-actions { display: inline-flex; gap: .4rem; align-items: center; }
+.m-alert { display: flex; align-items: center; gap: .45rem; font-size: .85rem; padding: .5rem .7rem; border-radius: var(--radius-md); background: var(--bezhas-surface-2); }
+.m-alert-high { color: var(--bezhas-error); border: 1px solid var(--bezhas-error); }
+.m-alert-medium { color: var(--bezhas-warning); border: 1px solid var(--bezhas-warning); }
+.m-alert-low { color: var(--bezhas-text-secondary); }
+.m-inline { flex-direction: row; align-items: center; flex-wrap: wrap; }
+.m-inline input { min-width: 180px; }

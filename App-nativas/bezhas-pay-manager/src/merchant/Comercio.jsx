@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Loader2, RefreshCw, Link2, Copy, X, Check, Undo2, ChevronLeft } from 'lucide-react';
+import { Loader2, RefreshCw, Link2, Copy, X, Check, Undo2, ChevronLeft, AlertTriangle, Scale } from 'lucide-react';
 import { useAuth, OrganizationBar } from '../../../_shared/BezhasAuthProvider.jsx';
 import { createMerchantApi, errorMessage, idempotencyKey } from './api.js';
 import {
-  ACCOUNT_LABELS, CURRENCIES, LINK_LABELS, REFUND_LABELS, STATUS_LABELS,
-  canDecideRefund, formatMinor, groupBalances, parseToMinor, refundableMinor, statusTone,
+  ACCOUNT_LABELS, CATEGORY_LABELS, CURRENCIES, EXCEPTION_LABELS, LINK_LABELS, PAYOUT_LABELS, RECON_LABELS,
+  REFUND_LABELS, RUN_LABELS, STATUS_LABELS,
+  canDecideRefund, formatMinor, groupBalances, parseToMinor, refundableMinor, settlementBalanced, sortAlerts, statusTone,
 } from './format.js';
 import './merchant.css';
 
@@ -16,6 +17,7 @@ const TABS = [
   ['pagos', 'Pagos'],
   ['enlaces', 'Enlaces de pago'],
   ['devoluciones', 'Devoluciones'],
+  ['conciliacion', 'Conciliación'],
 ];
 const fecha = (d) => (d ? new Date(d).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' }) : '—');
 
@@ -404,6 +406,178 @@ function Devoluciones({ api, userId, role }) {
   );
 }
 
+function ResolveForm({ api, item, onDone }) {
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const submit = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await api.resolveItem(item.id, note);
+      onDone();
+    } catch (err) {
+      setError(err);
+      setBusy(false);
+    }
+  };
+  return (
+    <form className="m-form m-inline" onSubmit={submit}>
+      <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Cómo se ha resuelto" aria-label="Nota de resolución" maxLength={500} required minLength={3} />
+      <button type="submit" className="m-btn m-small" disabled={busy || note.trim().length < 3}><Check size={14} /> Revisada</button>
+      <ErrorBox error={error} />
+    </form>
+  );
+}
+
+function Liquidacion({ api, settlementId, onBack }) {
+  const [s] = useLoad(() => api.settlement(settlementId), [api, settlementId]);
+  const st = s.data?.settlement;
+  return (
+    <section className="m-card">
+      <button type="button" className="m-link" onClick={onBack}><ChevronLeft size={14} /> Volver</button>
+      <ErrorBox error={s.error} />
+      {s.loading && <Loader2 className="spin" size={18} />}
+      {st && (
+        <>
+          <div className="m-row">
+            <h3 className="m-mono">{st.providerRef}</h3>
+            <Badge status={st.status} labels={PAYOUT_LABELS} />
+          </div>
+          <dl className="m-dl">
+            <dt>Enviado al banco</dt><dd>{formatMinor(st.amountMinor, st.currency)}</dd>
+            <dt>Suma de movimientos</dt><dd>{st.linesNetMinor === null ? '—' : formatMinor(st.linesNetMinor, st.currency)}</dd>
+            <dt>De pagos BEZ-Pay</dt><dd>{st.bezpayNetMinor === null ? '—' : formatMinor(st.bezpayNetMinor, st.currency)}</dd>
+            <dt>Llegada</dt><dd>{fecha(st.arrivalDate)}</dd>
+          </dl>
+          <table className="m-table">
+            <thead><tr><th>Movimiento</th><th>Tipo</th><th>Pago</th><th className="m-num">Neto</th></tr></thead>
+            <tbody>
+              {st.lines.map((l) => (
+                <tr key={l.providerRef}>
+                  <td className="m-mono">{l.providerRef}</td>
+                  <td>{CATEGORY_LABELS[l.category] || l.category}</td>
+                  <td className="m-mono">{l.paymentIntentId ? l.paymentIntentId.slice(0, 8) : 'fuera de BEZ-Pay'}</td>
+                  <td className="m-num">{formatMinor(l.netMinor, st.currency)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+    </section>
+  );
+}
+
+function Conciliacion({ api, canRun }) {
+  const [alerts, reloadAlerts] = useLoad(() => api.reconAlerts(), [api]);
+  const [runs, reloadRuns] = useLoad(() => api.reconRuns({ limit: 5 }), [api]);
+  const [filter, setFilter] = useState('open');
+  const [items, reloadItems] = useLoad(() => api.reconItems({ filter, limit: 50 }), [api, filter]);
+  const [settlements] = useLoad(() => api.settlements({ limit: 25 }), [api]);
+  const [resolving, setResolving] = useState(null);
+  const [open, setOpen] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+
+  const reloadAll = () => { reloadAlerts(); reloadRuns(); reloadItems(); };
+  const run = async () => {
+    setBusy(true);
+    setError(null);
+    try { await api.runReconciliation({ windowDays: 7 }); } catch (e) { setError(e); }
+    setBusy(false);
+    reloadAll();
+  };
+
+  if (open) return <Liquidacion api={api} settlementId={open} onBack={() => setOpen(null)} />;
+  const last = runs.data?.data[0];
+  return (
+    <>
+      <section className="m-card">
+        <div className="m-row">
+          <h3><Scale size={16} /> Conciliación con Stripe</h3>
+          {canRun && (
+            <button type="button" className="m-btn m-small" disabled={busy} onClick={run}>
+              {busy ? <Loader2 className="spin" size={14} /> : <RefreshCw size={14} />} Conciliar últimos 7 días
+            </button>
+          )}
+        </div>
+        <p className="m-dim">Cada día se comparan los movimientos de tu cuenta de Stripe con los pagos de BEZ-Pay. Sólo se lee: la conciliación no mueve dinero.</p>
+        <ErrorBox error={error || alerts.error || runs.error} />
+        {alerts.data && alerts.data.data.length === 0 && <p className="m-ok m-small">Sin alertas.</p>}
+        {alerts.data && sortAlerts(alerts.data.data).map((a) => (
+          <div key={a.code} className={`m-alert m-alert-${a.severity}`}><AlertTriangle size={14} /> {a.message}</div>
+        ))}
+        {last && (
+          <p className="m-small">
+            Última: <Badge status={last.status} labels={RUN_LABELS} /> {fecha(last.startedAt)} · {last.itemsTotal} movimientos,
+            {' '}{last.itemsExceptions} excepciones, {last.payoutsTotal} liquidaciones{last.error ? ` · ${last.error}` : ''}
+          </p>
+        )}
+      </section>
+
+      <section className="m-card">
+        <div className="m-row">
+          <h3>Movimientos</h3>
+          <select value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Filtrar movimientos">
+            <option value="open">Excepciones por revisar</option>
+            <option value="exception">Todas las excepciones</option>
+            <option value="matched">Cuadran</option>
+            <option value="external">Fuera de BEZ-Pay</option>
+          </select>
+        </div>
+        <ErrorBox error={items.error} />
+        <table className="m-table">
+          <thead><tr><th>Fecha</th><th>Tipo</th><th>Estado</th><th>Motivo</th><th className="m-num">Neto</th><th /></tr></thead>
+          <tbody>
+            {items.data?.data.map((it) => (
+              <tr key={it.id}>
+                <td>{fecha(it.occurredAt)}</td>
+                <td>{CATEGORY_LABELS[it.category] || it.category}</td>
+                <td><Badge status={it.status} labels={RECON_LABELS} /></td>
+                <td>
+                  {it.exceptionCode ? <><b>{EXCEPTION_LABELS[it.exceptionCode] || it.exceptionCode}</b><br /><span className="m-dim">{it.exceptionDetail}</span></> : '—'}
+                  {it.resolvedAt && <><br /><span className="m-dim">Revisada: {it.resolutionNote}</span></>}
+                </td>
+                <td className="m-num">{formatMinor(it.netMinor, it.currency)}</td>
+                <td>
+                  {canRun && it.status === 'exception' && !it.resolvedAt && (resolving === it.id
+                    ? <ResolveForm api={api} item={it} onDone={() => { setResolving(null); reloadAll(); }} />
+                    : <button type="button" className="m-link" onClick={() => setResolving(it.id)}>Marcar revisada</button>)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {items.data && items.data.data.length === 0 && <p className="m-dim">Nada que mostrar.</p>}
+      </section>
+
+      <section className="m-card">
+        <h3>Liquidaciones al banco</h3>
+        <ErrorBox error={settlements.error} />
+        <table className="m-table">
+          <thead><tr><th>Llegada</th><th>Estado</th><th>Cuadra</th><th className="m-num">Importe</th></tr></thead>
+          <tbody>
+            {settlements.data?.data.map((st) => {
+              const ok = settlementBalanced(st);
+              return (
+                <tr key={st.id} className="m-click" onClick={() => setOpen(st.id)}>
+                  <td>{fecha(st.arrivalDate)}</td>
+                  <td><Badge status={st.status} labels={PAYOUT_LABELS} /></td>
+                  <td>{ok === null ? '—' : ok ? <span className="m-ok">Sí</span> : <span className="m-bad">No</span>}</td>
+                  <td className="m-num">{formatMinor(st.amountMinor, st.currency)}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        {settlements.data && settlements.data.data.length === 0 && <p className="m-dim">Aún no hay liquidaciones conciliadas.</p>}
+      </section>
+    </>
+  );
+}
+
 export default function Comercio() {
   const { isAuthenticated, isLoading, apiBase, authHeaders, activeOrganization, openLoginModal, user } = useAuth();
   const [tab, setTab] = useState('resumen');
@@ -439,6 +613,9 @@ export default function Comercio() {
           {tab === 'pagos' && <Pagos api={api} canRefund={['owner', 'admin', 'financial'].includes(role)} />}
           {tab === 'enlaces' && <Enlaces api={api} canCreate={['owner', 'admin', 'financial', 'operator'].includes(role)} canCancel={['owner', 'admin', 'financial'].includes(role)} />}
           {tab === 'devoluciones' && <Devoluciones api={api} userId={userId} role={role} />}
+          {tab === 'conciliacion' && (['owner', 'admin', 'financial', 'auditor'].includes(role)
+            ? <Conciliacion api={api} canRun={['owner', 'admin', 'financial'].includes(role)} />
+            : <p className="m-dim">Tu rol en esta organización no da acceso a la conciliación.</p>)}
         </>
       )}
     </div>

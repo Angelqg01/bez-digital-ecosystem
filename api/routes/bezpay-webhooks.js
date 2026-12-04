@@ -27,6 +27,9 @@ function providerWebhook(provider) {
             evt = { ...(await getAdapter(provider).verifyWebhook({ rawBody: req.body, headers: req.headers })), provider };
         } catch (err) {
             logger.warn({ provider, code: err.code }, '[bezpay] webhook rechazado');
+            // Sólo el motivo: para la alerta de errores de firma (Fase 4).
+            require('../services/bezpay/reconciliation').recordWebhookRejection(provider, err.code)
+                .catch(() => { /* la alerta no puede tumbar la respuesta */ });
             return res.status(400).json({ error: 'Webhook no verificado' });
         }
         let recorded;

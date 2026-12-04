@@ -21,6 +21,13 @@
  *                                                                         maxUses?, expiresInHours? } → URL (sólo esta vez)
  *   GET  /api/organizations/:orgId/bezpay/payment-links?limit=&cursor=
  *   POST /api/organizations/:orgId/bezpay/payment-links/:linkId/cancel
+ *   GET  /api/organizations/:orgId/bezpay/reconciliation/alerts
+ *   GET  /api/organizations/:orgId/bezpay/reconciliation/runs?limit=
+ *   POST /api/organizations/:orgId/bezpay/reconciliation/runs              { windowDays? } (a mano; Idempotency-Key)
+ *   GET  /api/organizations/:orgId/bezpay/reconciliation/items?filter=open|exception|matched|external&limit=&cursor=
+ *   POST /api/organizations/:orgId/bezpay/reconciliation/items/:itemId/resolve   { note }
+ *   GET  /api/organizations/:orgId/bezpay/settlements?limit=&cursor=
+ *   GET  /api/organizations/:orgId/bezpay/settlements/:settlementId
  *
  * La organización sale SIEMPRE de la ruta y se valida contra la pertenencia del
  * usuario (requireOrgRole); ningún cuerpo puede elegirla. Los errores siguen el
@@ -39,6 +46,7 @@ const ledger = require('../services/bezpay/ledger');
 const refunds = require('../services/bezpay/refunds');
 const paymentLinks = require('../services/bezpay/paymentLinks');
 const { timeline } = require('../services/bezpay/timeline');
+const reconciliation = require('../services/bezpay/reconciliation');
 
 const router = Router();
 
@@ -224,6 +232,50 @@ router.get(`${base}/payment-links`, authenticateToken, requireOrgRole(...ANY_MEM
 router.post(`${base}/payment-links/:linkId/cancel`, authenticateToken, requireOrgRole(...CANCELLERS), wrap(async (req, res) => {
     const paymentLink = await paymentLinks.cancelLink({ organizationId: req.params.orgId, linkId: uuidParam(req, 'linkId', 'Enlace de pago'), userId: req.user.userId });
     res.json({ success: true, paymentLink });
+}));
+
+// --- Conciliación y liquidaciones (Fase 4) -------------------------------------------
+
+router.get(`${base}/reconciliation/alerts`, authenticateToken, requireOrgRole(...BOOKKEEPERS), wrap(async (req, res) => {
+    res.json({ success: true, ...(await reconciliation.alerts(req.params.orgId)) });
+}));
+
+router.get(`${base}/reconciliation/runs`, authenticateToken, requireOrgRole(...BOOKKEEPERS), wrap(async (req, res) => {
+    res.json({ success: true, ...(await reconciliation.listRuns({ organizationId: req.params.orgId, limit: req.query.limit })) });
+}));
+
+router.post(`${base}/reconciliation/runs`, authenticateToken, requireOrgRole(...REFUNDERS), wrap(async (req, res) => {
+    await idempotent(req, res, 'reconciliation.run', async () => {
+        const run = await reconciliation.runManual({
+            organizationId: req.params.orgId, userId: req.user.userId, windowDays: req.body && req.body.windowDays,
+        });
+        return { status: 201, body: { success: true, run } };
+    });
+}));
+
+router.get(`${base}/reconciliation/items`, authenticateToken, requireOrgRole(...BOOKKEEPERS), wrap(async (req, res) => {
+    res.json({ success: true, ...(await reconciliation.listItems({
+        organizationId: req.params.orgId, filter: req.query.filter || 'open', limit: req.query.limit, cursor: req.query.cursor,
+    })) });
+}));
+
+router.post(`${base}/reconciliation/items/:itemId/resolve`, authenticateToken, requireOrgRole(...REFUNDERS), wrap(async (req, res) => {
+    const item = await reconciliation.resolveException({
+        organizationId: req.params.orgId,
+        itemId: uuidParam(req, 'itemId', 'Movimiento'),
+        userId: req.user.userId,
+        note: req.body && req.body.note,
+    });
+    res.json({ success: true, item });
+}));
+
+router.get(`${base}/settlements`, authenticateToken, requireOrgRole(...BOOKKEEPERS), wrap(async (req, res) => {
+    res.json({ success: true, ...(await reconciliation.listSettlements({ organizationId: req.params.orgId, limit: req.query.limit, cursor: req.query.cursor })) });
+}));
+
+router.get(`${base}/settlements/:settlementId`, authenticateToken, requireOrgRole(...BOOKKEEPERS), wrap(async (req, res) => {
+    const settlement = await reconciliation.getSettlement({ organizationId: req.params.orgId, settlementId: uuidParam(req, 'settlementId', 'Liquidación') });
+    res.json({ success: true, settlement });
 }));
 
 module.exports = router;

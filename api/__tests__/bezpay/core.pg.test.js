@@ -38,7 +38,7 @@ maybe('BEZ-Pay núcleo (Postgres real)', () => {
         process.env.BEZPAY_REQUIRE_KYB = 'true';
         process.env.BEZPAY_PUBLIC_CHECKOUT_LIMIT = '1000';
         db = require('../../db/pool');
-        await db.query('DROP TABLE IF EXISTS security_audit_log, bezpay_approvals, bezpay_payment_links, bezpay_journal_lines, bezpay_journal_entries, bezpay_ledger_accounts, bezpay_disputes, bezpay_refunds, bezpay_idempotency_keys, bezpay_provider_events, bezpay_payment_attempts, bezpay_payment_intents, bezpay_merchant_accounts, organization_members, organizations CASCADE');
+        await db.query('DROP TABLE IF EXISTS bezpay_webhook_rejections, bezpay_settlement_lines, bezpay_settlement_batches, bezpay_reconciliation_items, bezpay_reconciliation_runs, security_audit_log, bezpay_approvals, bezpay_payment_links, bezpay_journal_lines, bezpay_journal_entries, bezpay_ledger_accounts, bezpay_disputes, bezpay_refunds, bezpay_idempotency_keys, bezpay_provider_events, bezpay_payment_attempts, bezpay_payment_intents, bezpay_merchant_accounts, organization_members, organizations CASCADE');
         await db.query(`CREATE TABLE organizations (
             id UUID PRIMARY KEY DEFAULT gen_random_uuid(), name TEXT NOT NULL,
             verification_status VARCHAR(20) NOT NULL DEFAULT 'verified')`);
@@ -48,6 +48,7 @@ maybe('BEZ-Pay núcleo (Postgres real)', () => {
         await db.query(fs.readFileSync(path.join(__dirname, '../../db/migrations/082_bezpay_core.sql'), 'utf8'));
         await db.query(fs.readFileSync(path.join(__dirname, '../../db/migrations/083_bezpay_ledger.sql'), 'utf8'));
         await db.query(fs.readFileSync(path.join(__dirname, '../../db/migrations/084_bezpay_links_refunds.sql'), 'utf8'));
+        await db.query(fs.readFileSync(path.join(__dirname, '../../db/migrations/085_bezpay_reconciliation.sql'), 'utf8'));
         await db.query(`CREATE TABLE security_audit_log (
             seq BIGINT PRIMARY KEY, prev_hash CHAR(66) NOT NULL, hash CHAR(66) NOT NULL UNIQUE, occurred_at TIMESTAMPTZ NOT NULL,
             app_id TEXT, agent_id VARCHAR(64), actor VARCHAR(120), event_type VARCHAR(60) NOT NULL, intent_id UUID, payload JSONB)`);
@@ -69,7 +70,7 @@ maybe('BEZ-Pay núcleo (Postgres real)', () => {
     beforeEach(async () => {
         fake = require('../../services/bezpay/adapters/fake').createFakeAdapter();
         adapters.setAdapterForTests('stripe_connect', fake);
-        await db.query('TRUNCATE security_audit_log, bezpay_approvals, bezpay_journal_lines, bezpay_journal_entries, bezpay_ledger_accounts, bezpay_disputes, bezpay_refunds, bezpay_idempotency_keys, bezpay_provider_events, bezpay_payment_attempts, bezpay_payment_intents, bezpay_payment_links, bezpay_merchant_accounts, organization_members, organizations CASCADE');
+        await db.query('TRUNCATE bezpay_webhook_rejections, bezpay_settlement_lines, bezpay_settlement_batches, bezpay_reconciliation_items, bezpay_reconciliation_runs, security_audit_log, bezpay_approvals, bezpay_journal_lines, bezpay_journal_entries, bezpay_ledger_accounts, bezpay_disputes, bezpay_refunds, bezpay_idempotency_keys, bezpay_provider_events, bezpay_payment_attempts, bezpay_payment_intents, bezpay_payment_links, bezpay_merchant_accounts, organization_members, organizations CASCADE');
         orgA = (await db.query(`INSERT INTO organizations (name) VALUES ('Tienda A') RETURNING id`)).rows[0].id;
         orgB = (await db.query(`INSERT INTO organizations (name) VALUES ('Tienda B') RETURNING id`)).rows[0].id;
         await db.query(`INSERT INTO organization_members (organization_id, user_id, role) VALUES
@@ -695,6 +696,172 @@ maybe('BEZ-Pay núcleo (Postgres real)', () => {
         test('sin cuenta de cobro activa no se crean enlaces', async () => {
             await db.query(`UPDATE bezpay_merchant_accounts SET charges_enabled = FALSE, status = 'restricted' WHERE organization_id = $1`, [orgA]);
             expect((await newLink({ amountMinor: 1500, currency: 'EUR' })).body.code).toBe('merchant_not_ready');
+        });
+    });
+    describe('Fase 4: conciliación y liquidaciones', () => {
+        const recon = () => require('../../services/bezpay/reconciliation');
+        const api = (path) => `/api/organizations/${orgA}/bezpay${path}`;
+        const paid = async (over) => {
+            const pi = await create(over);
+            const [att] = await attemptOf(pi.id);
+            fake.setStatus(att.provider_ref, 'succeeded');
+            await intents.refreshIntent({ organizationId: orgA, intentId: pi.id });
+            return { pi, att };
+        };
+        const bal = async (org = orgA) => Object.fromEntries((await require('../../services/bezpay/ledger').balances(db.query, org)).accounts.map((a) => [a.code, a.balanceMinor]));
+        const accountA = async () => (await db.query(`SELECT * FROM bezpay_merchant_accounts WHERE organization_id = $1`, [orgA])).rows[0];
+        const items = async () => (await db.query('SELECT * FROM bezpay_reconciliation_items ORDER BY provider_ref')).rows;
+        const runA = async (opts = {}) => recon().runAccount(await accountA(), { trigger: 'manual', ...opts });
+
+        test('casa el cobro, apunta la comisión del PSP y es idempotente al repetir', async () => {
+            const { pi, att } = await paid();
+            fake.addBalanceTransaction({ providerRef: 'txn_1', sourceRef: 'ch_1', category: 'charge', providerPaymentRef: att.provider_payment_ref, amountMinor: 2599, feeMinor: 61, accountRef: 'acct_A' });
+            const r1 = await runA();
+            expect(r1).toMatchObject({ status: 'completed', itemsTotal: 1, itemsMatched: 1, itemsExceptions: 0 });
+            const [it] = await items();
+            expect(it).toMatchObject({ status: 'matched', payment_intent_id: pi.id, category: 'charge' });
+            expect(await bal()).toMatchObject({ sales: -2599, psp_fees: 61, psp_receivable: 2599 - 61 });
+            const r2 = await runA();
+            expect(r2.status).toBe('completed');
+            expect(await items()).toHaveLength(1);
+            expect(await bal()).toMatchObject({ psp_fees: 61, psp_receivable: 2538 });
+        });
+
+        test('importe distinto, comisión BeZhas distinta y estado distinto quedan como excepción sin tocar el libro', async () => {
+            const { att } = await paid();
+            const open = await create();
+            const [att2] = await attemptOf(open.id);
+            fake.addBalanceTransaction({ providerRef: 'txn_a', category: 'charge', providerPaymentRef: att.provider_payment_ref, amountMinor: 2600, feeMinor: 10, accountRef: 'acct_A' });
+            fake.addBalanceTransaction({ providerRef: 'txn_b', category: 'charge', providerPaymentRef: att2.provider_payment_ref, amountMinor: 2599, feeMinor: 10, accountRef: 'acct_A' });
+            fake.addBalanceTransaction({ providerRef: 'txn_c', category: 'charge', providerPaymentRef: att.provider_payment_ref, amountMinor: 2599, applicationFeeMinor: 50, feeMinor: 10, accountRef: 'acct_A' });
+            const run = await runA();
+            expect(run).toMatchObject({ itemsTotal: 3, itemsExceptions: 3 });
+            const byRef = Object.fromEntries((await items()).map((i) => [i.provider_ref, i]));
+            expect(byRef.txn_a.exception_code).toBe('amount_mismatch');
+            expect(byRef.txn_b.exception_code).toBe('state_mismatch');
+            expect(byRef.txn_c.exception_code).toBe('application_fee_mismatch');
+            expect((await bal()).psp_fees).toBeUndefined();
+        });
+
+        test('movimientos ajenos a BEZ-Pay quedan como external; nunca se casan con otra organización', async () => {
+            const { att } = await paid();
+            fake.addBalanceTransaction({ providerRef: 'txn_x', category: 'charge', providerPaymentRef: 'pi_de_fuera', amountMinor: 999, accountRef: 'acct_A' });
+            // El PaymentIntent de A aparece en la cuenta de B: no es de B.
+            fake.addBalanceTransaction({ providerRef: 'txn_y', category: 'charge', providerPaymentRef: att.provider_payment_ref, amountMinor: 2599, accountRef: 'acct_B' });
+            await runA();
+            const accB = (await db.query(`SELECT * FROM bezpay_merchant_accounts WHERE organization_id = $1`, [orgB])).rows[0];
+            await recon().runAccount(accB, { trigger: 'manual' });
+            const all = await items();
+            expect(all.find((i) => i.provider_ref === 'txn_x')).toMatchObject({ status: 'external', payment_intent_id: null });
+            expect(all.find((i) => i.provider_ref === 'txn_y')).toMatchObject({ status: 'external', organization_id: orgB, payment_intent_id: null });
+        });
+
+        test('liquidación pagada que cuadra: líneas, parte BEZ-Pay y asiento settled', async () => {
+            const { att } = await paid();
+            fake.addBalanceTransaction({ providerRef: 'txn_p1', category: 'charge', providerPaymentRef: att.provider_payment_ref, amountMinor: 2599, feeMinor: 61, payoutRef: 'po_1', accountRef: 'acct_A' });
+            fake.addBalanceTransaction({ providerRef: 'txn_p2', category: 'charge', providerPaymentRef: 'pi_fuera', amountMinor: 1000, feeMinor: 0, payoutRef: 'po_1', accountRef: 'acct_A' });
+            fake.addBalanceTransaction({ providerRef: 'txn_po', category: 'payout', amountMinor: -3538, payoutRef: 'po_1', occurredAt: new Date(Date.now() - 30 * 86400000), accountRef: 'acct_A' });
+            fake.addPayout({ providerRef: 'po_1', amountMinor: 3538, status: 'paid', accountRef: 'acct_A' });
+            const run = await runA();
+            expect(run).toMatchObject({ status: 'completed', payoutsTotal: 1, itemsExceptions: 0 });
+            const [batch] = (await db.query('SELECT * FROM bezpay_settlement_batches')).rows;
+            expect(batch).toMatchObject({ status: 'paid', lines_count: 2 });
+            expect(Number(batch.lines_net_minor)).toBe(3538);
+            expect(Number(batch.bezpay_net_minor)).toBe(2538);
+            expect(await bal()).toMatchObject({ settled: 2538, psp_receivable: 0, psp_fees: 61 });
+            await runA();
+            expect(await bal()).toMatchObject({ settled: 2538, psp_receivable: 0 });
+            const res = await request(app).get(api(`/settlements/${batch.id}`)).set('x-test-user', 'fin');
+            expect(res.status).toBe(200);
+            expect(res.body.settlement.lines).toHaveLength(2);
+        });
+
+        test('liquidación descuadrada o fallida: excepción, alerta y sin asiento (o asiento revertido)', async () => {
+            const { att } = await paid();
+            fake.addBalanceTransaction({ providerRef: 'txn_q', category: 'charge', providerPaymentRef: att.provider_payment_ref, amountMinor: 2599, feeMinor: 61, payoutRef: 'po_2', accountRef: 'acct_A' });
+            const po = fake.addPayout({ providerRef: 'po_2', amountMinor: 2600, status: 'paid', accountRef: 'acct_A' });
+            await runA();
+            expect((await items()).find((i) => i.provider_ref === 'po_2')).toMatchObject({ status: 'exception', exception_code: 'payout_total_mismatch' });
+            expect((await bal()).settled).toBeUndefined();
+            const alerts = (await request(app).get(api('/reconciliation/alerts')).set('x-test-user', 'ana')).body.data;
+            expect(alerts.map((a) => a.code)).toEqual(expect.arrayContaining(['settlement_mismatch', 'reconciliation_exceptions']));
+
+            // El PSP corrige el importe: se casa y se apunta. Luego el banco la devuelve: se revierte.
+            po.amountMinor = 2538;
+            await runA();
+            expect((await items()).find((i) => i.provider_ref === 'po_2').status).toBe('matched');
+            expect((await bal()).settled).toBe(2538);
+            po.status = 'failed';
+            po.failureCode = 'account_closed';
+            await runA();
+            expect((await items()).find((i) => i.provider_ref === 'po_2')).toMatchObject({ exception_code: 'payout_failed' });
+            expect(await bal()).toMatchObject({ settled: 0, psp_receivable: 2538 });
+        });
+
+        test('un fallo del PSP deja la ejecución en failed y no bloquea la siguiente', async () => {
+            fake.behaviour.list = 'timeout';
+            const r = await runA();
+            expect(r.status).toBe('failed');
+            fake.behaviour.list = 'ok';
+            expect((await runA()).status).toBe('completed');
+            await db.query(`INSERT INTO bezpay_reconciliation_runs (organization_id, merchant_account_id, window_start, window_end)
+                SELECT organization_id, id, NOW() - INTERVAL '1 day', NOW() FROM bezpay_merchant_accounts WHERE organization_id = $1`, [orgA]);
+            await expect(runA()).rejects.toMatchObject({ code: 'reconciliation_running' });
+        });
+
+        test('ronda diaria: concilia cada cuenta una vez cada 20 h', async () => {
+            const first = await recon().runDaily();
+            expect(first.runs).toHaveLength(2);
+            const second = await recon().runDaily();
+            expect(second.runs).toHaveLength(0);
+        });
+
+        test('API: roles, conciliación a mano idempotente y resolución auditada con nota', async () => {
+            const { att } = await paid();
+            fake.addBalanceTransaction({ providerRef: 'txn_r', category: 'charge', providerPaymentRef: att.provider_payment_ref, amountMinor: 1, accountRef: 'acct_A' });
+            expect((await request(app).get(api('/reconciliation/items')).set('x-test-user', 'ope')).status).toBe(403);
+            expect((await request(app).post(api('/reconciliation/runs')).set('x-test-user', 'dev').set('Idempotency-Key', 'rec-dev-0001').send({})).status).toBe(403);
+            const r1 = await request(app).post(api('/reconciliation/runs')).set('x-test-user', 'fin').set('Idempotency-Key', 'rec-fin-0001').send({ windowDays: 3 });
+            expect(r1.status).toBe(201);
+            expect(r1.body.run).toMatchObject({ status: 'completed', trigger: 'manual', itemsExceptions: 1 });
+            const r2 = await request(app).post(api('/reconciliation/runs')).set('x-test-user', 'fin').set('Idempotency-Key', 'rec-fin-0001').send({ windowDays: 3 });
+            expect(r2.headers['idempotent-replayed']).toBe('true');
+            expect((await db.query('SELECT COUNT(*)::int AS n FROM bezpay_reconciliation_runs')).rows[0].n).toBe(1);
+            expect((await request(app).post(api('/reconciliation/runs')).set('x-test-user', 'fin').set('Idempotency-Key', 'rec-fin-0002').send({ windowDays: 90 })).body.code).toBe('invalid_window');
+
+            const list = await request(app).get(api('/reconciliation/items?filter=open')).set('x-test-user', 'ana');
+            expect(list.body.data).toHaveLength(1);
+            const itemId = list.body.data[0].id;
+            expect((await request(app).post(api(`/reconciliation/items/${itemId}/resolve`)).set('x-test-user', 'fin').send({ note: '' })).body.code).toBe('note_required');
+            const ok = await request(app).post(api(`/reconciliation/items/${itemId}/resolve`)).set('x-test-user', 'fin').send({ note: 'Ajuste del PSP verificado' });
+            expect(ok.body.item).toMatchObject({ resolvedBy: 'fin', resolutionNote: 'Ajuste del PSP verificado' });
+            expect((await request(app).post(api(`/reconciliation/items/${itemId}/resolve`)).set('x-test-user', 'fin').send({ note: 'otra vez' })).status).toBe(409);
+            // Otra organización no lo ve.
+            expect((await request(app).post(`/api/organizations/${orgB}/bezpay/reconciliation/items/${itemId}/resolve`).set('x-test-user', 'bea').send({ note: 'intruso' })).status).toBe(404);
+            const audit = (await db.query(`SELECT event_type FROM security_audit_log WHERE event_type LIKE 'bezpay.reconciliation.%' ORDER BY seq`)).rows.map((r) => r.event_type);
+            expect(audit).toEqual(['bezpay.reconciliation.manual_run', 'bezpay.reconciliation.resolved']);
+            expect((await request(app).get(api('/reconciliation/items?filter=open')).set('x-test-user', 'ana')).body.data).toHaveLength(0);
+        });
+
+        test('alertas: pagos sin confirmar, webhooks muertos y firmas rechazadas', async () => {
+            const pi = await create();
+            await db.query(`UPDATE bezpay_payment_intents SET status = 'unknown', updated_at = NOW() - INTERVAL '2 hours' WHERE id = $1`, [pi.id]);
+            await db.query(`INSERT INTO bezpay_provider_events (provider, provider_event_id, event_type, account_ref, status) VALUES ('stripe_connect', 'evt_dead', 'x', 'acct_A', 'dead')`);
+            const a = (await recon().alerts(orgA)).data.map((x) => x.code);
+            expect(a).toEqual(expect.arrayContaining(['payments_unknown', 'webhooks_unprocessed', 'reconciliation_stale']));
+            expect((await recon().alerts(orgB)).data.map((x) => x.code)).not.toContain('payments_unknown');
+
+            const bad = await request(app).post('/api/webhooks/bezpay/stripe-connect').set('content-type', 'application/json')
+                .set('x-fake-signature', 'mala').send('{"id":"evt"}');
+            expect(bad.status).toBe(400);
+            await new Promise((r) => setTimeout(r, 50));
+            expect((await db.query('SELECT provider, reason FROM bezpay_webhook_rejections')).rows).toEqual([{ provider: 'stripe_connect', reason: 'invalid_signature' }]);
+            process.env.BEZPAY_ALERT_REJECTIONS_PER_HOUR = '1';
+            try {
+                expect((await recon().opsAlerts()).map((x) => x.code)).toEqual(expect.arrayContaining(['webhook_signature_failures', 'webhooks_dead', 'payments_unknown']));
+            } finally {
+                delete process.env.BEZPAY_ALERT_REJECTIONS_PER_HOUR;
+            }
         });
     });
 });

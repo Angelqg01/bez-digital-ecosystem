@@ -15,6 +15,14 @@
  *   refundPayment({ accountRef, providerPaymentRef, amountMinor, idempotencyKey, reason })
  *                                          → { providerRef, status }   status: pending|succeeded|failed|cancelled
  *   getRefund({ accountRef, providerRef }) → { providerRef, status, failureCode }
+ *   listBalanceTransactions({ accountRef, createdGte, createdLt, payoutRef, startingAfter, limit })
+ *                                          → { data[], hasMore, nextCursor }; cada movimiento:
+ *       { providerRef, sourceRef, category, providerPaymentRef, amountMinor, feeMinor,
+ *         applicationFeeMinor, netMinor, currency, occurredAt, payoutRef }
+ *       category: charge | refund | dispute | dispute_reversal | payout | fee | other
+ *   listPayouts({ accountRef, createdGte, createdLt, startingAfter, limit }) → { data[], hasMore, nextCursor }
+ *   getPayout({ accountRef, providerRef }) → { providerRef, amountMinor, currency, status, arrivalDate,
+ *                                              createdAt, automatic, failureCode }
  *   verifyWebhook({ rawBody, headers })    → evento normalizado (ver stripeConnect.normalizeEvent)
  *                                            o lanza si la firma no vale
  *   createAccount({ organizationId, country, email }) → { accountRef, livemode }

@@ -70,10 +70,42 @@ export const ACCOUNT_LABELS = {
   settled: 'Liquidado al banco',
 };
 
+export const RECON_LABELS = { matched: 'Cuadra', exception: 'Excepción', external: 'Fuera de BEZ-Pay' };
+
+export const EXCEPTION_LABELS = {
+  amount_mismatch: 'Importe distinto',
+  application_fee_mismatch: 'Comisión BeZhas distinta',
+  currency_mismatch: 'Moneda distinta',
+  state_mismatch: 'Estado distinto',
+  payout_total_mismatch: 'Liquidación descuadrada',
+  payout_failed: 'Liquidación fallida',
+};
+
+export const CATEGORY_LABELS = {
+  charge: 'Cobro', refund: 'Devolución', dispute: 'Disputa', dispute_reversal: 'Disputa ganada',
+  payout: 'Liquidación', fee: 'Comisión', other: 'Otro',
+};
+
+export const PAYOUT_LABELS = { pending: 'Pendiente', in_transit: 'En camino', paid: 'Pagada', failed: 'Fallida', canceled: 'Cancelada' };
+
+export const RUN_LABELS = { running: 'En marcha', completed: 'Completada', failed: 'Fallida' };
+
+/** Orden de las alertas en el panel: primero lo grave. */
+export function sortAlerts(alerts = []) {
+  const rank = { high: 0, medium: 1, low: 2 };
+  return [...alerts].sort((a, b) => (rank[a.severity] ?? 3) - (rank[b.severity] ?? 3));
+}
+
+/** Una liquidación cuadra si lo que el PSP envía al banco es la suma de sus movimientos. */
+export function settlementBalanced(s) {
+  if (!s || s.linesNetMinor === null || s.linesNetMinor === undefined) return null;
+  return Number(s.linesNetMinor) === Number(s.amountMinor);
+}
+
 export function statusTone(status) {
-  if (['succeeded', 'partially_refunded'].includes(status)) return 'ok';
-  if (['failed', 'cancelled', 'expired', 'disputed', 'rejected'].includes(status)) return 'bad';
-  if (['refunded', 'unknown', 'pending_approval'].includes(status)) return 'warn';
+  if (['succeeded', 'partially_refunded', 'matched', 'paid', 'completed'].includes(status)) return 'ok';
+  if (['failed', 'cancelled', 'canceled', 'expired', 'disputed', 'rejected', 'exception'].includes(status)) return 'bad';
+  if (['refunded', 'unknown', 'pending_approval', 'running'].includes(status)) return 'warn';
   return 'dim';
 }
 

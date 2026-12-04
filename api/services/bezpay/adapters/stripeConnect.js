@@ -62,6 +62,72 @@ function sessionStatus(session) {
     return 'requires_action';
 }
 
+/** Categoría de conciliación a partir del reporting_category de Stripe. */
+function txnCategory(t) {
+    switch (t.reporting_category) {
+        case 'charge': return 'charge';
+        case 'refund': case 'refund_failure': return 'refund';
+        case 'dispute': return 'dispute';
+        case 'dispute_reversal': return 'dispute_reversal';
+        case 'payout': case 'payout_reversal': return 'payout';
+        case 'fee': case 'platform_earning': return 'fee';
+        default: return 'other';
+    }
+}
+
+const refId = (v) => (v && typeof v === 'object' ? v.id : v) || null;
+
+/** Movimiento de saldo de Stripe → movimiento normalizado de BEZ-Pay. */
+function normalizeBalanceTransaction(t) {
+    const src = t.source && typeof t.source === 'object' ? t.source : null;
+    let paymentRef = null;
+    if (src) {
+        paymentRef = refId(src.payment_intent);
+        // Disputa: la referencia está en el cargo disputado.
+        if (!paymentRef && src.charge && typeof src.charge === 'object') paymentRef = refId(src.charge.payment_intent);
+    }
+    let fee = 0;
+    let appFee = 0;
+    for (const d of t.fee_details || []) {
+        if (d.type === 'application_fee') appFee += Number(d.amount) || 0;
+        else fee += Number(d.amount) || 0;
+    }
+    if (!t.fee_details && Number.isSafeInteger(t.fee)) fee = t.fee;
+    return {
+        providerRef: t.id,
+        sourceRef: refId(t.source),
+        category: txnCategory(t),
+        providerPaymentRef: paymentRef,
+        amountMinor: Number(t.amount),
+        feeMinor: fee,
+        applicationFeeMinor: appFee,
+        netMinor: Number(t.net),
+        currency: String(t.currency || '').toUpperCase(),
+        occurredAt: new Date(Number(t.created) * 1000),
+        payoutRef: refId(t.payout) || null,
+    };
+}
+
+function normalizePayout(p) {
+    return {
+        providerRef: p.id,
+        amountMinor: Number(p.amount),
+        currency: String(p.currency || '').toUpperCase(),
+        status: p.status,
+        arrivalDate: p.arrival_date ? new Date(p.arrival_date * 1000) : null,
+        createdAt: new Date(Number(p.created) * 1000),
+        automatic: p.automatic !== false,
+        failureCode: p.failure_code || null,
+    };
+}
+
+const range = (gte, lt) => {
+    const r = {};
+    if (gte) r.gte = Math.floor(new Date(gte).getTime() / 1000);
+    if (lt) r.lt = Math.floor(new Date(lt).getTime() / 1000);
+    return Object.keys(r).length ? r : undefined;
+};
+
 const paymentIntentRef = (s) => (s.payment_intent && typeof s.payment_intent === 'object' ? s.payment_intent.id : s.payment_intent) || null;
 
 function refundStatus(r) {
@@ -239,6 +305,34 @@ function createStripeConnectAdapter({ stripe, webhookSecret } = {}) {
             return { providerRef: refund.id, status: refundStatus(refund), failureCode: refund.failure_reason || null };
         },
 
+        async listBalanceTransactions({ accountRef, createdGte, createdLt, payoutRef, startingAfter, limit = 100 }) {
+            const created = payoutRef ? undefined : range(createdGte, createdLt);
+            const page = await call((s) => s.balanceTransactions.list({
+                limit,
+                expand: ['data.source', 'data.source.charge'],
+                ...(created ? { created } : {}),
+                ...(payoutRef ? { payout: payoutRef } : {}),
+                ...(startingAfter ? { starting_after: startingAfter } : {}),
+            }, { stripeAccount: accountRef }));
+            const data = page.data.map(normalizeBalanceTransaction);
+            return { data, hasMore: Boolean(page.has_more), nextCursor: data.length ? data[data.length - 1].providerRef : null };
+        },
+
+        async listPayouts({ accountRef, createdGte, createdLt, startingAfter, limit = 100 }) {
+            const created = range(createdGte, createdLt);
+            const page = await call((s) => s.payouts.list({
+                limit,
+                ...(created ? { created } : {}),
+                ...(startingAfter ? { starting_after: startingAfter } : {}),
+            }, { stripeAccount: accountRef }));
+            const data = page.data.map(normalizePayout);
+            return { data, hasMore: Boolean(page.has_more), nextCursor: data.length ? data[data.length - 1].providerRef : null };
+        },
+
+        async getPayout({ accountRef, providerRef }) {
+            return normalizePayout(await call((s) => s.payouts.retrieve(providerRef, {}, { stripeAccount: accountRef })));
+        },
+
         async verifyWebhook({ rawBody, headers }) {
             const secret = getWebhookSecret();
             if (!secret) throw new ProviderError('Falta STRIPE_CONNECT_WEBHOOK_SECRET', { definitive: true, code: 'not_configured' });
@@ -294,4 +388,4 @@ function createStripeConnectAdapter({ stripe, webhookSecret } = {}) {
     };
 }
 
-module.exports = { createStripeConnectAdapter, sessionStatus, normalizeEvent, classifyStripeError, redactObject, PROVIDER };
+module.exports = { createStripeConnectAdapter, normalizeBalanceTransaction, normalizePayout, sessionStatus, normalizeEvent, classifyStripeError, redactObject, PROVIDER };

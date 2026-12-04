@@ -92,6 +92,67 @@ function createFakeAdapter({ secret = 'fake-secret' } = {}) {
             return { providerRef: r.id, status: r.status, failureCode: null };
         },
 
+        // Conciliación: movimientos de saldo y payouts tal como los devolvería el PSP
+        // (ya normalizados). Los tests los rellenan con addBalanceTransaction/addPayout.
+        balanceTransactions: [],
+        payouts: [],
+        addBalanceTransaction(t) {
+            const row = {
+                providerRef: t.providerRef || `fake_txn_${adapter.balanceTransactions.length + 1}`,
+                sourceRef: t.sourceRef || null,
+                category: t.category || 'charge',
+                providerPaymentRef: t.providerPaymentRef || null,
+                amountMinor: t.amountMinor,
+                feeMinor: t.feeMinor || 0,
+                applicationFeeMinor: t.applicationFeeMinor || 0,
+                netMinor: t.netMinor !== undefined ? t.netMinor : t.amountMinor - (t.feeMinor || 0) - (t.applicationFeeMinor || 0),
+                currency: t.currency || 'EUR',
+                occurredAt: t.occurredAt || new Date(Date.now() - 1000), // ventana [inicio, fin): nunca en el mismo ms que el fin
+                payoutRef: t.payoutRef || null,
+                accountRef: t.accountRef || null,
+            };
+            adapter.balanceTransactions.push(row);
+            return row;
+        },
+        addPayout(p) {
+            const row = {
+                providerRef: p.providerRef || `fake_po_${adapter.payouts.length + 1}`,
+                amountMinor: p.amountMinor,
+                currency: p.currency || 'EUR',
+                status: p.status || 'paid',
+                arrivalDate: p.arrivalDate || new Date(),
+                createdAt: p.createdAt || new Date(Date.now() - 1000),
+                automatic: true,
+                failureCode: p.failureCode || null,
+                accountRef: p.accountRef || null,
+            };
+            adapter.payouts.push(row);
+            return row;
+        },
+        async listBalanceTransactions({ accountRef, createdGte, createdLt, payoutRef, startingAfter, limit = 100 }) {
+            calls.listBalanceTransactions = (calls.listBalanceTransactions || 0) + 1;
+            if (behaviour.list === 'timeout') throw new ProviderError('timeout', { definitive: false });
+            const all = adapter.balanceTransactions.filter((t) => (!t.accountRef || t.accountRef === accountRef)
+                && (payoutRef ? t.payoutRef === payoutRef
+                    : (!createdGte || t.occurredAt >= new Date(createdGte)) && (!createdLt || t.occurredAt < new Date(createdLt))));
+            const from = startingAfter ? all.findIndex((t) => t.providerRef === startingAfter) + 1 : 0;
+            const data = all.slice(from, from + limit).map(({ accountRef: _a, ...t }) => t);
+            return { data, hasMore: from + limit < all.length, nextCursor: data.length ? data[data.length - 1].providerRef : null };
+        },
+        async listPayouts({ accountRef, createdGte, createdLt, startingAfter, limit = 100 }) {
+            const all = adapter.payouts.filter((p) => (!p.accountRef || p.accountRef === accountRef)
+                && (!createdGte || p.createdAt >= new Date(createdGte)) && (!createdLt || p.createdAt < new Date(createdLt)));
+            const from = startingAfter ? all.findIndex((p) => p.providerRef === startingAfter) + 1 : 0;
+            const data = all.slice(from, from + limit).map(({ accountRef: _a, ...p }) => p);
+            return { data, hasMore: from + limit < all.length, nextCursor: data.length ? data[data.length - 1].providerRef : null };
+        },
+        async getPayout({ providerRef }) {
+            const p = adapter.payouts.find((x) => x.providerRef === providerRef);
+            if (!p) throw new ProviderError('no existe', { definitive: true, code: 'resource_missing' });
+            const { accountRef: _a, ...out } = p;
+            return out;
+        },
+
         /** Simula que el PSP completa (o falla) una devolución. */
         setRefundStatus(providerRef, status) {
             const r = [...refunds.values()].find((x) => x.id === providerRef);

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseToMinor, formatMinor, refundableMinor, canDecideRefund, groupBalances, statusTone } from './format.js';
+import { parseToMinor, formatMinor, refundableMinor, canDecideRefund, groupBalances, statusTone, sortAlerts, settlementBalanced } from './format.js';
 import { createMerchantApi, errorMessage, BezPayApiError } from './api.js';
 
 const ORG = '11111111-2222-3333-4444-555555555555';
@@ -109,4 +109,26 @@ test('api: ids que no son UUID no llegan a la red', async () => {
   await assert.rejects(api.timeline('../../admin'), /Identificador inválido/);
   assert.equal(f.calls.length, 0);
   assert.throws(() => createMerchantApi({ orgId: 'x', fetchImpl: f }), /organización inválida/);
+});
+
+test('conciliación: alertas graves primero y liquidación que cuadra', () => {
+  const s = sortAlerts([{ code: 'a', severity: 'low' }, { code: 'b', severity: 'high' }, { code: 'c', severity: 'medium' }]);
+  assert.deepEqual(s.map((a) => a.code), ['b', 'c', 'a']);
+  assert.equal(settlementBalanced({ amountMinor: 1000, linesNetMinor: 1000 }), true);
+  assert.equal(settlementBalanced({ amountMinor: 1000, linesNetMinor: 990 }), false);
+  assert.equal(settlementBalanced({ amountMinor: 1000, linesNetMinor: null }), null);
+  assert.equal(statusTone('exception'), 'bad');
+  assert.equal(statusTone('matched'), 'ok');
+});
+
+test('api: conciliación a mano con Idempotency-Key y resolución con nota', async () => {
+  const f = fakeFetch([{ status: 201, body: { success: true, run: { id: 'x' } } }, { status: 200, body: { success: true } }]);
+  const api = createMerchantApi({ orgId: ORG, fetchImpl: f });
+  await api.runReconciliation({ windowDays: 7 }, 'rec-clave-1234');
+  assert.equal(f.calls[0].url, `/api/organizations/${ORG}/bezpay/reconciliation/runs`);
+  assert.equal(f.calls[0].init.headers['Idempotency-Key'], 'rec-clave-1234');
+  await api.resolveItem(PI, 'abono manual');
+  assert.equal(f.calls[1].url, `/api/organizations/${ORG}/bezpay/reconciliation/items/${PI}/resolve`);
+  assert.deepEqual(JSON.parse(f.calls[1].init.body), { note: 'abono manual' });
+  await assert.rejects(api.settlement('nope'), /Identificador inválido/);
 });

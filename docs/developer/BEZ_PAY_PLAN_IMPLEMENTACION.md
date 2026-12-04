@@ -218,13 +218,35 @@ comisiones reales de Stripe y las liquidaciones.
 
 Variables nuevas: `BEZPAY_REFUND_APPROVAL_THRESHOLD_MINOR`, `BEZPAY_LINK_MAX_OPEN`, `BEZPAY_PUBLIC_CHECKOUT_LIMIT`, `BEZPAY_PUBLIC_READ_LIMIT`.
 
-### Fase 4 · Conciliación y liquidaciones (≈2 semanas)
+### Fase 4 · Conciliación y liquidaciones — ✅ código hecho (2026-12-04)
 
-- `settlement_batches`, `settlement_lines`, `reconciliation_runs`, `reconciliation_items`.
-- Worker diario que descarga *payouts* y *balance transactions* de Stripe por cuenta conectada,
-  casa por `provider_ref` y deja las diferencias en una cola de excepciones.
-- Panel de conciliación y alertas: pagos en `unknown` más de N minutos, webhooks sin procesar,
-  diferencias de liquidación, errores de firma.
+- Migración `api/db/migrations/085_bezpay_reconciliation.sql`:
+  - `bezpay_reconciliation_runs`: una ejecución en marcha por cuenta como máximo (índice único parcial).
+  - `bezpay_reconciliation_items`: un movimiento del PSP por (cuenta, referencia), con su casación (`matched`, `exception` o `external`).
+  - `bezpay_settlement_batches` y `bezpay_settlement_lines`: liquidaciones al banco del comercio y sus movimientos.
+  - `bezpay_webhook_rejections`: sólo proveedor, motivo y hora de cada webhook rechazado, para la alerta de firmas.
+- **Adaptadores:** `listBalanceTransactions`, `listPayouts` y `getPayout`, en Stripe y en el simulado. Stripe separa la comisión propia de la `application_fee` y saca el PaymentIntent también de las disputas.
+- **Conciliación** (`services/bezpay/reconciliation.js`):
+  - Ventana de 2 días. Repetir es seguro: los movimientos se actualizan y los asientos son idempotentes.
+  - Casa cada movimiento con el pago de BEZ-Pay de la MISMA cuenta conectada. Excepciones: `amount_mismatch`, `application_fee_mismatch`, `currency_mismatch`, `state_mismatch`, `payout_total_mismatch` y `payout_failed`. Lo que el comercio cobra fuera de BEZ-Pay queda como `external`.
+  - Libro: `psp_fee` (Dr `psp_fees` / Cr `psp_receivable`) por cada movimiento casado con comisión, y `payout` (Dr `settled` / Cr `psp_receivable`) por la parte de BEZ-Pay de una liquidación pagada que cuadra. Si el banco devuelve la liquidación se revierte con un `adjustment`. Una excepción no toca el libro.
+  - Las liquidaciones en curso o pagadas hace menos de 5 días se vuelven a consultar.
+  - Ronda diaria dentro del worker de `inbox.start()`: mira cada `BEZPAY_RECON_CHECK_MS` (10 min), concilia las cuentas sin conciliación programada en 20 h y usa un advisory lock para que sólo lo haga una instancia. `BEZPAY_RECONCILIATION_DISABLED=true` la apaga.
+  - Conciliación a mano (1–31 días, con Idempotency-Key) y resolución de excepciones con nota obligatoria; las dos quedan en `security_audit_log`.
+- **Alertas:**
+  - Por organización (`GET …/reconciliation/alerts`): pagos en `unknown` más de `BEZPAY_ALERT_UNKNOWN_MINUTES` (30), avisos del PSP muertos o pendientes más de `BEZPAY_ALERT_WEBHOOK_MINUTES` (15), liquidaciones descuadradas o fallidas, excepciones abiertas, última conciliación fallida o ninguna completa en 48 h.
+  - De operación (`opsAlerts`, al log del worker): firmas rechazadas por encima de `BEZPAY_ALERT_REJECTIONS_PER_HOUR` (10), webhooks muertos y pagos sin confirmar de todas las organizaciones.
+- **Rutas:** `…/reconciliation/alerts|runs|items`, `…/reconciliation/items/:itemId/resolve`, `…/settlements[/:id]`. Leen owner, admin, financial y auditor; conciliar y resolver, owner, admin y financial. OpenAPI 0.4.0.
+- **Panel:** pestaña «Conciliación» en `/comercio` con alertas, última ejecución, botón «Conciliar últimos 7 días», movimientos filtrables con «Marcar revisada» y liquidaciones con su detalle.
+- **Tests:**
+  - 9 en `core.pg.test.js`: casación e idempotencia, excepciones sin asiento, aislamiento entre organizaciones, liquidación que cuadra, descuadrada y devuelta, fallo del PSP, ronda diaria, API con roles y auditoría, y alertas.
+  - 14 unitarios en `reconciliation.unit.test.js`, que corren en el CI.
+  - 2 más en el panel.
+
+**Pendiente:**
+- Probarla contra una cuenta conectada de Stripe test con payouts reales: el fake no cubre los payouts manuales (sin líneas) ni las monedas mezcladas en una liquidación.
+- Enviar las alertas de operación a Telegram (`messaging-mcp`). Hoy sólo van al log.
+- Aplicar 085 con el flujo de despliegue.
 
 ### Fase 5 · MCP de BEZ-Pay y migración de la venta de BEZ (≈2 semanas)
 

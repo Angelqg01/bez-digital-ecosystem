@@ -179,13 +179,14 @@ async function replayEvent(id) {
 }
 
 let timer = null;
-/** Worker: eventos pendientes y barrido de pagos abiertos. Sin STRIPE_SECRET_KEY no arranca. */
+/** Worker: eventos pendientes, barrido de pagos abiertos y devoluciones, y conciliación diaria. Sin STRIPE_SECRET_KEY no arranca. */
 function start({ intervalMs = Number(process.env.BEZPAY_WORKER_INTERVAL_MS) || 30_000 } = {}) {
     if (timer) return false;
     timer = setInterval(() => {
         processPending()
             .then(() => intents.sweepOpenIntents())
             .then(() => require('./refunds').sweepRefunds())
+            .then(() => require('./reconciliation').maybeRunScheduled())
             .catch((err) => logger.warn({ err: err.message }, '[bezpay] worker'));
     }, intervalMs);
     timer.unref?.();

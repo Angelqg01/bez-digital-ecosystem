@@ -69,6 +69,14 @@ export function createMerchantApi({ apiBase = '', orgId, authHeaders = () => ({}
     links: async ({ limit, cursor } = {}) => call(`/payment-links${qs({ limit, cursor })}`),
     createLink: async (input) => call('/payment-links', { method: 'POST', body: input }),
     cancelLink: async (linkId) => call(`/payment-links/${id(linkId)}/cancel`, { method: 'POST' }),
+    reconAlerts: async () => call('/reconciliation/alerts'),
+    reconRuns: async ({ limit } = {}) => call(`/reconciliation/runs${qs({ limit })}`),
+    runReconciliation: async ({ windowDays } = {}, key = idempotencyKey('rec')) =>
+      call('/reconciliation/runs', { method: 'POST', body: { windowDays }, headers: { 'Idempotency-Key': key } }),
+    reconItems: async ({ filter, limit, cursor } = {}) => call(`/reconciliation/items${qs({ filter, limit, cursor })}`),
+    resolveItem: async (itemId, note) => call(`/reconciliation/items/${id(itemId)}/resolve`, { method: 'POST', body: { note } }),
+    settlements: async ({ limit, cursor } = {}) => call(`/settlements${qs({ limit, cursor })}`),
+    settlement: async (settlementId) => call(`/settlements/${id(settlementId)}`),
   };
 }
 
@@ -78,6 +86,7 @@ export function errorMessage(e) {
   if (e.status === 403 && e.code === 'self_approval') return 'La devolución la tiene que aprobar otra persona, no quien la pidió.';
   if (e.status === 403) return 'Tu rol en esta organización no permite esta acción.';
   if (e.code === 'merchant_not_ready') return 'Primero hay que activar la cuenta de cobro (pestaña Resumen).';
+  if (e.code === 'reconciliation_running') return 'Ya hay una conciliación en marcha; espera a que termine.';
   if (e.code === 'kyb_required') return 'La organización tiene que completar la verificación de empresa (KYB) en BeZhas.';
   return e.message || 'Error inesperado.';
 }

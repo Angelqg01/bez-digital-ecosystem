@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: BEZ-Pay para comercios
-  version: 0.3.0
+  version: 0.4.0
   description: |
     Cobros de una organización a sus clientes mediante su cuenta conectada de Stripe (Connect,
     cargos directos). Autenticación con el JWT de BeZhas; la organización sale de la ruta y se
@@ -223,6 +223,80 @@ paths:
       responses:
         '200': { description: OK }
         '404': { $ref: '#/components/responses/Error' }
+  /{orgId}/bezpay/reconciliation/alerts:
+    get:
+      summary: Alertas de la organización (owner, admin, financial, auditor)
+      description: Pagos en 'unknown' más de BEZPAY_ALERT_UNKNOWN_MINUTES, avisos del PSP sin procesar, liquidaciones descuadradas o fallidas, excepciones abiertas y conciliación fallida o atrasada.
+      parameters: [{ $ref: '#/components/parameters/OrgId' }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        code: { type: string, enum: [payments_unknown, webhooks_unprocessed, settlement_mismatch, reconciliation_exceptions, reconciliation_failed, reconciliation_stale] }
+                        severity: { type: string, enum: [high, medium, low] }
+                        count: { type: integer }
+                        message: { type: string }
+  /{orgId}/bezpay/reconciliation/runs:
+    get:
+      summary: Últimas ejecuciones de la conciliación (owner, admin, financial, auditor)
+      parameters: [{ $ref: '#/components/parameters/OrgId' }, { name: limit, in: query, schema: { type: integer, maximum: 50 } }]
+      responses:
+        '200': { description: OK }
+    post:
+      summary: Concilia a mano (owner, admin, financial). Sólo lee el PSP, nunca mueve dinero
+      parameters:
+        - $ref: '#/components/parameters/OrgId'
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, properties: { windowDays: { type: integer, minimum: 1, maximum: 31, default: 2 } } }
+      responses:
+        '201': { description: Ejecución terminada (completed o failed), content: { application/json: { schema: { type: object, properties: { run: { $ref: '#/components/schemas/ReconciliationRun' } } } } } }
+        '409': { $ref: '#/components/responses/Error' }
+  /{orgId}/bezpay/reconciliation/items:
+    get:
+      summary: Movimientos del PSP y su casación (owner, admin, financial, auditor)
+      parameters:
+        - $ref: '#/components/parameters/OrgId'
+        - { name: filter, in: query, schema: { type: string, enum: [open, exception, matched, external], default: open } }
+        - { name: limit, in: query, schema: { type: integer, maximum: 100 } }
+        - { name: cursor, in: query, schema: { type: string } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/ReconciliationItem' } }, nextCursor: { type: string, nullable: true } } } } } }
+  /{orgId}/bezpay/reconciliation/items/{itemId}/resolve:
+    post:
+      summary: Marca una excepción como revisada, con nota obligatoria y auditada (owner, admin, financial)
+      parameters: [{ $ref: '#/components/parameters/OrgId' }, { name: itemId, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [note], properties: { note: { type: string, minLength: 3, maxLength: 500 } } } } }
+      responses:
+        '200': { description: OK }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /{orgId}/bezpay/settlements:
+    get:
+      summary: Liquidaciones al banco del comercio (owner, admin, financial, auditor)
+      parameters: [{ $ref: '#/components/parameters/OrgId' }, { name: limit, in: query, schema: { type: integer } }, { name: cursor, in: query, schema: { type: string } }]
+      responses:
+        '200': { description: OK }
+  /{orgId}/bezpay/settlements/{settlementId}:
+    get:
+      summary: Una liquidación con sus movimientos
+      parameters: [{ $ref: '#/components/parameters/OrgId' }, { name: settlementId, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200': { description: OK }
+        '404': { $ref: '#/components/responses/Error' }
 components:
   securitySchemes:
     bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
@@ -336,3 +410,33 @@ components:
         openCount: { type: integer }
         tokenHint: { type: string, description: 'Últimos 6 caracteres del token' }
         expiresAt: { type: string, format: date-time, nullable: true }
+    ReconciliationRun:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        status: { type: string, enum: [running, completed, failed] }
+        trigger: { type: string, enum: [schedule, manual] }
+        windowStart: { type: string, format: date-time }
+        windowEnd: { type: string, format: date-time }
+        itemsTotal: { type: integer }
+        itemsMatched: { type: integer }
+        itemsExceptions: { type: integer }
+        payoutsTotal: { type: integer }
+        error: { type: string, nullable: true }
+    ReconciliationItem:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        providerRef: { type: string, description: 'txn_… o po_…' }
+        category: { type: string, enum: [charge, refund, dispute, dispute_reversal, payout, fee, other] }
+        paymentIntentId: { type: string, format: uuid, nullable: true }
+        amountMinor: { type: integer }
+        feeMinor: { type: integer }
+        applicationFeeMinor: { type: integer }
+        netMinor: { type: integer }
+        currency: { type: string }
+        status: { type: string, enum: [matched, exception, external] }
+        exceptionCode: { type: string, nullable: true, enum: [amount_mismatch, application_fee_mismatch, currency_mismatch, state_mismatch, payout_total_mismatch, payout_failed, null] }
+        exceptionDetail: { type: string, nullable: true }
+        resolvedAt: { type: string, format: date-time, nullable: true }
+        resolutionNote: { type: string, nullable: true }
