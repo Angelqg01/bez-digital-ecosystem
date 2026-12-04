@@ -83,6 +83,40 @@
     },
     {
       "type": "function",
+      "name": "createWalletFor",
+      "inputs": [
+        {
+          "name": "walletOwner",
+          "type": "address",
+          "internalType": "address"
+        },
+        {
+          "name": "guardian",
+          "type": "address",
+          "internalType": "address"
+        },
+        {
+          "name": "dailyLimit",
+          "type": "uint256",
+          "internalType": "uint256"
+        },
+        {
+          "name": "salt",
+          "type": "bytes32",
+          "internalType": "bytes32"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "wallet",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "stateMutability": "nonpayable"
+    },
+    {
+      "type": "function",
       "name": "createWalletSimple",
       "inputs": [
         {
@@ -354,6 +388,7 @@
   "methodIdentifiers": {
     "computeWalletAddress(address,address,uint256,bytes32)": "623eabfd",
     "createWallet(address,uint256,bytes32)": "0b95ce40",
+    "createWalletFor(address,address,uint256,bytes32)": "b019081d",
     "createWalletSimple(address)": "22048937",
     "defaultDailyLimit()": "c76b0888",
     "getWalletCount(address)": "878023d4",

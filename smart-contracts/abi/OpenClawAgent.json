@@ -30,6 +30,19 @@
     },
     {
       "type": "function",
+      "name": "ACTION_COOLDOWN",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "type": "function",
       "name": "DEFAULT_ADMIN_ROLE",
       "inputs": [],
       "outputs": [
@@ -760,6 +773,7 @@
     }
   ],
   "methodIdentifiers": {
+    "ACTION_COOLDOWN()": "a9f0342c",
     "DEFAULT_ADMIN_ROLE()": "a217fddf",
     "MANAGER_ROLE()": "ec87621c",
     "OPERATOR_ROLE()": "f5b541a6",

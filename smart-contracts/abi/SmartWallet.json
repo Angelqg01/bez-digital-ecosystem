@@ -134,6 +134,39 @@
     },
     {
       "type": "function",
+      "name": "createScopedSession",
+      "inputs": [
+        {
+          "name": "sessionKey",
+          "type": "address",
+          "internalType": "address"
+        },
+        {
+          "name": "validUntil",
+          "type": "uint256",
+          "internalType": "uint256"
+        },
+        {
+          "name": "spendLimit",
+          "type": "uint256",
+          "internalType": "uint256"
+        },
+        {
+          "name": "allowedTarget",
+          "type": "address",
+          "internalType": "address"
+        },
+        {
+          "name": "allowedSelector",
+          "type": "bytes4",
+          "internalType": "bytes4"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "nonpayable"
+    },
+    {
+      "type": "function",
       "name": "createSession",
       "inputs": [
         {
@@ -549,6 +582,16 @@
           "name": "spent",
           "type": "uint256",
           "internalType": "uint256"
+        },
+        {
+          "name": "allowedTarget",
+          "type": "address",
+          "internalType": "address"
+        },
+        {
+          "name": "allowedSelector",
+          "type": "bytes4",
+          "internalType": "bytes4"
         }
       ],
       "stateMutability": "view"
@@ -1011,6 +1054,7 @@
     "approveToken(address,address,uint256)": "da3e3397",
     "cancelRecovery()": "0ba234d6",
     "cancelTimelockOp(uint256)": "4f0a5aab",
+    "createScopedSession(address,uint256,uint256,address,bytes4)": "1653a121",
     "createSession(address,uint256,uint256)": "de68c383",
     "dailyLimit()": "67eeba0c",
     "dailySpent()": "0bc6b89c",

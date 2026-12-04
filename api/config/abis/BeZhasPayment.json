@@ -989,9 +989,9 @@
       "inputs": []
     }
   ],
-  "bytecodeHash": "4507894663e088c7",
+  "bytecodeHash": "8e4b2a2e0b280eb0",
   "address": null,
-  "syncedAt": "2026-07-29T16:33:02.919Z",
-  "compiler": "0.8.34+commit.80d5c536",
-  "_sig": "2b87579c3ff1236ad6adbc7f6193f8bede9a494d8a2b2ff6146dd824ffe2266b"
+  "syncedAt": "2026-11-21T11:40:21.933Z",
+  "compiler": "0.8.35+commit.47b9dedd",
+  "_sig": "f981139ffc8040f3eb033d3b56fdbb6ad70c81fa256f115e04c0fd8e6c2dc7b4"
 }

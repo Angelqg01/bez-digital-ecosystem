@@ -1,39 +1,81 @@
 {
   "BeZhasPayment": {
     "address": null,
-    "bytecodeHash": "4507894663e088c7",
+    "bytecodeHash": "8e4b2a2e0b280eb0",
     "abiPath": "./config/abis/BeZhasPayment.json",
-    "syncedAt": "2026-07-29T17:34:25.766Z",
-    "compiler": "0.8.34+commit.80d5c536"
+    "syncedAt": "2026-11-21T11:41:17.375Z",
+    "compiler": "0.8.35+commit.47b9dedd"
   },
-  "_lastSync": "2026-07-29T17:34:26.511Z",
-  "_contracts": 5,
+  "_lastSync": "2026-11-21T11:41:17.402Z",
+  "_contracts": 11,
   "BEZCoinV2": {
     "address": null,
-    "bytecodeHash": "b123b5a0f2aef573",
+    "bytecodeHash": "f8c1264d1a3d0054",
     "abiPath": "./config/abis/BEZCoinV2.json",
-    "syncedAt": "2026-07-29T17:34:25.804Z",
-    "compiler": "0.8.34+commit.80d5c536"
+    "syncedAt": "2026-11-21T11:41:17.379Z",
+    "compiler": "0.8.35+commit.47b9dedd"
   },
   "ValidatorRegistry": {
     "address": null,
-    "bytecodeHash": "b546cdb9a8e2beb7",
+    "bytecodeHash": "4328d303c689a700",
     "abiPath": "./config/abis/ValidatorRegistry.json",
-    "syncedAt": "2026-07-29T17:34:25.827Z",
-    "compiler": "0.8.34+commit.80d5c536"
+    "syncedAt": "2026-11-21T11:41:17.383Z",
+    "compiler": "0.8.35+commit.47b9dedd"
   },
   "EdgeNodeRewards": {
     "address": null,
-    "bytecodeHash": "51b57fc7d1fdff31",
+    "bytecodeHash": "361f63d44c1e3039",
     "abiPath": "./config/abis/EdgeNodeRewards.json",
-    "syncedAt": "2026-07-29T17:34:25.834Z",
-    "compiler": "0.8.34+commit.80d5c536"
+    "syncedAt": "2026-11-21T11:41:17.386Z",
+    "compiler": "0.8.35+commit.47b9dedd"
   },
   "QualityEscrow": {
     "address": null,
-    "bytecodeHash": "f4ef15e8faddb08f",
+    "bytecodeHash": "995c251c7839d00d",
     "abiPath": "./config/abis/QualityEscrow.json",
-    "syncedAt": "2026-07-29T17:34:26.509Z",
-    "compiler": "0.8.34+commit.80d5c536"
+    "syncedAt": "2026-11-21T11:41:17.397Z",
+    "compiler": "0.8.35+commit.47b9dedd"
+  },
+  "TreasuryVault": {
+    "address": null,
+    "bytecodeHash": "0d4e474694cd12c9",
+    "abiPath": "./config/abis/TreasuryVault.json",
+    "syncedAt": "2026-11-21T11:41:17.388Z",
+    "compiler": "0.8.35+commit.47b9dedd"
+  },
+  "BeZhasBridgeL2": {
+    "address": null,
+    "bytecodeHash": "817e351b16df0240",
+    "abiPath": "./config/abis/BeZhasBridgeL2.json",
+    "syncedAt": "2026-11-21T11:41:17.390Z",
+    "compiler": "0.8.35+commit.47b9dedd"
+  },
+  "GovernanceSystem": {
+    "address": null,
+    "bytecodeHash": "64dcd3425e457412",
+    "abiPath": "./config/abis/GovernanceSystem.json",
+    "syncedAt": "2026-11-21T11:41:17.393Z",
+    "compiler": "0.8.35+commit.47b9dedd"
+  },
+  "P2PMarketplace": {
+    "address": null,
+    "bytecodeHash": "578a9ed1988f2546",
+    "abiPath": "./config/abis/P2PMarketplace.json",
+    "syncedAt": "2026-11-21T11:41:17.395Z",
+    "compiler": "0.8.35+commit.47b9dedd"
+  },
+  "StakingPool": {
+    "address": null,
+    "bytecodeHash": "de637c148facf634",
+    "abiPath": "./config/abis/StakingPool.json",
+    "syncedAt": "2026-11-21T11:41:17.399Z",
+    "compiler": "0.8.35+commit.47b9dedd"
+  },
+  "MarketplaceSettlement": {
+    "address": null,
+    "bytecodeHash": "c9e95f1c251b75fd",
+    "abiPath": "./config/abis/MarketplaceSettlement.json",
+    "syncedAt": "2026-11-21T11:41:17.401Z",
+    "compiler": "0.8.35+commit.47b9dedd"
   }
 }

@@ -33,6 +33,32 @@
     },
     {
       "type": "function",
+      "name": "MIN_TWAP_WINDOW",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "uint32",
+          "internalType": "uint32"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "type": "function",
+      "name": "TWAP_PERIOD",
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "",
+          "type": "uint32",
+          "internalType": "uint32"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "type": "function",
       "name": "addLiquidity",
       "inputs": [
         {
@@ -69,6 +95,30 @@
         }
       ],
       "stateMutability": "nonpayable"
+    },
+    {
+      "type": "function",
+      "name": "consultTwap",
+      "inputs": [
+        {
+          "name": "tokenIn",
+          "type": "address",
+          "internalType": "address"
+        },
+        {
+          "name": "tokenOut",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "price",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "stateMutability": "view"
     },
     {
       "type": "function",
@@ -159,6 +209,11 @@
               "internalType": "uint256"
             },
             {
+              "name": "lpToken",
+              "type": "address",
+              "internalType": "address"
+            },
+            {
               "name": "exists",
               "type": "bool",
               "internalType": "bool"
@@ -170,15 +225,39 @@
     },
     {
       "type": "function",
+      "name": "getSpotPrice",
+      "inputs": [
+        {
+          "name": "tokenIn",
+          "type": "address",
+          "internalType": "address"
+        },
+        {
+          "name": "tokenOut",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "price",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "type": "function",
       "name": "liquidityOf",
       "inputs": [
         {
-          "name": "",
+          "name": "id",
           "type": "bytes32",
           "internalType": "bytes32"
         },
         {
-          "name": "",
+          "name": "provider",
           "type": "address",
           "internalType": "address"
         }
@@ -188,6 +267,35 @@
           "name": "",
           "type": "uint256",
           "internalType": "uint256"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "type": "function",
+      "name": "observations",
+      "inputs": [
+        {
+          "name": "",
+          "type": "bytes32",
+          "internalType": "bytes32"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "price0Cumulative",
+          "type": "uint256",
+          "internalType": "uint256"
+        },
+        {
+          "name": "price1Cumulative",
+          "type": "uint256",
+          "internalType": "uint256"
+        },
+        {
+          "name": "timestamp",
+          "type": "uint32",
+          "internalType": "uint32"
         }
       ],
       "stateMutability": "view"
@@ -271,9 +379,52 @@
           "internalType": "uint256"
         },
         {
+          "name": "lpToken",
+          "type": "address",
+          "internalType": "address"
+        },
+        {
           "name": "exists",
           "type": "bool",
           "internalType": "bool"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "type": "function",
+      "name": "price0Cumulative",
+      "inputs": [
+        {
+          "name": "",
+          "type": "bytes32",
+          "internalType": "bytes32"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "stateMutability": "view"
+    },
+    {
+      "type": "function",
+      "name": "price1Cumulative",
+      "inputs": [
+        {
+          "name": "",
+          "type": "bytes32",
+          "internalType": "bytes32"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "",
+          "type": "uint256",
+          "internalType": "uint256"
         }
       ],
       "stateMutability": "view"
@@ -448,6 +599,24 @@
       "stateMutability": "nonpayable"
     },
     {
+      "type": "function",
+      "name": "updateObservation",
+      "inputs": [
+        {
+          "name": "tokenA",
+          "type": "address",
+          "internalType": "address"
+        },
+        {
+          "name": "tokenB",
+          "type": "address",
+          "internalType": "address"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "nonpayable"
+    },
+    {
       "type": "event",
       "name": "FeeUpdated",
       "inputs": [
@@ -462,6 +631,25 @@
           "type": "uint16",
           "indexed": false,
           "internalType": "uint16"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "type": "event",
+      "name": "LPTokenCreated",
+      "inputs": [
+        {
+          "name": "pairId",
+          "type": "bytes32",
+          "indexed": true,
+          "internalType": "bytes32"
+        },
+        {
+          "name": "lpToken",
+          "type": "address",
+          "indexed": true,
+          "internalType": "address"
         }
       ],
       "anonymous": false
@@ -536,6 +724,37 @@
           "type": "uint256",
           "indexed": false,
           "internalType": "uint256"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "type": "event",
+      "name": "ObservationUpdated",
+      "inputs": [
+        {
+          "name": "pairId",
+          "type": "bytes32",
+          "indexed": true,
+          "internalType": "bytes32"
+        },
+        {
+          "name": "price0Cumulative",
+          "type": "uint256",
+          "indexed": false,
+          "internalType": "uint256"
+        },
+        {
+          "name": "price1Cumulative",
+          "type": "uint256",
+          "indexed": false,
+          "internalType": "uint256"
+        },
+        {
+          "name": "timestamp",
+          "type": "uint32",
+          "indexed": false,
+          "internalType": "uint32"
         }
       ],
       "anonymous": false
@@ -643,6 +862,16 @@
     },
     {
       "type": "error",
+      "name": "NoObservation",
+      "inputs": []
+    },
+    {
+      "type": "error",
+      "name": "ObservationTooRecent",
+      "inputs": []
+    },
+    {
+      "type": "error",
       "name": "OwnableInvalidOwner",
       "inputs": [
         {
@@ -696,26 +925,39 @@
     },
     {
       "type": "error",
+      "name": "TwapWindowTooShort",
+      "inputs": []
+    },
+    {
+      "type": "error",
       "name": "ZeroAddress",
       "inputs": []
     }
   ],
   "methodIdentifiers": {
     "MAX_FEE_BPS()": "d55be8c6",
+    "MIN_TWAP_WINDOW()": "1a65893b",
+    "TWAP_PERIOD()": "7ca25184",
     "addLiquidity(address,address,uint256,uint256,uint256)": "91c98a2a",
+    "consultTwap(address,address)": "f3d18262",
     "createPool(address,address)": "e3433615",
     "feeBps()": "24a9d853",
     "getPool(address,address)": "531aa03e",
+    "getSpotPrice(address,address)": "15e84af9",
     "liquidityOf(bytes32,address)": "e4f8e9b0",
+    "observations(bytes32)": "7e74709c",
     "owner()": "8da5cb5b",
     "pairId(address,address)": "210082c1",
     "pools(bytes32)": "b5217bb4",
+    "price0Cumulative(bytes32)": "78b80bab",
+    "price1Cumulative(bytes32)": "7ac3e85e",
     "quoteSwap(address,address,uint256)": "9775fe61",
     "removeLiquidity(address,address,uint256,uint256,uint256)": "e2dc85dc",
     "renounceOwnership()": "715018a6",
     "setFeeBps(uint16)": "023b1fc9",
     "sortTokens(address,address)": "544caa56",
     "swap(address,address,uint256,uint256)": "fe029156",
-    "transferOwnership(address)": "f2fde38b"
+    "transferOwnership(address)": "f2fde38b",
+    "updateObservation(address,address)": "71ce02f4"
   }
 }

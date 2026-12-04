@@ -112,6 +112,19 @@
     },
     {
       "type": "function",
+      "name": "approveCustomsFees",
+      "inputs": [
+        {
+          "name": "_amount",
+          "type": "uint256",
+          "internalType": "uint256"
+        }
+      ],
+      "outputs": [],
+      "stateMutability": "nonpayable"
+    },
+    {
+      "type": "function",
       "name": "completeCountryClearance",
       "inputs": [
         {
@@ -630,6 +643,19 @@
     },
     {
       "type": "event",
+      "name": "CustomsFeeAllowanceSet",
+      "inputs": [
+        {
+          "name": "amount",
+          "type": "uint256",
+          "indexed": false,
+          "internalType": "uint256"
+        }
+      ],
+      "anonymous": false
+    },
+    {
+      "type": "event",
       "name": "EndToEndComplianceCompleted",
       "inputs": [
         {
@@ -823,6 +849,7 @@
     "OPERATOR_ROLE()": "f5b541a6",
     "addCheckpointWithTracking(uint256,int256,int256,uint256,uint8,int256,uint256,string)": "6da00ac2",
     "approveClearanceAndRelease(uint256,bytes32)": "943eb389",
+    "approveCustomsFees(uint256)": "36922e1b",
     "completeCountryClearance(uint256,string)": "c3baf386",
     "createIntegratedShipment(uint256,bytes32,string,string,bytes32,uint256,bytes32)": "8347c475",
     "customsOracle()": "69f4b505",

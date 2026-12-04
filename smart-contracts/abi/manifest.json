@@ -1,5 +1,5 @@
 {
-  "generated": "2026-05-11T18:41:54.974Z",
+  "generated": "2026-11-21T11:40:49.002Z",
   "totalContracts": 88,
   "extracted": 88,
   "missing": 0,
@@ -15,8 +15,8 @@
     },
     "BEZCoinV2": {
       "sector": "core",
-      "functions": 37,
-      "events": 9,
+      "functions": 39,
+      "events": 10,
       "errors": 22,
       "abiPath": "abi/BEZCoinV2.json",
       "sdkPath": "sdk/artifacts/contracts/BEZCoinV2.sol/BEZCoinV2.json"
@@ -47,9 +47,9 @@
     },
     "BeZhasDEX": {
       "sector": "core",
-      "functions": 16,
-      "events": 6,
-      "errors": 12,
+      "functions": 24,
+      "events": 8,
+      "errors": 15,
       "abiPath": "abi/BeZhasDEX.json",
       "sdkPath": "sdk/artifacts/contracts/BeZhasDEX.sol/BeZhasDEX.json"
     },
@@ -111,7 +111,7 @@
     },
     "OpenClawAgent": {
       "sector": "core",
-      "functions": 29,
+      "functions": 30,
       "events": 7,
       "errors": 2,
       "abiPath": "abi/OpenClawAgent.json",
@@ -167,7 +167,7 @@
     },
     "SmartWallet": {
       "sector": "wallet",
-      "functions": 35,
+      "functions": 36,
       "events": 16,
       "errors": 5,
       "abiPath": "abi/SmartWallet.json",
@@ -175,7 +175,7 @@
     },
     "SmartWalletFactory": {
       "sector": "wallet",
-      "functions": 13,
+      "functions": 14,
       "events": 3,
       "errors": 2,
       "abiPath": "abi/SmartWalletFactory.json",
@@ -575,8 +575,8 @@
     },
     "TrackingToCustomsGateway": {
       "sector": "supplychain",
-      "functions": 23,
-      "events": 8,
+      "functions": 24,
+      "events": 9,
       "errors": 3,
       "abiPath": "abi/TrackingToCustomsGateway.json",
       "sdkPath": "sdk/artifacts/contracts/TrackingToCustomsGateway.sol/TrackingToCustomsGateway.json"
