@@ -330,6 +330,32 @@ Stripe ni cuentas reales.
     conciliación cuadrada, y proveedor ausente sin la variable.
   - 4 unitarios en `demo.unit.test.js`.
 
+### Fase 7 · Webhooks salientes para los comercios — ✅ código hecho (2026-12-04)
+
+Objetivo: que el sistema del comercio se entere de lo que pasa en BEZ-Pay sin tener que consultar la API.
+
+- **Buzón transaccional** (`088_bezpay_event_outbox.sql`, `services/bezpay/events.js`):
+  - Quien cambia un estado escribe el evento con su misma transacción: si el cambio se deshace, no hay evento.
+  - Clave única por organización (`payment:<id>:<estado>`, `refund:<id>:<estado>`…): reprocesar un webhook de Stripe,
+    un barrido o una conciliación no repite eventos. Cada devolución parcial es un evento propio.
+  - Sin datos personales: identificadores, importes, estados y la referencia de pedido del comercio.
+- **Eventos:**
+  - `bezpay.payment.{succeeded, failed, expired, cancelled, refunded, disputed}`
+  - `bezpay.refund.{pending_approval, succeeded, failed, rejected}`
+  - `bezpay.settlement.{paid, failed}`
+  - `bezpay.reconciliation.exception`
+  - `bezpay.test` (sólo el botón «Probar»)
+- **Reparto** (`dispatchPending`, en el worker de BEZ-Pay): cada evento va a los webhooks activos de las apps de la
+  organización (`payment_webhooks`) suscritos a él, a un comodín (`bezpay.*`, `bezpay.payment.*`…) o a `*`.
+  El envío firmado (`X-BeZhas-Signature`), los reintentos y la cola de fallidos son los de `services/paymentWebhooks.js`,
+  que **sólo envía con `PAYMENTS_WEBHOOKS_ENABLED=true`**. Sin ella los eventos se guardan pero no salen.
+- **Panel del comercio** (pestaña «Webhooks»):
+  - Alta (sólo https a IPs públicas), prueba y baja para owner, admin y developer. El secreto se ve una sola vez.
+  - Lista de eventos con su estado de entrega y reenvío de los fallidos. También la ven financial y auditor.
+  - Rutas: `/webhooks`, `/webhooks/:id/{disable,test}`, `/events`, `/events/:id/redeliver` (OpenAPI 0.6.0).
+- **Tests:** 5 en `core.pg.test.js` (eventos únicos, reparto y firma, devoluciones, liquidación y excepción, rutas
+  del panel) y unitarios de `matchesEvent`, `normalizeEvents` y del cliente del panel.
+
 ### Fases posteriores (sólo con caso comercial y contrato)
 
 - **Antom** como segundo adaptador (Bizum, Pay by Bank, Alipay+) tras el alta comercial.

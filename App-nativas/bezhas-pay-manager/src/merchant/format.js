@@ -150,3 +150,57 @@ export function groupBalances(accounts = []) {
       accounts: list.slice().sort((x, y) => order.indexOf(x.code) - order.indexOf(y.code)),
     }));
 }
+
+// --- Webhooks salientes (Fase 7) ---------------------------------------------------------
+
+export const EVENT_LABELS = {
+  'bezpay.*': 'Todos los eventos de BEZ-Pay',
+  'bezpay.payment.*': 'Todos los de pagos',
+  'bezpay.refund.*': 'Todos los de devoluciones',
+  'bezpay.settlement.*': 'Todos los de liquidaciones',
+  'bezpay.payment.succeeded': 'Pago cobrado',
+  'bezpay.payment.failed': 'Pago fallido',
+  'bezpay.payment.expired': 'Pago caducado',
+  'bezpay.payment.cancelled': 'Pago cancelado',
+  'bezpay.payment.refunded': 'Pago devuelto (total o en parte)',
+  'bezpay.payment.disputed': 'Pago en disputa',
+  'bezpay.refund.pending_approval': 'Devolución esperando aprobación',
+  'bezpay.refund.succeeded': 'Devolución hecha',
+  'bezpay.refund.failed': 'Devolución fallida',
+  'bezpay.refund.rejected': 'Devolución rechazada',
+  'bezpay.settlement.paid': 'Liquidación pagada',
+  'bezpay.settlement.failed': 'Liquidación fallida',
+  'bezpay.reconciliation.exception': 'Excepción de conciliación',
+  'bezpay.test': 'Prueba',
+};
+
+/** Estado de entrega de un evento a partir de sus contadores. */
+export function deliveryState(ev) {
+  const d = ev?.deliveries || {};
+  if (!ev?.dispatchedAt) return 'queued';
+  if (!d.total) return 'no_hooks';
+  if (d.dead > 0) return 'dead';
+  if (d.pending > 0) return 'pending';
+  return 'delivered';
+}
+
+export const DELIVERY_LABELS = {
+  queued: 'En cola',
+  no_hooks: 'Sin webhooks',
+  dead: 'Fallido',
+  pending: 'Enviando',
+  delivered: 'Entregado',
+};
+
+export function deliveryTone(state) {
+  if (state === 'delivered') return 'ok';
+  if (state === 'dead') return 'bad';
+  if (state === 'pending' || state === 'queued') return 'warn';
+  return 'dim';
+}
+
+/** Lo que se envía al crear: comodín solo si está marcado, si no la lista concreta (vacía = todos). */
+export function selectedEvents(all, picked) {
+  if (picked.includes('bezpay.*')) return ['bezpay.*'];
+  return all.filter((e) => picked.includes(e));
+}

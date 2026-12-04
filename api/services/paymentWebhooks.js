@@ -37,6 +37,16 @@ function backoffMs(attempts) {
 }
 
 /**
+ * ¿Está suscrito un webhook a este evento? Vale el nombre exacto, «*» o un prefijo con
+ * comodín como «bezpay.*» (todos los eventos de BEZ-Pay) o «bezpay.payment.*».
+ */
+function matchesEvent(events, eventName) {
+    const list = Array.isArray(events) ? events : [];
+    return list.some((e) => e === eventName || e === '*'
+        || (typeof e === 'string' && e.endsWith('.*') && eventName.startsWith(e.slice(0, -1))));
+}
+
+/**
  * Enqueue an event for every active webhook of `appId` subscribed to it.
  * Returns the number of deliveries enqueued. Never throws on "no webhooks".
  */
@@ -46,10 +56,7 @@ async function emit(appId, eventName, data) {
          WHERE app_id = $1 AND is_active = TRUE`,
         [appId]
     );
-    const subscribed = hooks.filter((h) => {
-        const events = Array.isArray(h.events) ? h.events : [];
-        return events.includes(eventName) || events.includes('*');
-    });
+    const subscribed = hooks.filter((h) => matchesEvent(h.events, eventName));
     if (subscribed.length === 0) return 0;
 
     const payload = {
@@ -161,6 +168,7 @@ function generateSecret() {
 
 module.exports = {
     emit,
+    matchesEvent,
     processQueue,
     attemptDelivery,
     startDispatcher,

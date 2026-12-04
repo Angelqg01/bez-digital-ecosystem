@@ -19,6 +19,7 @@ const { BezPayError, ProviderError } = require('./errors');
 const { normalizeCurrency, validateAmountMinor, feeFromBps } = require('./money');
 const sm = require('./stateMachine');
 const ledger = require('./ledger');
+const events = require('./events');
 
 const OPEN_STATES = ['created', 'requires_action', 'processing', 'authorized', 'unknown'];
 
@@ -126,8 +127,9 @@ async function applyAttemptResult(attemptId, result) {
                  RETURNING *`,
                 [i.id, to, result.failureCode || null, result.expiresAt || null]
             )).rows[0];
-            // Asientos en la misma transacción que el cambio de estado.
+            // Asientos y evento para el comercio en la misma transacción que el cambio de estado.
             await ledger.recordTransition(c, i, intent);
+            await events.recordPaymentTransition(c, i, intent);
         } else if (result.expiresAt && !i.expires_at) {
             intent = (await c.query(
                 'UPDATE bezpay_payment_intents SET expires_at = $2, updated_at = NOW() WHERE id = $1 RETURNING *',
@@ -158,6 +160,7 @@ async function applyIntentStatus(intentId, to, { amountRefundedMinor, dispute } 
             [i.id, decision === 'apply', to, refunded]
         )).rows[0];
         await ledger.recordTransition(c, i, intent, dispute ? { disputeRef: dispute.ref, disputeAmountMinor: dispute.amountMinor } : {});
+        await events.recordPaymentTransition(c, i, intent);
         return { intent, applied: decision === 'apply' };
     });
 }

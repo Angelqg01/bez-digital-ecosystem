@@ -24,6 +24,7 @@ const db = require('../../db/pool');
 const logger = require('../../utils/logger');
 const securityAudit = require('../securityAudit');
 const { getAdapter, isAvailable } = require('./adapters');
+const events = require('./events');
 const { BezPayError } = require('./errors');
 const sm = require('./stateMachine');
 const ledger = require('./ledger');
@@ -143,6 +144,7 @@ async function upsertItem(c, account, runId, item) {
             item.netMinor, item.currency, item.occurredAt, item.payoutRef || null, item.status,
             item.exceptionCode || null, item.detail ? String(item.detail).slice(0, 500) : null]
     );
+    await events.recordReconciliationException(c, rows[0]);
     return rows[0];
 }
 
@@ -241,6 +243,7 @@ async function processPayout(account, runId, payout, adapter, stats) {
                 payout.arrivalDate, checkable ? t.linesNet : null, checkable ? t.bezpayNet : null, t.count]
         );
         const batch = rows[0];
+        await events.recordSettlement(c, batch);
         for (const l of lines) {
             if (l.category === 'payout') continue;
             await c.query(

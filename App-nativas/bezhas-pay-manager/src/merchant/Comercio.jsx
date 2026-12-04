@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Loader2, RefreshCw, Link2, Copy, X, Check, Undo2, ChevronLeft, AlertTriangle, Scale } from 'lucide-react';
+import { Loader2, RefreshCw, Link2, Copy, X, Check, Undo2, ChevronLeft, AlertTriangle, Scale, Webhook, Send } from 'lucide-react';
 import { useAuth, OrganizationBar } from '../../../_shared/BezhasAuthProvider.jsx';
 import { createMerchantApi, errorMessage, idempotencyKey } from './api.js';
 import {
   ACCOUNT_LABELS, CATEGORY_LABELS, CURRENCIES, EXCEPTION_LABELS, LINK_LABELS, PAYOUT_LABELS, RECON_LABELS,
   REFUND_LABELS, RUN_LABELS, STATUS_LABELS,
+  DELIVERY_LABELS, EVENT_LABELS, deliveryState, deliveryTone, selectedEvents,
   canDecideRefund, formatMinor, linkTone, groupBalances, parseToMinor, refundableMinor, settlementBalanced, sortAlerts, statusTone,
 } from './format.js';
 import './merchant.css';
@@ -18,6 +19,7 @@ const TABS = [
   ['enlaces', 'Enlaces de pago'],
   ['devoluciones', 'Devoluciones'],
   ['conciliacion', 'Conciliación'],
+  ['webhooks', 'Webhooks'],
 ];
 const fecha = (d) => (d ? new Date(d).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' }) : '—');
 
@@ -591,6 +593,175 @@ function Conciliacion({ api, canRun }) {
   );
 }
 
+function NuevoWebhook({ api, apps, events, onCreated }) {
+  const [url, setUrl] = useState('');
+  const [picked, setPicked] = useState(['bezpay.*']);
+  const [appId, setAppId] = useState(apps[0]?.id || '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const all = picked.includes('bezpay.*');
+  const toggle = (e) => setPicked((p) => (p.includes(e) ? p.filter((x) => x !== e) : [...p, e]));
+
+  const submit = async (ev) => {
+    ev.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await api.createWebhook({ url: url.trim(), events: selectedEvents(events, picked), appId: appId || undefined });
+      setUrl('');
+      onCreated(res);
+    } catch (e) { setError(e); }
+    setBusy(false);
+  };
+
+  return (
+    <form className="m-form" onSubmit={submit}>
+      <label>URL (https)
+        <input type="url" required placeholder="https://tu-tienda.example/webhooks/bezpay" value={url} onChange={(e) => setUrl(e.target.value)} />
+      </label>
+      {apps.length > 1 && (
+        <label>App (api-key) que lo recibe
+          <select value={appId} onChange={(e) => setAppId(e.target.value)}>
+            {apps.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+          </select>
+        </label>
+      )}
+      <fieldset className="m-events">
+        <legend className="m-dim">Eventos</legend>
+        <label className="m-check"><input type="checkbox" checked={all} onChange={() => toggle('bezpay.*')} /> {EVENT_LABELS['bezpay.*']}</label>
+        {!all && events.filter((e) => e !== 'bezpay.*').map((e) => (
+          <label key={e} className="m-check"><input type="checkbox" checked={picked.includes(e)} onChange={() => toggle(e)} /> {EVENT_LABELS[e] || e} <span className="m-mono">{e}</span></label>
+        ))}
+      </fieldset>
+      <ErrorBox error={error} />
+      <button type="submit" className="m-btn" disabled={busy || !url.trim() || picked.length === 0}>
+        {busy ? <Loader2 className="spin" size={14} /> : <Webhook size={14} />} Añadir webhook
+      </button>
+    </form>
+  );
+}
+
+function Webhooks({ api, canAdmin }) {
+  const [hooks, reloadHooks] = useLoad(() => api.webhooks(), [api]);
+  const [evs, reloadEvents] = useLoad(() => api.events({ limit: 50 }), [api]);
+  const [created, setCreated] = useState(null);
+  const [copied, setCopied] = useState(false);
+  const [openEv, setOpenEv] = useState(null);
+  const [busy, setBusy] = useState(null);
+  const [error, setError] = useState(null);
+  const [notice, setNotice] = useState('');
+
+  const reloadAll = () => { reloadHooks(); reloadEvents(); };
+  const act = async (key, fn, okMsg) => {
+    setBusy(key);
+    setError(null);
+    setNotice('');
+    try { await fn(); if (okMsg) setNotice(okMsg); } catch (e) { setError(e); }
+    setBusy(null);
+    reloadAll();
+  };
+  const copySecret = async () => {
+    try { await navigator.clipboard.writeText(created.secret); setCopied(true); } catch { setCopied(false); }
+  };
+
+  const data = hooks.data;
+  return (
+    <>
+      <section className="m-card">
+        <h3><Webhook size={16} /> Webhooks</h3>
+        <p className="m-dim">
+          BEZ-Pay avisa a tu sistema cuando se cobra, falla o se devuelve un pago, cuando se liquida al banco y cuando la conciliación encuentra algo raro.
+          Cada envío va firmado con <span className="m-mono">X-BeZhas-Signature</span> (HMAC-SHA256 del cuerpo con el secreto del webhook) y se reintenta si tu servidor no responde 2xx.
+        </p>
+        {data && !data.deliveryEnabled && (
+          <div className="m-alert m-alert-medium"><AlertTriangle size={14} /> El envío de webhooks está desactivado en este entorno: los eventos se guardan pero no salen.</div>
+        )}
+        <ErrorBox error={error || hooks.error} />
+        {notice && <p className="m-ok m-small">{notice}</p>}
+        {created && (
+          <div className="m-created" role="status">
+            <b>Webhook guardado.</b> Copia el secreto ahora: no se vuelve a mostrar (darlo de alta otra vez lo cambia).
+            <div className="m-row">
+              <span className="m-mono">{created.secret}</span>
+              <span className="m-actions">
+                <button type="button" className="m-link" onClick={copySecret}>{copied ? <Check size={14} /> : <Copy size={14} />} {copied ? 'Copiado' : 'Copiar'}</button>
+                <button type="button" className="m-link" onClick={() => { setCreated(null); setCopied(false); }}><X size={14} /> Cerrar</button>
+              </span>
+            </div>
+          </div>
+        )}
+        <table className="m-table">
+          <thead><tr><th>URL</th><th>Eventos</th><th>Últimos 7 días</th><th>Estado</th><th /></tr></thead>
+          <tbody>
+            {data?.data.map((h) => (
+              <tr key={h.id}>
+                <td className="m-url"><span className="m-mono">{h.url}</span>{data.apps.length > 1 && <><br /><span className="m-dim">{h.appName}</span></>}</td>
+                <td className="m-small">{h.events.map((e) => EVENT_LABELS[e] || e).join(', ')}</td>
+                <td className="m-small">
+                  {h.last7d ? <>{h.last7d.delivered} entregados{h.last7d.pending ? `, ${h.last7d.pending} enviando` : ''}{h.last7d.dead ? <span className="m-bad">, {h.last7d.dead} fallidos</span> : ''}</> : '—'}
+                  {h.lastHttpStatus ? <><br /><span className="m-dim">Última respuesta: HTTP {h.lastHttpStatus}</span></> : null}
+                </td>
+                <td>{h.active ? <span className="m-ok">Activo</span> : <span className="m-dim">Desactivado</span>}</td>
+                <td>
+                  {canAdmin && h.active && (
+                    <span className="m-actions">
+                      <button type="button" className="m-link" disabled={busy === `t${h.id}`} onClick={() => act(`t${h.id}`, () => api.testWebhook(h.id), 'Prueba encolada: llegará como evento bezpay.test.')}>
+                        <Send size={14} /> Probar
+                      </button>
+                      <button type="button" className="m-link" disabled={busy === `d${h.id}`} onClick={() => act(`d${h.id}`, () => api.disableWebhook(h.id), 'Webhook desactivado.')}>
+                        <X size={14} /> Desactivar
+                      </button>
+                    </span>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {data && data.data.length === 0 && <p className="m-dim">Aún no hay webhooks.</p>}
+        {canAdmin && data && (data.apps.length === 0
+          ? <p className="m-note">Para recibir webhooks la organización necesita una api-key de BeZhas (pestaña Desarrolladores de la plataforma).</p>
+          : <NuevoWebhook api={api} apps={data.apps} events={data.events} onCreated={(res) => { setCreated(res); reloadAll(); }} />)}
+        {!canAdmin && <p className="m-dim">Sólo quien tiene rol de propietario, administrador o desarrollador puede cambiar los webhooks.</p>}
+      </section>
+
+      <section className="m-card">
+        <div className="m-row">
+          <h3>Eventos recientes</h3>
+          <button type="button" className="m-link" onClick={reloadEvents}><RefreshCw size={14} /> Actualizar</button>
+        </div>
+        <ErrorBox error={evs.error} />
+        <table className="m-table">
+          <thead><tr><th>Fecha</th><th>Evento</th><th>Entrega</th><th /></tr></thead>
+          <tbody>
+            {evs.data?.data.map((ev) => {
+              const st = deliveryState(ev);
+              return (
+                <tr key={ev.id}>
+                  <td>{fecha(ev.createdAt)}</td>
+                  <td>
+                    <button type="button" className="m-link" onClick={() => setOpenEv(openEv === ev.id ? null : ev.id)}>{EVENT_LABELS[ev.name] || ev.name}</button>
+                    {openEv === ev.id && <pre className="m-mono m-pre">{JSON.stringify({ id: ev.id, event: ev.name, data: ev.data }, null, 2)}</pre>}
+                  </td>
+                  <td><span className={`m-badge m-${deliveryTone(st)}`}>{DELIVERY_LABELS[st]}</span>{ev.deliveries.total > 1 ? <span className="m-dim"> ×{ev.deliveries.total}</span> : null}</td>
+                  <td>
+                    {canAdmin && st === 'dead' && (
+                      <button type="button" className="m-link" disabled={busy === ev.id} onClick={() => act(ev.id, () => api.redeliverEvent(ev.id), 'Reenvío encolado.')}>
+                        <RefreshCw size={14} /> Reenviar
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        {evs.data && evs.data.data.length === 0 && <p className="m-dim">Todavía no hay eventos.</p>}
+      </section>
+    </>
+  );
+}
+
 export default function Comercio() {
   const { isAuthenticated, isLoading, apiBase, authHeaders, activeOrganization, openLoginModal, user } = useAuth();
   const [tab, setTab] = useState('resumen');
@@ -629,6 +800,9 @@ export default function Comercio() {
           {tab === 'conciliacion' && (['owner', 'admin', 'financial', 'auditor'].includes(role)
             ? <Conciliacion api={api} canRun={['owner', 'admin', 'financial'].includes(role)} />
             : <p className="m-dim">Tu rol en esta organización no da acceso a la conciliación.</p>)}
+          {tab === 'webhooks' && (['owner', 'admin', 'developer', 'financial', 'auditor'].includes(role)
+            ? <Webhooks api={api} canAdmin={['owner', 'admin', 'developer'].includes(role)} />
+            : <p className="m-dim">Tu rol en esta organización no da acceso a los webhooks.</p>)}
         </>
       )}
     </div>

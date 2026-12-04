@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: BEZ-Pay para comercios
-  version: 0.5.0
+  version: 0.6.0
   description: |
     Cobros de una organización a sus clientes mediante su cuenta conectada de Stripe (Connect,
     cargos directos). Autenticación con el JWT de BeZhas; la organización sale de la ruta y se
@@ -304,6 +304,63 @@ paths:
       parameters: [{ $ref: '#/components/parameters/OrgId' }, { name: settlementId, in: path, required: true, schema: { type: string, format: uuid } }]
       responses:
         '200': { description: OK }
+        '404': { $ref: '#/components/responses/Error' }
+  /{orgId}/bezpay/webhooks:
+    get:
+      summary: Webhooks de BEZ-Pay de las apps de la organización, con entregas de los últimos 7 días (owner, admin, developer, financial, auditor)
+      parameters: [{ $ref: '#/components/parameters/OrgId' }]
+      responses:
+        '200': { description: 'data (endpoints), apps, events permitidos y deliveryEnabled' }
+    post:
+      summary: Alta de un webhook (owner, admin, developer). Devuelve el secreto UNA vez; la misma URL rota el secreto y suma eventos
+      description: |
+        Sólo https e IPs públicas. Cada envío lleva X-BeZhas-Signature = sha256=<hex(HMAC-SHA256(secreto, cuerpo))>.
+        Cuerpo: { event, data: { eventId: bzev_<n>, organizationId, livemode, ... }, createdAt }.
+        Eventos: bezpay.payment.{succeeded,failed,expired,cancelled,refunded,disputed},
+        bezpay.refund.{pending_approval,succeeded,failed,rejected}, bezpay.settlement.{paid,failed},
+        bezpay.reconciliation.exception y los comodines bezpay.*, bezpay.payment.*, bezpay.refund.*, bezpay.settlement.*.
+      parameters: [{ $ref: '#/components/parameters/OrgId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url]
+              properties:
+                url: { type: string, format: uri, example: 'https://tienda.example/webhooks/bezpay' }
+                events: { type: array, maxItems: 20, items: { type: string }, default: ['bezpay.*'] }
+                appId: { type: string, description: 'Obligatorio si la organización tiene más de una app' }
+      responses:
+        '201': { description: 'endpoint, secret, signatureHeader, signatureFormat' }
+        '422': { $ref: '#/components/responses/Error' }
+  /{orgId}/bezpay/webhooks/{webhookId}/disable:
+    post:
+      summary: Desactiva un webhook (owner, admin, developer)
+      parameters: [{ $ref: '#/components/parameters/OrgId' }, { name: webhookId, in: path, required: true, schema: { type: integer } }]
+      responses:
+        '200': { description: OK }
+        '404': { $ref: '#/components/responses/Error' }
+  /{orgId}/bezpay/webhooks/{webhookId}/test:
+    post:
+      summary: Encola un evento bezpay.test sólo para ese webhook (owner, admin, developer)
+      parameters: [{ $ref: '#/components/parameters/OrgId' }, { name: webhookId, in: path, required: true, schema: { type: integer } }]
+      responses:
+        '202': { description: 'eventId, queued, deliveryEnabled' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /{orgId}/bezpay/events:
+    get:
+      summary: Eventos emitidos a la organización con su estado de entrega (owner, admin, developer, financial, auditor)
+      parameters: [{ $ref: '#/components/parameters/OrgId' }, { name: limit, in: query, schema: { type: integer, maximum: 100 } }, { name: name, in: query, schema: { type: string } }]
+      responses:
+        '200': { description: OK }
+  /{orgId}/bezpay/events/{eventId}/redeliver:
+    post:
+      summary: Vuelve a encolar los envíos fallidos (dead) de un evento (owner, admin, developer)
+      parameters: [{ $ref: '#/components/parameters/OrgId' }, { name: eventId, in: path, required: true, schema: { type: string, example: bzev_42 } }]
+      responses:
+        '200': { description: 'requeued' }
         '404': { $ref: '#/components/responses/Error' }
 components:
   securitySchemes:

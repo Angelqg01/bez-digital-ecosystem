@@ -53,6 +53,15 @@ export function createMerchantApi({ apiBase = '', orgId, authHeaders = () => ({}
     return encodeURIComponent(v);
   };
 
+  const hookId = (v) => {
+    if (!/^[1-9]\d{0,17}$/.test(String(v ?? ''))) throw new BezPayApiError('Identificador inválido', { status: 400, code: 'invalid_id' });
+    return String(v);
+  };
+  const eventRef = (v) => {
+    if (!/^bzev_[1-9]\d{0,17}$/.test(String(v ?? ''))) throw new BezPayApiError('Identificador inválido', { status: 400, code: 'invalid_id' });
+    return String(v);
+  };
+
   return {
     merchantAccount: async () => call('/merchant-account'),
     startOnboarding: async () => call('/merchant-account/onboarding', { method: 'POST' }),
@@ -78,6 +87,13 @@ export function createMerchantApi({ apiBase = '', orgId, authHeaders = () => ({}
     resolveItem: async (itemId, note) => call(`/reconciliation/items/${id(itemId)}/resolve`, { method: 'POST', body: { note } }),
     settlements: async ({ limit, cursor } = {}) => call(`/settlements${qs({ limit, cursor })}`),
     settlement: async (settlementId) => call(`/settlements/${id(settlementId)}`),
+    // Webhooks salientes (Fase 7). Los ids de webhook son enteros y los de evento «bzev_<n>».
+    webhooks: async () => call('/webhooks'),
+    createWebhook: async ({ url, events, appId }) => call('/webhooks', { method: 'POST', body: { url, events, appId } }),
+    disableWebhook: async (webhookId) => call(`/webhooks/${hookId(webhookId)}/disable`, { method: 'POST' }),
+    testWebhook: async (webhookId) => call(`/webhooks/${hookId(webhookId)}/test`, { method: 'POST' }),
+    events: async ({ limit, name } = {}) => call(`/events${qs({ limit, name })}`),
+    redeliverEvent: async (eventId) => call(`/events/${eventRef(eventId)}/redeliver`, { method: 'POST' }),
   };
 }
 
@@ -89,6 +105,10 @@ export function errorMessage(e) {
   if (e.code === 'merchant_not_ready') return 'Primero hay que activar la cuenta de cobro (pestaña Resumen).';
   if (e.code === 'not_draft') return 'El enlace ya no es un borrador.';
   if (e.code === 'reconciliation_running') return 'Ya hay una conciliación en marcha; espera a que termine.';
+  if (e.code === 'destination_not_allowed') return 'La URL no es válida: tiene que ser una dirección pública (no localhost ni redes privadas).';
+  if (e.code === 'invalid_url') return 'La URL del webhook tiene que empezar por https://';
+  if (e.code === 'no_app') return 'La organización no tiene ninguna api-key: créala en BeZhas para poder recibir webhooks.';
+  if (e.code === 'webhook_disabled') return 'El webhook está desactivado.';
   if (e.code === 'kyb_required') return 'La organización tiene que completar la verificación de empresa (KYB) en BeZhas.';
   return e.message || 'Error inesperado.';
 }

@@ -34,3 +34,25 @@ describe('BEZ-Pay proveedor demo — habilitación', () => {
         }
     });
 });
+
+describe('webhooks salientes — suscripción por evento', () => {
+    const { matchesEvent } = require('../../services/paymentWebhooks');
+    test('nombre exacto, «*» y comodín por prefijo', () => {
+        expect(matchesEvent(['bezpay.payment.succeeded'], 'bezpay.payment.succeeded')).toBe(true);
+        expect(matchesEvent(['*'], 'bezpay.refund.failed')).toBe(true);
+        expect(matchesEvent(['bezpay.*'], 'bezpay.settlement.paid')).toBe(true);
+        expect(matchesEvent(['bezpay.payment.*'], 'bezpay.refund.failed')).toBe(false);
+        expect(matchesEvent(['payment.settled'], 'bezpay.payment.succeeded')).toBe(false);
+        expect(matchesEvent(['bezpay.*'], 'bezpayx.algo')).toBe(false);
+        expect(matchesEvent(null, 'bezpay.test')).toBe(false);
+    });
+
+    test('el panel sólo admite eventos de BEZ-Pay', () => {
+        const { normalizeEvents } = require('../../services/bezpay/webhookEndpoints');
+        expect(normalizeEvents(undefined)).toEqual(['bezpay.*']);
+        expect(normalizeEvents(['bezpay.payment.succeeded', 'bezpay.payment.succeeded'])).toEqual(['bezpay.payment.succeeded']);
+        expect(() => normalizeEvents(['payment.settled'])).toThrow(/no válidos/);
+        expect(() => normalizeEvents(['*'])).toThrow(/no válidos/);
+        expect(() => normalizeEvents(['bezpay.test'])).toThrow(/no válidos/);
+    });
+});

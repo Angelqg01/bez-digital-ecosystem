@@ -42,3 +42,9 @@
 .m-alert-low { color: var(--bezhas-text-secondary); }
 .m-inline { flex-direction: row; align-items: center; flex-wrap: wrap; }
 .m-inline input { min-width: 180px; }
+.m-events { border: 0; display: flex; flex-direction: column; gap: .3rem; }
+.m-form .m-check { flex-direction: row; align-items: center; gap: .45rem; color: var(--bezhas-text); font-size: .85rem; }
+.m-check .m-mono { color: var(--bezhas-text-secondary); font-size: .72rem; }
+.m-pre { white-space: pre-wrap; background: var(--bezhas-surface-2); border-radius: var(--radius-md); padding: .5rem; margin-top: .4rem; max-width: 520px; }
+.m-url { min-width: 180px; } .m-url .m-mono { word-break: normal; overflow-wrap: anywhere; }
+@media (max-width: 640px) { .m-actions { flex-direction: column; align-items: flex-start; } }

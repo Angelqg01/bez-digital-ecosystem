@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseToMinor, formatMinor, refundableMinor, canDecideRefund, groupBalances, statusTone, sortAlerts, settlementBalanced, linkTone } from './format.js';
+import { parseToMinor, formatMinor, refundableMinor, canDecideRefund, groupBalances, statusTone, sortAlerts, settlementBalanced, linkTone, deliveryState, selectedEvents } from './format.js';
 import { createMerchantApi, errorMessage, BezPayApiError } from './api.js';
 
 const ORG = '11111111-2222-3333-4444-555555555555';
@@ -141,4 +141,33 @@ test('enlaces: un borrador se ve pendiente y se activa por su ruta', async () =>
   await createMerchantApi({ orgId: ORG, fetchImpl: f }).activateLink(PI);
   assert.equal(f.calls[0].url, `/api/organizations/${ORG}/bezpay/payment-links/${PI}/activate`);
   assert.equal(f.calls[0].init.method, 'POST');
+});
+
+test('webhooks: rutas, ids enteros y bzev_', async () => {
+  const calls = [];
+  const fetchImpl = async (url, opts) => { calls.push([url, opts.method]); return { ok: true, status: 200, json: async () => ({}) }; };
+  const api = createMerchantApi({ orgId: ORG, fetchImpl });
+  await api.webhooks();
+  await api.createWebhook({ url: 'https://x.example/h', events: ['bezpay.*'] });
+  await api.testWebhook(12);
+  await api.disableWebhook('12');
+  await api.events({ limit: 10 });
+  await api.redeliverEvent('bzev_7');
+  assert.deepEqual(calls.map(([u, m]) => `${m} ${u.replace(`/api/organizations/${ORG}/bezpay`, '')}`), [
+    'GET /webhooks', 'POST /webhooks', 'POST /webhooks/12/test', 'POST /webhooks/12/disable', 'GET /events?limit=10', 'POST /events/bzev_7/redeliver',
+  ]);
+  await assert.rejects(api.testWebhook('../x'), BezPayApiError);
+  await assert.rejects(api.redeliverEvent('7'), BezPayApiError);
+  await assert.rejects(api.disableWebhook(0), BezPayApiError);
+});
+
+test('deliveryState y selectedEvents', () => {
+  assert.equal(deliveryState({ dispatchedAt: null, deliveries: { total: 0 } }), 'queued');
+  assert.equal(deliveryState({ dispatchedAt: 'x', deliveries: { total: 0 } }), 'no_hooks');
+  assert.equal(deliveryState({ dispatchedAt: 'x', deliveries: { total: 2, delivered: 1, dead: 1 } }), 'dead');
+  assert.equal(deliveryState({ dispatchedAt: 'x', deliveries: { total: 1, pending: 1 } }), 'pending');
+  assert.equal(deliveryState({ dispatchedAt: 'x', deliveries: { total: 1, delivered: 1 } }), 'delivered');
+  const all = ['bezpay.*', 'bezpay.payment.succeeded', 'bezpay.refund.succeeded'];
+  assert.deepEqual(selectedEvents(all, ['bezpay.refund.succeeded', 'bezpay.*']), ['bezpay.*']);
+  assert.deepEqual(selectedEvents(all, ['bezpay.refund.succeeded', 'bezpay.payment.succeeded']), ['bezpay.payment.succeeded', 'bezpay.refund.succeeded']);
 });

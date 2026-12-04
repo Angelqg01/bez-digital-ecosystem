@@ -48,6 +48,8 @@ const refunds = require('../services/bezpay/refunds');
 const paymentLinks = require('../services/bezpay/paymentLinks');
 const { timeline } = require('../services/bezpay/timeline');
 const reconciliation = require('../services/bezpay/reconciliation');
+const bezpayEvents = require('../services/bezpay/events');
+const webhookEndpoints = require('../services/bezpay/webhookEndpoints');
 
 const router = Router();
 
@@ -57,6 +59,8 @@ const CANCELLERS = ['owner', 'admin', 'financial'];
 const ACCOUNT_ADMINS = ['owner', 'admin'];
 const BOOKKEEPERS = ['owner', 'admin', 'financial', 'auditor'];
 const REFUNDERS = ['owner', 'admin', 'financial'];
+const WEBHOOK_ADMINS = ['owner', 'admin', 'developer'];
+const EVENT_READERS = ['owner', 'admin', 'developer', 'financial', 'auditor'];
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CORR_RE = /^[A-Za-z0-9_-]{8,64}$/;
 
@@ -282,6 +286,38 @@ router.get(`${base}/settlements`, authenticateToken, requireOrgRole(...BOOKKEEPE
 router.get(`${base}/settlements/:settlementId`, authenticateToken, requireOrgRole(...BOOKKEEPERS), wrap(async (req, res) => {
     const settlement = await reconciliation.getSettlement({ organizationId: req.params.orgId, settlementId: uuidParam(req, 'settlementId', 'Liquidación') });
     res.json({ success: true, settlement });
+}));
+
+// --- Fase 7: webhooks salientes y eventos -------------------------------------------------
+
+router.get(`${base}/webhooks`, authenticateToken, requireOrgRole(...EVENT_READERS), wrap(async (req, res) => {
+    res.json({ success: true, ...(await webhookEndpoints.listEndpoints({ organizationId: req.params.orgId })) });
+}));
+
+router.post(`${base}/webhooks`, authenticateToken, requireOrgRole(...WEBHOOK_ADMINS), wrap(async (req, res) => {
+    const out = await webhookEndpoints.createEndpoint({ organizationId: req.params.orgId, userId: req.user.userId, input: req.body || {} });
+    res.set('Cache-Control', 'no-store');
+    res.status(201).json({ success: true, ...out });
+}));
+
+router.post(`${base}/webhooks/:webhookId/disable`, authenticateToken, requireOrgRole(...WEBHOOK_ADMINS), wrap(async (req, res) => {
+    const endpoint = await webhookEndpoints.disableEndpoint({ organizationId: req.params.orgId, userId: req.user.userId, webhookId: req.params.webhookId });
+    res.json({ success: true, endpoint });
+}));
+
+router.post(`${base}/webhooks/:webhookId/test`, authenticateToken, requireOrgRole(...WEBHOOK_ADMINS), wrap(async (req, res) => {
+    const out = await webhookEndpoints.sendTest({ organizationId: req.params.orgId, userId: req.user.userId, webhookId: req.params.webhookId });
+    res.status(202).json({ success: true, ...out });
+}));
+
+router.get(`${base}/events`, authenticateToken, requireOrgRole(...EVENT_READERS), wrap(async (req, res) => {
+    res.json({ success: true, ...(await bezpayEvents.listEvents({ organizationId: req.params.orgId, limit: req.query.limit, name: req.query.name })) });
+}));
+
+router.post(`${base}/events/:eventId/redeliver`, authenticateToken, requireOrgRole(...WEBHOOK_ADMINS), wrap(async (req, res) => {
+    const out = await bezpayEvents.redeliverEvent({ organizationId: req.params.orgId, eventId: req.params.eventId });
+    if (!out) throw new BezPayError('not_found', 'Evento no encontrado', { status: 404 });
+    res.json({ success: true, ...out });
 }));
 
 module.exports = router;

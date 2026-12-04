@@ -23,6 +23,7 @@ const { getAdapter } = require('./adapters');
 const { BezPayError, ProviderError } = require('./errors');
 const { validateAmountMinor } = require('./money');
 const intents = require('./intents');
+const events = require('./events');
 
 const REFUNDABLE = ['succeeded', 'partially_refunded'];
 const IN_FLIGHT = ['pending_approval', 'requested', 'pending', 'unknown'];
@@ -81,13 +82,16 @@ async function syncIntentRefunds(intentId) {
 }
 
 async function setRefund(id, fields) {
-    const { rows } = await db.query(
-        `UPDATE bezpay_refunds
-         SET status = $2, provider_ref = COALESCE(provider_ref, $3), failure_code = COALESCE($4, failure_code), updated_at = NOW()
-         WHERE id = $1 RETURNING *`,
-        [id, fields.status, fields.providerRef || null, fields.failureCode || null]
-    );
-    return rows[0];
+    return intents.withTransaction(async (c) => {
+        const { rows } = await c.query(
+            `UPDATE bezpay_refunds
+             SET status = $2, provider_ref = COALESCE(provider_ref, $3), failure_code = COALESCE($4, failure_code), updated_at = NOW()
+             WHERE id = $1 RETURNING *`,
+            [id, fields.status, fields.providerRef || null, fields.failureCode || null]
+        );
+        if (rows[0]) await events.recordRefund(c, rows[0]);
+        return rows[0];
+    });
 }
 
 /** Llama al PSP. Sólo para devoluciones 'requested' o 'unknown'. */
@@ -155,7 +159,7 @@ async function requestRefund({ organizationId, userId, intentId, input = {}, for
         if (amountMinor > available) {
             throw new BezPayError('amount_exceeds_refundable', `Sólo quedan ${Math.max(available, 0)} unidades por devolver`, { status: 422 });
         }
-        return (await c.query(
+        const row = (await c.query(
             `INSERT INTO bezpay_refunds
                  (id, organization_id, payment_intent_id, amount_minor, currency, status, reason, requested_by, provider_idempotency_key)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
@@ -163,6 +167,8 @@ async function requestRefund({ organizationId, userId, intentId, input = {}, for
             [refundId, organizationId, i.id, amountMinor, i.currency, needsApproval ? 'pending_approval' : 'requested', reason,
                 String(userId), `bezpay_ref_${refundId}`]
         )).rows[0];
+        await events.recordRefund(c, row);
+        return row;
     });
     await audit('bezpay.refund.requested', userId, refund, { needsApproval, forceApproval, threshold: approvalThreshold() });
     if (needsApproval) return publicRefund(refund);
@@ -187,10 +193,12 @@ async function decide({ organizationId, userId, refundId, decision, note }) {
              VALUES ($1, 'refund', $2, $3, $4, $5, $6)`,
             [organizationId, r.id, r.requested_by, String(userId), decision, note ? String(note).slice(0, 300) : null]
         );
-        return (await c.query(
+        const row = (await c.query(
             'UPDATE bezpay_refunds SET status = $2, updated_at = NOW() WHERE id = $1 RETURNING *',
             [r.id, decision === 'approved' ? 'requested' : 'rejected']
         )).rows[0];
+        await events.recordRefund(c, row);
+        return row;
     });
     await audit(`bezpay.refund.${decision}`, userId, refund, { requestedBy: refund.requested_by });
     if (decision === 'rejected') return publicRefund(refund);
