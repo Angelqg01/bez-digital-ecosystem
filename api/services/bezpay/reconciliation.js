@@ -23,7 +23,7 @@
 const db = require('../../db/pool');
 const logger = require('../../utils/logger');
 const securityAudit = require('../securityAudit');
-const { getAdapter } = require('./adapters');
+const { getAdapter, isAvailable } = require('./adapters');
 const { BezPayError } = require('./errors');
 const sm = require('./stateMachine');
 const ledger = require('./ledger');
@@ -440,6 +440,8 @@ async function runDaily() {
         );
         const runs = [];
         for (const account of accounts) {
+            // Una cuenta del proveedor demo en un entorno sin demo no se concilia (no es un fallo).
+            if (!isAvailable(account.provider)) continue;
             try {
                 runs.push(await runAccount(account, { trigger: 'schedule' }));
             } catch (err) {

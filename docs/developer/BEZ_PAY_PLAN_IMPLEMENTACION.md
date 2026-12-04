@@ -290,6 +290,46 @@ Variables nuevas: `BEZPAY_REFUND_APPROVAL_THRESHOLD_MINOR`, `BEZPAY_LINK_MAX_OPE
 - Decidir si entran en el consentimiento OAuth.
 - Aplicar 086 con el flujo de despliegue.
 
+### Fase 6 · Cuenta demo de desarrollo — ✅ hecha en local (2026-12-04)
+
+Objetivo: ver y desarrollar toda la app desde dentro, con una sesión de admin y BEZ-Pay con datos, sin claves de
+Stripe ni cuentas reales.
+
+- **Proveedor `demo`** (`services/bezpay/adapters/demo.js`, migración `087_bezpay_demo_provider.sql`):
+  - Cumple el mismo contrato que Stripe Connect: cuentas, pagos idempotentes por clave, devoluciones, movimientos
+    de saldo y liquidaciones.
+  - Guarda su estado en `bezpay_demo_psp_objects`, así que sobrevive a reinicios. En producción la tabla queda vacía.
+  - La comisión del PSP es simulada (1,5 % + 0,25 €) y todo va con `livemode=false`.
+  - **Sólo existe con `BEZPAY_DEMO_ENABLED=true`**. Nunca en Cloud Run (`K_SERVICE`) ni con `BEZPAY_ALLOW_LIVE`.
+    Fuera de eso, `getAdapter('demo')` falla y la conciliación diaria salta esas cuentas.
+- **Checkout demo** (`routes/bezpay-demo.js`, `/api/bezpay/demo/checkout/:ref`):
+  - Una página con «Pagar (simulado)» y «Rechazar tarjeta». No pide datos de tarjeta.
+  - Tras decidir, BEZ-Pay consulta el estado al proveedor, como haría con Stripe.
+  - Se monta antes de CORS: es un `<form>` propio y el navegador lo envía con `Origin: null`.
+- **Cambios en el núcleo:**
+  - `getMerchantAccount(org)` sin proveedor devuelve la cuenta que tenga la organización (Stripe primero), y el
+    alta reutiliza la existente.
+  - Las `returnUrl` `http://localhost` se admiten también con la demo activa.
+- **Cuenta demo** (`scripts/dev/bezpay-demo.sh create | reset | info | inject`; sólo con la API local):
+  - La persona `dev-demo@example.test` tiene rol admin, plan `enterprise_vip` y es owner de «BeZhas Demo Dev»,
+    con KYB simulado.
+  - Tiene una api-key con scopes `token`, `contracts`, `wallet`, `bezpay.read` y `bezpay.prepare`, para probar el MCP.
+  - Datos de BEZ-Pay sembrados:
+    - 8 pagos: cobrados, fallido, abierto y cancelado.
+    - Una devolución hecha y otra pendiente de segunda aprobación.
+    - Una liquidación al banco.
+    - Una conciliación con una excepción `amount_mismatch` y un movimiento ajeno a BEZ-Pay.
+    - Enlaces de pago: activo, borrador de agente y desactivado.
+  - Cada `create` genera contraseña y api-key nuevas en `~/.bezhas-dev-demo.json` (600). Nunca se imprimen.
+  - `reset` **archiva** la organización y crea otra: el libro contable no admite borrados.
+- **Local:**
+  - `docker-compose.yml` activa la demo con `BEZPAY_DEMO_ENABLED`, `BEZPAY_DEMO_API_URL` y `BEZPAY_PUBLIC_URL`.
+  - Vite del panel reenvía `^/c/bzl_` a la API, para abrir los enlaces de pago en `http://localhost:3017/c/…`.
+- **Tests:**
+  - 6 en `core.pg.test.js`: alta, checkout pagado y rechazado, idempotencia, de devolución a liquidación y
+    conciliación cuadrada, y proveedor ausente sin la variable.
+  - 4 unitarios en `demo.unit.test.js`.
+
 ### Fases posteriores (sólo con caso comercial y contrato)
 
 - **Antom** como segundo adaptador (Bizum, Pay by Bank, Alipay+) tras el alta comercial.

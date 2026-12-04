@@ -175,6 +175,11 @@ app.use(helmet({
 // Chat público de la web y las SubApps: lleva su propio CORS abierto y por eso va
 // ANTES del CORS global, que cortaría el preflight de los orígenes *.run.app.
 app.use('/api/public-chat', require('./routes/public-chat'));
+// Checkout del proveedor demo de BEZ-Pay: sólo en local (BEZPAY_DEMO_ENABLED, nunca en Cloud Run). Va antes de
+// CORS porque es una página propia con un <form>: el navegador envía el POST con Origin: null (referrer no-referrer).
+if (require('./services/bezpay/adapters/demo').isDemoEnabled()) {
+  app.use('/api/bezpay/demo', require('./routes/bezpay-demo'));
+}
 
 // ── CORS: quién puede llamar a esta API desde un navegador ──
 // La lógica vive en config/cors.js para poder testearla sin arrancar la app.
@@ -935,7 +940,8 @@ async function startServer() {
     gcpLogger.info('[STARTUP] Liquidador de compras con tarjeta arrancado');
   }
   // BEZ-Pay comercios: inbox de webhooks y barrido de pagos sin confirmar.
-  if (process.env.STRIPE_SECRET_KEY && require('./services/bezpay/inbox').start()) {
+  if ((process.env.STRIPE_SECRET_KEY || require('./services/bezpay/adapters/demo').isDemoEnabled())
+      && require('./services/bezpay/inbox').start()) {
     gcpLogger.info('[STARTUP] Worker de BEZ-Pay arrancado');
   }
   // Claves privadas en este proceso: fuera las que no hacen falta y las que

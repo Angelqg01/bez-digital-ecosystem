@@ -26,7 +26,9 @@ function validateReturnUrl(raw) {
     let u;
     try { u = new URL(String(raw)); } catch { throw new BezPayError('invalid_return_url', 'returnUrl no es una URL válida', { status: 422 }); }
     const local = ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname);
-    const ok = u.protocol === 'https:' || (u.protocol === 'http:' && local && process.env.NODE_ENV !== 'production');
+    // http://localhost sólo fuera de producción o con la cuenta demo en local (BEZPAY_DEMO_ENABLED, nunca en Cloud Run).
+    const devLocal = process.env.NODE_ENV !== 'production' || require('./adapters/demo').isDemoEnabled();
+    const ok = u.protocol === 'https:' || (u.protocol === 'http:' && local && devLocal);
     if (!ok || String(raw).length > 2000 || u.username || u.password) {
         throw new BezPayError('invalid_return_url', 'returnUrl debe ser https', { status: 422 });
     }

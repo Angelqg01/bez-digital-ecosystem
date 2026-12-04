@@ -38,7 +38,7 @@ maybe('BEZ-Pay núcleo (Postgres real)', () => {
         process.env.BEZPAY_REQUIRE_KYB = 'true';
         process.env.BEZPAY_PUBLIC_CHECKOUT_LIMIT = '1000';
         db = require('../../db/pool');
-        await db.query('DROP TABLE IF EXISTS bezpay_webhook_rejections, bezpay_settlement_lines, bezpay_settlement_batches, bezpay_reconciliation_items, bezpay_reconciliation_runs, security_audit_log, bezpay_approvals, bezpay_payment_links, bezpay_journal_lines, bezpay_journal_entries, bezpay_ledger_accounts, bezpay_disputes, bezpay_refunds, bezpay_idempotency_keys, bezpay_provider_events, bezpay_payment_attempts, bezpay_payment_intents, bezpay_merchant_accounts, organization_members, organizations CASCADE');
+        await db.query('DROP TABLE IF EXISTS bezpay_demo_psp_objects, bezpay_webhook_rejections, bezpay_settlement_lines, bezpay_settlement_batches, bezpay_reconciliation_items, bezpay_reconciliation_runs, security_audit_log, bezpay_approvals, bezpay_payment_links, bezpay_journal_lines, bezpay_journal_entries, bezpay_ledger_accounts, bezpay_disputes, bezpay_refunds, bezpay_idempotency_keys, bezpay_provider_events, bezpay_payment_attempts, bezpay_payment_intents, bezpay_merchant_accounts, organization_members, organizations CASCADE');
         await db.query(`CREATE TABLE organizations (
             id UUID PRIMARY KEY DEFAULT gen_random_uuid(), name TEXT NOT NULL,
             verification_status VARCHAR(20) NOT NULL DEFAULT 'verified', legacy_enterprise_id UUID,
@@ -51,6 +51,7 @@ maybe('BEZ-Pay núcleo (Postgres real)', () => {
         await db.query(fs.readFileSync(path.join(__dirname, '../../db/migrations/084_bezpay_links_refunds.sql'), 'utf8'));
         await db.query(fs.readFileSync(path.join(__dirname, '../../db/migrations/085_bezpay_reconciliation.sql'), 'utf8'));
         await db.query(fs.readFileSync(path.join(__dirname, '../../db/migrations/086_bezpay_mcp_drafts.sql'), 'utf8'));
+        await db.query(fs.readFileSync(path.join(__dirname, '../../db/migrations/087_bezpay_demo_provider.sql'), 'utf8'));
         await db.query(`CREATE TABLE security_audit_log (
             seq BIGINT PRIMARY KEY, prev_hash CHAR(66) NOT NULL, hash CHAR(66) NOT NULL UNIQUE, occurred_at TIMESTAMPTZ NOT NULL,
             app_id TEXT, agent_id VARCHAR(64), actor VARCHAR(120), event_type VARCHAR(60) NOT NULL, intent_id UUID, payload JSONB)`);
@@ -72,7 +73,7 @@ maybe('BEZ-Pay núcleo (Postgres real)', () => {
     beforeEach(async () => {
         fake = require('../../services/bezpay/adapters/fake').createFakeAdapter();
         adapters.setAdapterForTests('stripe_connect', fake);
-        await db.query('TRUNCATE bezpay_webhook_rejections, bezpay_settlement_lines, bezpay_settlement_batches, bezpay_reconciliation_items, bezpay_reconciliation_runs, security_audit_log, bezpay_approvals, bezpay_journal_lines, bezpay_journal_entries, bezpay_ledger_accounts, bezpay_disputes, bezpay_refunds, bezpay_idempotency_keys, bezpay_provider_events, bezpay_payment_attempts, bezpay_payment_intents, bezpay_payment_links, bezpay_merchant_accounts, organization_members, organizations CASCADE');
+        await db.query('TRUNCATE bezpay_demo_psp_objects, bezpay_webhook_rejections, bezpay_settlement_lines, bezpay_settlement_batches, bezpay_reconciliation_items, bezpay_reconciliation_runs, security_audit_log, bezpay_approvals, bezpay_journal_lines, bezpay_journal_entries, bezpay_ledger_accounts, bezpay_disputes, bezpay_refunds, bezpay_idempotency_keys, bezpay_provider_events, bezpay_payment_attempts, bezpay_payment_intents, bezpay_payment_links, bezpay_merchant_accounts, organization_members, organizations CASCADE');
         orgA = (await db.query(`INSERT INTO organizations (name) VALUES ('Tienda A') RETURNING id`)).rows[0].id;
         orgB = (await db.query(`INSERT INTO organizations (name) VALUES ('Tienda B') RETURNING id`)).rows[0].id;
         await db.query(`INSERT INTO organization_members (organization_id, user_id, role) VALUES
@@ -958,6 +959,118 @@ maybe('BEZ-Pay núcleo (Postgres real)', () => {
             expect(names(['bezpay.read'])).toEqual(['bezpay_get_payment_status', 'bezpay_list_transactions', 'bezpay_get_reconciliation_status', 'bezpay_list_settlements']);
             expect(names(['bezpay.read', 'bezpay.prepare'])).toHaveLength(6);
             expect(names(['bezpay.read', 'bezpay.prepare']).some((n) => /execute|approve/.test(n))).toBe(false);
+        });
+    });
+
+    describe('Fase 6: proveedor demo y cuenta demo de desarrollo', () => {
+        let demoApp; let orgC;
+        const prev = {};
+        beforeAll(() => {
+            for (const k of ['BEZPAY_DEMO_ENABLED', 'K_SERVICE', 'BEZPAY_ALLOW_LIVE', 'BEZPAY_PUBLIC_URL']) prev[k] = process.env[k];
+            process.env.BEZPAY_DEMO_ENABLED = 'true';
+            delete process.env.K_SERVICE;
+            delete process.env.BEZPAY_ALLOW_LIVE;
+            process.env.BEZPAY_PUBLIC_URL = 'http://localhost:3017';
+            const express = require('express');
+            demoApp = express();
+            demoApp.use('/api/bezpay/demo', require('../../routes/bezpay-demo'));
+        });
+        afterAll(() => {
+            for (const [k, v] of Object.entries(prev)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+        });
+        beforeEach(async () => {
+            orgC = (await db.query(`INSERT INTO organizations (name) VALUES ('Demo Dev') RETURNING id`)).rows[0].id;
+            await db.query(`INSERT INTO organization_members (organization_id, user_id, role) VALUES ($1, 'dev-demo', 'owner'), ($1, 'dev-fin', 'financial')`, [orgC]);
+            const ma = require('../../services/bezpay/merchantAccounts');
+            await ma.startOnboarding({ organizationId: orgC, provider: 'demo' });
+            await ma.syncMerchantAccount(orgC);
+        });
+
+        const demo = () => adapters.getAdapter('demo');
+        const createC = (over = {}) => intents.createIntent({ organizationId: orgC, userId: 'dev-demo',
+            input: { amountMinor: 10000, currency: 'EUR', returnUrl: 'http://localhost:3017/c/vuelta', orderRef: 'D-1', ...over } });
+        const checkout = (ref, outcome) => request(demoApp).post(`/api/bezpay/demo/checkout/${ref}`).type('form').send({ outcome });
+
+        test('alta: la cuenta demo queda activa y getMerchantAccount la encuentra sin decir el proveedor', async () => {
+            const ma = require('../../services/bezpay/merchantAccounts');
+            const row = await ma.getMerchantAccount(orgC);
+            expect(row).toMatchObject({ provider: 'demo', status: 'active', charges_enabled: true, livemode: false });
+            // Un segundo alta reutiliza la misma cuenta, no crea una de Stripe.
+            const again = await ma.startOnboarding({ organizationId: orgC });
+            expect(again.account.provider).toBe('demo');
+            expect((await db.query('SELECT COUNT(*)::int AS n FROM bezpay_merchant_accounts WHERE organization_id = $1', [orgC])).rows[0].n).toBe(1);
+        });
+
+        test('checkout demo: pagar → cobrado una vez, con comisión simulada y movimiento de saldo', async () => {
+            const pi = await createC();
+            expect(pi.checkoutUrl).toMatch(/\/api\/bezpay\/demo\/checkout\/demo_cs_[a-f0-9]{24}$/);
+            const ref = pi.checkoutUrl.split('/').pop();
+            const page = await request(demoApp).get(`/api/bezpay/demo/checkout/${ref}`);
+            expect(page.status).toBe(200);
+            expect(page.text).toContain('ENTORNO DE DEMOSTRACIÓN');
+            expect(page.headers['content-security-policy']).toContain("frame-ancestors 'none'");
+
+            const r = await checkout(ref, 'pay');
+            expect(r.status).toBe(200);
+            expect(r.text).toContain('Pago simulado completado');
+            expect((await intents.getIntent({ organizationId: orgC, intentId: pi.id })).status).toBe('succeeded');
+            // Repetir el POST no cobra otra vez.
+            await checkout(ref, 'pay');
+            const txns = (await demo().listBalanceTransactions({ accountRef: (await db.query("SELECT provider_account_ref r FROM bezpay_merchant_accounts WHERE organization_id = $1", [orgC])).rows[0].r })).data;
+            expect(txns).toHaveLength(1);
+            const { pspFee } = require('../../services/bezpay/adapters/demo');
+            expect(txns[0]).toMatchObject({ category: 'charge', amountMinor: 10000, feeMinor: pspFee(10000), netMinor: 10000 - pspFee(10000) });
+        });
+
+        test('checkout demo: rechazar → fallido; sesión desconocida → 404', async () => {
+            const pi = await createC();
+            const ref = pi.checkoutUrl.split('/').pop();
+            await checkout(ref, 'decline');
+            expect((await intents.getIntent({ organizationId: orgC, intentId: pi.id })).status).toBe('failed');
+            const nf = await request(demoApp).get(`/api/bezpay/demo/checkout/demo_cs_${'0'.repeat(24)}`);
+            expect(nf.status).toBe(404);
+        });
+
+        test('createPayment es idempotente por clave, como Stripe', async () => {
+            const input = { idempotencyKey: 'k-1', accountRef: 'demo_acct_x', amountMinor: 500, currency: 'EUR', applicationFeeMinor: 0 };
+            const a = await demo().createPayment(input);
+            const b = await demo().createPayment(input);
+            expect(b.providerRef).toBe(a.providerRef);
+        });
+
+        test('devolución, liquidación y conciliación cuadran de punta a punta', async () => {
+            const refunds = require('../../services/bezpay/refunds');
+            const reconciliation = require('../../services/bezpay/reconciliation');
+            const pi = await createC();
+            await checkout(pi.checkoutUrl.split('/').pop(), 'pay');
+            const rf = await refunds.requestRefund({ organizationId: orgC, userId: 'dev-fin', intentId: pi.id, input: { amountMinor: 2500, reason: 'parcial' } });
+            expect((await db.query('SELECT status FROM bezpay_refunds WHERE id = $1', [rf.id])).rows[0].status).toBe('succeeded');
+            expect((await intents.getIntent({ organizationId: orgC, intentId: pi.id })).status).toBe('partially_refunded');
+
+            const acct = (await db.query('SELECT provider_account_ref r FROM bezpay_merchant_accounts WHERE organization_id = $1', [orgC])).rows[0].r;
+            const po = await demo().createPayout(acct);
+            const { pspFee } = require('../../services/bezpay/adapters/demo');
+            expect(po.amountMinor).toBe(10000 - pspFee(10000) - 2500);
+
+            const run = await reconciliation.runManual({ organizationId: orgC, userId: 'dev-fin', windowDays: 2 });
+            expect(run).toMatchObject({ status: 'completed', itemsExceptions: 0 });
+            const s = (await reconciliation.listSettlements({ organizationId: orgC })).data[0];
+            expect(s).toMatchObject({ amountMinor: po.amountMinor, linesNetMinor: po.amountMinor, bezpayNetMinor: po.amountMinor });
+        });
+
+        test('sin BEZPAY_DEMO_ENABLED (o en Cloud Run) el proveedor demo no existe y la ronda diaria lo salta', async () => {
+            const reconciliation = require('../../services/bezpay/reconciliation');
+            process.env.K_SERVICE = 'bezhas-api';
+            try {
+                expect(adapters.isAvailable('demo')).toBe(false);
+                expect(() => adapters.getAdapter('demo')).toThrow(/no disponible/);
+                reconciliation._resetScheduleForTests();
+                const out = await reconciliation.runDaily();
+                expect(out.runs.every((r) => r.organizationId !== orgC)).toBe(true);
+                expect((await db.query('SELECT COUNT(*)::int AS n FROM bezpay_reconciliation_runs WHERE organization_id = $1', [orgC])).rows[0].n).toBe(0);
+            } finally {
+                delete process.env.K_SERVICE;
+            }
         });
     });
 });

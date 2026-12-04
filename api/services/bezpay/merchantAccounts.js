@@ -36,11 +36,18 @@ function publicAccount(row) {
     };
 }
 
-async function getMerchantAccount(organizationId, provider = DEFAULT_PROVIDER, { query = db.query } = {}) {
-    const { rows } = await query(
-        'SELECT * FROM bezpay_merchant_accounts WHERE organization_id = $1 AND provider = $2',
-        [organizationId, provider]
-    );
+/**
+ * Cuenta de cobro de una organización. Sin proveedor explícito devuelve la que tenga
+ * (Stripe Connect primero; la del proveedor demo en la cuenta demo de desarrollo).
+ */
+async function getMerchantAccount(organizationId, provider = null, { query = db.query } = {}) {
+    const { rows } = provider
+        ? await query('SELECT * FROM bezpay_merchant_accounts WHERE organization_id = $1 AND provider = $2', [organizationId, provider])
+        : await query(
+            `SELECT * FROM bezpay_merchant_accounts WHERE organization_id = $1
+             ORDER BY (provider = $2) DESC, created_at LIMIT 1`,
+            [organizationId, DEFAULT_PROVIDER]
+        );
     return rows[0] || null;
 }
 
@@ -62,15 +69,17 @@ async function saveAccountState(row, a, { query = db.query, forceStatus } = {}) 
  * Crea (si no existe) la cuenta conectada y devuelve el enlace de onboarding de Stripe.
  * Las URLs de vuelta las fija BeZhas, nunca el cliente (evita redirecciones abiertas).
  */
-async function startOnboarding({ organizationId, email, provider = DEFAULT_PROVIDER }, { query = db.query } = {}) {
+async function startOnboarding({ organizationId, email, provider: wanted }, { query = db.query } = {}) {
     const org = await query('SELECT id, verification_status FROM organizations WHERE id = $1', [organizationId]);
     if (!org.rows.length) throw new BezPayError('organization_not_found', 'Organización no encontrada', { status: 404 });
     if (process.env.BEZPAY_REQUIRE_KYB !== 'false' && org.rows[0].verification_status !== 'verified') {
         throw new BezPayError('kyb_required', 'La organización debe completar la verificación KYB de BeZhas antes de cobrar', { status: 409 });
     }
 
+    // Si la organización ya tiene cuenta (de cualquier proveedor), se sigue con esa.
+    let row = await getMerchantAccount(organizationId, wanted || null, { query });
+    const provider = row ? row.provider : (wanted || DEFAULT_PROVIDER);
     const adapter = getAdapter(provider);
-    let row = await getMerchantAccount(organizationId, provider, { query });
     if (row && row.status === 'disabled') {
         throw new BezPayError('merchant_disabled', 'La cuenta de cobro de esta organización está desactivada', { status: 409 });
     }
@@ -98,10 +107,10 @@ async function startOnboarding({ organizationId, email, provider = DEFAULT_PROVI
 }
 
 /** Relee la cuenta en el PSP (consulta autenticada) y guarda su estado. */
-async function syncMerchantAccount(organizationId, provider = DEFAULT_PROVIDER, { query = db.query } = {}) {
+async function syncMerchantAccount(organizationId, provider = null, { query = db.query } = {}) {
     const row = await getMerchantAccount(organizationId, provider, { query });
     if (!row) return null;
-    const a = await getAdapter(provider).getAccount({ accountRef: row.provider_account_ref });
+    const a = await getAdapter(row.provider).getAccount({ accountRef: row.provider_account_ref });
     return saveAccountState(row, a, { query });
 }
 

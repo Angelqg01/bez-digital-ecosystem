@@ -15,6 +15,11 @@ node scripts/dex-keeper.js --dry-run   # ejemplo de CLI de scripts/
 Los tests de `__tests__/integration/` se **saltan** sin base: `KNOWLEDGE_TEST_PG_URL`,
 `OPERANT_TEST_PG_URL`. Necesitan un Postgres con las migraciones; nunca apuntarlos a producción.
 
+**Cuenta demo de desarrollo** (sólo con la API local en Docker): `../scripts/dev/bezpay-demo.sh create`. Crea una
+persona admin con plan enterprise_vip, dueña de «BeZhas Demo Dev». BEZ-Pay va sobre el proveedor simulado `demo`, con
+datos de ejemplo, y se crea una api-key con los scopes `bezpay.*`. Las credenciales quedan en `~/.bezhas-dev-demo.json`.
+`inject` da el JavaScript de sesión para el panel. Detalle: `../docs/developer/BEZ_PAY_PLAN_IMPLEMENTACION.md`, Fase 6.
+
 ## Una sola fuente de verdad (no copiar estos valores)
 
 | Qué | Dónde |
@@ -52,7 +57,7 @@ Si cambia un precio, falla `__tests__/config/operant-pricing-docs.test.js` hasta
 
 ## Trampas
 
-- **Migraciones:** la siguiente es la 087. Hay números repetidos (002, 008, 074): inofensivos y **no se renombran** (el runner
+- **Migraciones:** la siguiente es la 088. Hay números repetidos (002, 008, 074): inofensivos y **no se renombran** (el runner
   registra el nombre del fichero: renombrar = volver a ejecutarla en producción). Un test impide añadir más.
   No lanzarlas contra producción fuera del flujo de despliegue.
 - **Imagen Docker local** (servicio `bezhas-api`): antes de construirla hay que copiar `agent-lib/` y

@@ -171,6 +171,12 @@ services:
       # fallan al usarse — pero la API arranca igual, que antes no era el caso.
       STRIPE_SECRET_KEY:     ${STRIPE_SECRET_KEY:-}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      # BEZ-Pay, cuenta demo de desarrollo (Fase 6): proveedor de pagos simulado y su checkout en
+      # /api/bezpay/demo. Sólo en local: la API lo ignora en Cloud Run y con BEZPAY_ALLOW_LIVE.
+      # Crear o reiniciar la cuenta: scripts/dev/bezpay-demo.sh create | reset.
+      BEZPAY_DEMO_ENABLED:   ${BEZPAY_DEMO_ENABLED:-true}
+      BEZPAY_DEMO_API_URL:   ${BEZPAY_DEMO_API_URL:-http://localhost:3001}
+      BEZPAY_PUBLIC_URL:     ${BEZPAY_PUBLIC_URL:-http://localhost:3017}
       # HMAC del webhook bancario (/api/webhooks/bank). Sin él la ruta responde
       # 503: antes seguía adelante sin verificar y acuñaba BEZ con cualquier POST.
       BANK_WEBHOOK_SECRET:   ${BANK_WEBHOOK_SECRET:-}

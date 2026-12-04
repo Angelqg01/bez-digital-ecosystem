@@ -16,7 +16,12 @@ export default defineConfig({
   },
   server: {
     // API local en desarrollo (ver src/main.jsx): evita CORS y no habla con producción.
-    proxy: { '/api': { target: 'http://localhost:3001', changeOrigin: true } },
+    proxy: {
+      '/api': { target: 'http://localhost:3001', changeOrigin: true },
+      // Páginas alojadas de los enlaces de pago de BEZ-Pay (las sirve la API en /c). Regex: '/c' a secas
+      // también capturaría /comercio.
+      '^/c/bzl_': { target: 'http://localhost:3001', changeOrigin: true },
+    },
     fs: { allow: ['..', SHARED] },
   },
 })

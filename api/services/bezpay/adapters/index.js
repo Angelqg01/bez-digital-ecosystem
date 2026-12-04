@@ -37,12 +37,24 @@
 const cache = new Map();
 const overrides = new Map();
 
+const { isDemoEnabled } = require('./demo');
+
 const FACTORIES = {
     stripe_connect: () => require('./stripeConnect').createStripeConnectAdapter(),
+    // Proveedor de juguete para la cuenta demo (Fase 6). Sólo existe en local, con
+    // BEZPAY_DEMO_ENABLED=true; en Cloud Run o con BEZPAY_ALLOW_LIVE no se registra.
+    demo: () => require('./demo').createDemoAdapter(),
 };
+
+function isAvailable(provider) {
+    if (overrides.has(provider)) return true;
+    if (provider === 'demo') return isDemoEnabled();
+    return Object.prototype.hasOwnProperty.call(FACTORIES, provider);
+}
 
 function getAdapter(provider) {
     if (overrides.has(provider)) return overrides.get(provider);
+    if (!isAvailable(provider)) throw new Error(`Proveedor de BEZ-Pay no disponible: ${provider}`);
     if (cache.has(provider)) return cache.get(provider);
     const factory = FACTORIES[provider];
     if (!factory) throw new Error(`Proveedor de BEZ-Pay desconocido: ${provider}`);
@@ -59,4 +71,4 @@ function setAdapterForTests(provider, adapter) {
 
 const DEFAULT_PROVIDER = 'stripe_connect';
 
-module.exports = { getAdapter, setAdapterForTests, DEFAULT_PROVIDER };
+module.exports = { getAdapter, isAvailable, setAdapterForTests, DEFAULT_PROVIDER };
