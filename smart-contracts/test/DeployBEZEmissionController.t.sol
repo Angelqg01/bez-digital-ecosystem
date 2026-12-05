@@ -95,10 +95,19 @@ contract DeployBEZEmissionControllerTest is Test {
         ctl.scheduleMint(SAFE, 1);
     }
 
-    function test_fallo_guardianNoPuedeSerSafeNiHotWallet() public {
+    function test_fallo_guardianNoPuedeSerSafeNiPropietariaNiPaymaster() public {
         vm.expectRevert(bytes("guardian no valido"));
         script.deploy(HOT_WALLET);
         vm.expectRevert(bytes("guardian no valido"));
         script.deploy(SAFE);
+        address[3] memory otras = [
+            0x89c23890c742d710265dD61be789C71dC8999b12,
+            0xC0ec3b1fCb7Dc0c764371919837C13b58cDc330A,
+            0x80b8E2bff10623C65e3a000a3EC649b6767A5c7C
+        ];
+        for (uint256 i = 0; i < otras.length; i++) {
+            vm.expectRevert(bytes("guardian no valido"));
+            script.deploy(otras[i]);
+        }
     }
 }

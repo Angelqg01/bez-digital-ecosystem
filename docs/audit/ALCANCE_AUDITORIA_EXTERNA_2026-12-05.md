@@ -16,7 +16,7 @@ El auditor recibe el código por canal privado: el repositorio de GitHub es púb
 | `smart-contracts/src/finance/RWARentDistributor.sol` | 233 | `2355a418448e80db73a65e7bcd615c0d4e0189d966e7de0aa7afcee947ef7285` |
 | `smart-contracts/src/core/MarketplaceSettlement.sol` | 192 | `d28f1a0aeeb798147b06684acfded7aa39f3ca9a84b3a5c8e78cea90beb58bb1` |
 | `smart-contracts/script/HandoverHotWalletToSafe.s.sol` | 170 | `57d72108b33ae2537d5f02e471de5c84b78cebc6d40bd5da1fddf82cfc147e23` |
-| `smart-contracts/script/DeployBEZEmissionController.s.sol` | 54 | `868742d0556a7db7c2d02242b0b0a6ff0d87b24e8cd0936a7303897030c219f8` |
+| `smart-contracts/script/DeployBEZEmissionController.s.sol` | 65 | `c27697a586d635f7c0044ec3cca6825b78e7c283551a59ddc03d26eedf374f3a` |
 | `smart-contracts/script/DeployGasTank.s.sol` | 90 | `76e5fddc7dfee31c36b5249756e9cccbaca425360a99b133219ed0c2f1823062` |
 
 ## Parte fuera de cadena que debe revisarse con los contratos

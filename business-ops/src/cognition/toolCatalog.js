@@ -241,7 +241,7 @@ const READ_ONLY_METHODS = {
   automation: ['listWorkflows', 'getExecution'],
   blockchain: ['balance'],
   // BeZhasCoreConnector es de solo lectura por diseño (no expone escritura).
-  'bezhas-core': ['chainOverview', 'validatorStats', 'treasuryStats', 'gasStatus', 'governanceProposals'],
+  'bezhas-core': ['chainOverview', 'validatorStats', 'treasuryStats', 'gasStatus', 'governanceProposals', 'emissionStatus'],
   // LinkedIn: `me` es OIDC userinfo (solo lectura). `share` publica y va por HITL.
   linkedin: ['me'],
 };

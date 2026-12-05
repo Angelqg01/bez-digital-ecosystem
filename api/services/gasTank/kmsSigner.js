@@ -96,11 +96,14 @@ function createKmsSigner({ keyVersion, client } = {}) {
         getAddress,
         /** EIP-191 sobre `bytes` (equivale a wallet.signMessage), firmado en KMS. */
         async signMessage(bytes) {
+            return (await this.signDigest(ethers.hashMessage(bytes))).serialized;
+        },
+        /** Firma un digest de 32 bytes ya calculado (p. ej. el hash de una transacción). Devuelve ethers.Signature. */
+        async signDigest(digest) {
             const address = await getAddress();
-            const digest = ethers.hashMessage(bytes);
             const [res] = await kms.asymmetricSign({ name: keyVersion, digest: { sha256: Buffer.from(ethers.getBytes(digest)) } });
             const { r, s } = parseDerSignature(res.signature);
-            return recoverableSignature(digest, r, s, address).serialized;
+            return recoverableSignature(digest, r, s, address);
         },
     };
 }

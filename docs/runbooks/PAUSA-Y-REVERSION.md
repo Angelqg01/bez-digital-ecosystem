@@ -22,6 +22,8 @@ el atraso del conciliador.
 | `PAYMASTER_FIRMANTE_NO_AUTORIZADO`, `PAYMASTER_OWNER_CAMBIADO` | Pausar el paymaster y revisar quién cambió el rol |
 | `PAYMASTER_DEPOSITO_EXCESIVO` | Retirar el exceso con `withdrawTo`: el depósito es la pérdida máxima si se compromete la clave firmante |
 | `CONCILIADOR_ATRASADO`, `CONCILIADOR_SIN_CURSOR` | Revisar los logs de `bezhas-api` (`[gasTank] conciliador`). Mientras dure, las reservas firmadas no se liberan |
+| `EMISION_ANUNCIADA`, `MIGRACION_ANUNCIADA` | Si no está aprobada: vetarla como guardián en `/admin/profile` → Emisión BEZ (hay al menos 72 h o 60 días) |
+| `CAMBIO_GUARDIAN_ANUNCIADO`, `GUARDIAN_INESPERADO`, `TOPES_DISTINTOS` | El guardián no puede vetar un cambio de guardián: pausar el token y cancelar desde el Safe |
 | `SIN_LECTURA` | Cambiar `POLYGON_RPC_URL` y repetir; no darlo por bueno |
 
 Atraso del conciliador del Gas Tank (mientras dure, las reservas firmadas no se devuelven): el vigía avisa
@@ -36,7 +38,8 @@ con `CONCILIADOR_ATRASADO` a partir de 10 minutos. A mano:
 | Paymaster | `setPaused(true)` desde su owner. Calldata `0x16c38b3c…0001` | owner (Safe) | Invalida también las firmas ya emitidas |
 | Firmante comprometido | `setSigner(firmante,false)` en el paymaster y en la bóveda | owner | Igual |
 | Bóveda de gas | `setPaused(true)`, o `setDailyCap(0)` (bloquea todo cobro) | owner | No se cobran comisiones en BEZ |
-| BEZ | `pause()` en `0xEcBa873B534C54DE2B62acDE232ADCa4369f11A8`, calldata `0x8456cb59` | Safe (owner) | Detiene **todas** las transferencias de BEZ. Último recurso. Revertir: `unpause()` `0x3f4ba83a` |
+| BEZ, con el controlador de emisión activo | Botón «Pausar el token» en `/admin/profile` → Emisión BEZ (firma el guardián en Cloud KMS) | 1 SuperAdmin con motivo | Detiene **todas** las transferencias de BEZ. Reanudar: solo el Safe (`unpause()` del controlador, transacción preparada en el mismo panel) |
+| BEZ, antes de ceder la propiedad al controlador | `pause()` en `0xEcBa873B534C54DE2B62acDE232ADCa4369f11A8`, calldata `0x8456cb59`. Con el controlador como owner, el Safe llama a `pause()` del controlador (mismo calldata, destino el controlador) | Safe (owner) | Detiene **todas** las transferencias de BEZ. Último recurso. Revertir: `unpause()` `0x3f4ba83a` |
 | Venta RWA, liquidación del marketplace | `pause()` | owner / `PAUSER_ROLE` | Sin desplegar hoy |
 
 Sin pausa en el contrato: `RWARentDistributor` (por diseño) y `TelemetryAnchor`.

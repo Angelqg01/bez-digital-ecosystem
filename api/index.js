@@ -410,6 +410,10 @@ app.use('/api/admin-auth', adminAuthRoutes);
 app.use('/api/admin-config', adminConfigRoutes);
 // Hot Wallet de BeZhas (sólo SuperAdmin): interfaz sobre el orquestador de tesorería.
 app.use('/api/admin-hot-wallet', adminHotWalletRoutes);
+// BEZEmissionController: estado, guardián (KMS) y calldata para el Safe (sólo SuperAdmin).
+app.use('/api/admin-emission', require('./routes/admin-emission'));
+// Estado público de la emisión de BEZ (lo lee OPERANT).
+app.use('/api/emission', require('./routes/emission'));
 app.use('/api/admin/governance', adminGovernanceRoutes);
 app.use('/api/admin/console', adminConsoleRoutes);
 app.use('/api/admin/operant', adminOperantRoutes);

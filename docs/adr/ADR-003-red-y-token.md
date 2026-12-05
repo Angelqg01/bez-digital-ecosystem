@@ -38,7 +38,28 @@ Topes fijados el 2026-12-05 en `script/DeployBEZEmissionController.s.sol`:
 | Retardo para sacar la propiedad | 60 días | Mínimo del contrato: 30 días |
 
 Hoy no se prevé emitir: el Safe tiene el 96,67 % de la oferta y la Hot Wallet cubre la entrega de BEZ
-comprado con FIAT durante 75 meses (fase 4, E5). Pendiente de Yoel: guardián y auditoría.
+comprado con FIAT durante 75 meses (fase 4, E5).
+
+Guardián (elegido el 2026-12-05): una clave dedicada en Google Cloud KMS, HSM secp256k1
+(`keyRings/bezhas-emission/cryptoKeys/emission-guardian`).
+
+- **Por qué así.** El guardián tiene que poder actuar en menos de 72 h y no puede depender de las claves
+  del Safe: es quien veta una emisión si se compromete una de ellas. Las propietarias del Safe son la Hot
+  Wallet (en el tx-signer, AWS KMS), la «Treasury DAO» (EOA) y una tercera; el guardián vive en otra nube
+  y otro proyecto de claves, y no puede ser ninguna de ellas ni el firmante del paymaster (lo comprueban
+  el script de despliegue y la API).
+- **Daño si se compromete:** una pausa o un veto indebidos. No puede emitir, reanudar ni mover BEZ. El
+  Safe reanuda el token y cambia de guardián en 72 h; el guardián no puede vetar ese cambio.
+- **Quién lo usa:** el SuperAdmin, en `/admin/profile` → Emisión BEZ. La API solo firma `pause()` y
+  `cancel(id)` del controlador; cada acción exige motivo y queda en `emission_guardian_actions`
+  (migración 090, solo inserción). Lo que corresponde al Safe (reanudar, emitir, cambiar de guardián,
+  sacar la propiedad) se prepara en el panel y se firma en la interfaz del Safe.
+- **Quién vigila:** OPERANT (Blockchain Ops) lee `GET /api/emission/status` y eleva como alerta toda
+  emisión, migración o cambio de guardián anunciado; el vigía de cadena hace lo mismo cada 15 minutos.
+  Ninguno de los dos actúa solo.
+
+Pendiente: crear la clave (`deploy/gcp/17-guardian-emision.sh clave`), fondearla con unos 2 POL y la
+auditoría externa.
 
 ## Consecuencias
 

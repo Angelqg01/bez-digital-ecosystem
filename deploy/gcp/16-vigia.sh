@@ -12,6 +12,8 @@
 #
 # Con GAS_TANK_PAYMASTER y las VIGIA_PAYMASTER_* configuradas en el job vigila
 # también el paymaster; con DATABASE_URL, además, el atraso del conciliador.
+# Con EMISSION_CONTROLLER_ADDRESS (y EMISSION_GUARDIAN_ADDRESS) exportadas al
+# ejecutar `job`, vigila también el controlador de emisión.
 #
 # Subcomandos:
 #   job      despliega el job y lo programa (requiere imagen de la api subida)
@@ -46,13 +48,19 @@ case "${1:-}" in
       if tiene_version "$k"; then SECRETOS+="${SECRETOS:+,}$k=${SECRET_PREFIX}$k:latest"; fi
     done
 
+    # Emisión de BEZ: el vigía avisa de emisiones, migraciones o cambios de guardián anunciados.
+    VARS=NODE_ENV=production
+    for k in EMISSION_CONTROLLER_ADDRESS EMISSION_GUARDIAN_ADDRESS; do
+      if [[ -n "${!k:-}" ]]; then VARS+=",$k=${!k}"; fi
+    done
+
     echo "→ Job $JOB (imagen ${IMAGEN##*/})"
     gcloud run jobs deploy "$JOB" \
       --image="$IMAGEN" --region="$REGION" \
       --service-account="$SA" \
       --command=node --args=scripts/vigia-cadena.js \
       --network="$VPC_NETWORK" --subnet="$VPC_SUBNET" --vpc-egress=private-ranges-only \
-      --set-env-vars=NODE_ENV=production \
+      --set-env-vars="$VARS" \
       ${SECRETOS:+--set-secrets="$SECRETOS"} \
       --max-retries=0 --task-timeout=120s \
       --labels=app=bezhas,component=vigia-cadena \

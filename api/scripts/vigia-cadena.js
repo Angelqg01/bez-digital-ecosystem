@@ -10,6 +10,8 @@
  * Paymaster (todas o ninguna): GAS_TANK_PAYMASTER, VIGIA_PAYMASTER_OWNER, VIGIA_PAYMASTER_SIGNER,
  * VIGIA_PAYMASTER_MAX_TOPE_POL, VIGIA_PAYMASTER_MAX_DEPOSITO_POL, VIGIA_PAYMASTER_MIN_DEPOSITO_POL.
  * Conciliador del Gas Tank: con el paymaster configurado y DATABASE_URL, lee gas_tank_chain_cursor (solo SELECT).
+ * Emisión: con EMISSION_CONTROLLER_ADDRESS (y EMISSION_GUARDIAN_ADDRESS), avisa de emisiones, migraciones o
+ * cambios de guardián anunciados en BEZEmissionController, y de topes o guardián distintos de los aprobados.
  *
  * Salida: JSON. Código 0 sin avisos · 1 avisos · 2 crítico · 3 no se pudo ejecutar.
  */
@@ -69,6 +71,13 @@ async function main(env = process.env) {
     }
     if (pm && env.DATABASE_URL) foto.conciliador = await leerConciliador(env.DATABASE_URL);
     const avisos = evaluar(foto, ESPERADO, pm);
+    if (env.EMISSION_CONTROLLER_ADDRESS) {
+        const emision = require('../services/emission/state');
+        const estado = await emision.leerEstado({ provider, cfg: require('../config/emission').leer(env) });
+        foto.emision = estado;
+        // El token y su pausa ya los vigila la parte de arriba.
+        avisos.push(...emision.evaluar(estado, require('../config/emission').leer(env)).filter((a) => a.codigo !== 'TOKEN_EN_PAUSA'));
+    }
     console.log(JSON.stringify({ foto, avisos }, null, 2));
     return codigoSalida(avisos);
 }
