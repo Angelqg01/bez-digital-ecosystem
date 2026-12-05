@@ -53,7 +53,8 @@ async function main() {
     }
 
     const foto = { red: 'polygon', chainId: 137, bloque, token: BEZ, oferta: oferta.toString(), owner, saldos, pool };
-    const topeBez = arg('tope-ventana-bez');
+    // Tope por ventana fijado en smart-contracts/script/DeployBEZEmissionController.s.sol (2026-12-05).
+    const topeBez = arg('tope-ventana-bez', '30000000');
     const sup = {
         precioUsd: precioUsd(),
         ventasUsdMes: Number(arg('ventas-usd-mes', '10000')),

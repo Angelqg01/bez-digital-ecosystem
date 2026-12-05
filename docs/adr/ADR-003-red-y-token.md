@@ -26,8 +26,19 @@ Propuesta: A ya; C tras auditoría. D no recomendada.
 
 C está implementada en `smart-contracts/src/tokens/BEZEmissionController.sol` (sin auditar ni
 desplegar): máximo por ventana de 30 días y acumulado inmutables, retardo de 48 h o más para `mint`,
-pausa por administrador o guardián, y salida de la propiedad solo tras 30 días o más. Pendiente de
-Yoel: topes, guardián y auditoría.
+pausa por administrador o guardián, y salida de la propiedad solo tras 30 días o más.
+
+Topes fijados el 2026-12-05 en `script/DeployBEZEmissionController.s.sol`:
+
+| Parámetro | Valor | Lectura |
+|---|---|---|
+| Máximo por ventana de 30 días | 30.000.000 BEZ | 1 % de la oferta; dilución máxima 0,99 % por ventana (hasta 1,96 % a caballo entre dos) |
+| Máximo acumulado | 300.000.000 BEZ | 10 % de la oferta; oferta máxima 3.300 M |
+| Retardo de emisión | 72 h | Mínimo del contrato: 48 h |
+| Retardo para sacar la propiedad | 60 días | Mínimo del contrato: 30 días |
+
+Hoy no se prevé emitir: el Safe tiene el 96,67 % de la oferta y la Hot Wallet cubre la entrega de BEZ
+comprado con FIAT durante 75 meses (fase 4, E5). Pendiente de Yoel: guardián y auditoría.
 
 ## Consecuencias
 

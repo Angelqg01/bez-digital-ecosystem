@@ -18,7 +18,7 @@ Documentos de esta fase:
 | Caso de negocio, confianza, límites, pausa y salida por puente | HECHO: una entrada sin las cinco piezas no carga | `validarPuente()` |
 | API de puentes honesta | HECHO: `initiate` y `fees` responden 409 sin ruta; límites 422 con ruta; `status` solo de los traspasos propios | `api/routes/gateway.js` |
 | Oferta y roles en cadena | VERIFICADO (abajo) | `onchain/tokenomics-98508079.json` |
-| Emisión | Sin tope en el token; controlador escrito en F2 sin topes fijados | ADR-003, `BEZEmissionController` |
+| Emisión | Sin tope en el token; controlador escrito en F2 con topes fijados el 2026-12-05 (sin desplegar) | ADR-003, `BEZEmissionController` |
 | Liquidez | VERIFICADO: no hay liquidez real | idem |
 | Escenarios de estrés | HECHO: modelo puro con pruebas y script de solo lectura | `api/services/tokenomics/stress.js`, `api/scripts/tokenomics-stress.js` |
 | Revisión legal (MiCA/CASP, DAC8, RGPD, PSD2, travel rule, DORA, NIS2, eIDAS 2, Data Act, RWA) | HECHA como mapa de exposición; conclusiones PENDIENTES de abogado | `FASE4_REVISION_LEGAL.md` |
@@ -83,7 +83,7 @@ Calculados con `node scripts/tokenomics-stress.js`, de solo lectura. Suposicione
 | E1 | La Hot Wallet vende sus 100 M BEZ en el pool actual | Obtiene 0 USD; el precio cae un 100 % | No hay mercado secundario: quien recibe BEZ no puede venderlo |
 | E2 | Liquidez para que vender 1 M BEZ (7.500 USD) no mueva el precio más del 10 % | ≈ 18,5 M BEZ + 138.651 USDC (≈ 277.000 USD en total) | Hoy hay 0,000001 USDC. El umbral de 5.000 USD del vigilante de precio es bajo: un pool de 5.000 USD se mueve un 10 % con unos 130 USD |
 | E3 | Una firma del Safe acuña una cantidad igual a la oferta | Dilución del 50 % para todos los demás | Con umbral 1 de 3 basta una clave comprometida (F0-2) |
-| E4 | Emisión máxima en 30 días con `BEZEmissionController` | PENDIENTE: tope sin fijar | Con un tope de 30 M BEZ/30 días, la dilución máxima sería del 0,99 % por ventana (ESTIMADO) |
+| E4 | Emisión máxima en 30 días con `BEZEmissionController` | Tope de 30 M BEZ: dilución del 0,99 % por ventana; acumulado 300 M (9,09 %) | Solo cuando el controlador sea el `owner`. Hoy el Safe puede emitir sin tope |
 | E5 | Meses que la Hot Wallet cubre la entrega de BEZ comprado con FIAT | 75 meses con 10.000 USD/mes | No es el cuello de botella; sí lo es la legalidad de la venta (L1, L2) |
 | E6 | Quema anual si se ejecutase el 1 % de comisión | 160.000 BEZ/año = 0,0053 % de la oferta | Irrelevante frente a la emisión discrecional. Hoy no se quema nada (F2) |
 
@@ -112,6 +112,7 @@ rendimientos que no existen es el riesgo más inmediato (ver revisión legal).
 | `routes/public-chat.test.js`: «solo Polygon», «ningún puente activo» y sin «gas fees» | 13 pasan |
 | `control-center/frontend`: `pnpm test` y `tsc --noEmit` | 234 pasan · 0 errores |
 | `scripts/tokenomics-stress.js` contra Polygon | foto y escenarios guardados en `onchain/tokenomics-98508079.json` |
+| Segunda pasada con el tope fijado (2026-12-05) | `onchain/tokenomics-98534628.json`: E4 = 0,99 % por ventana |
 
 ## No verificado
 
@@ -144,5 +145,5 @@ mercado mínimo. Es ESTIMADO, y no se propone gastarlo antes del dictamen legal.
 2. ~~Aceptar ADR-005~~ Aceptado por Yoel el 2026-12-05; `CLAUDE.md` actualizado.
 3. Decisión L2 de la revisión legal: pausar o limitar la venta pública de BEZ por FIAT hasta tener el dictamen.
 4. Encargar el dictamen jurídico (L1, L3). Es una comunicación externa.
-5. Topes de `BEZEmissionController` para cerrar E4.
+5. ~~Topes de `BEZEmissionController`~~ Fijados el 2026-12-05 (ADR-003). Falta elegir el guardián.
 6. Pasar a la fase 5.
