@@ -13,6 +13,9 @@ ROOT=$PWD
 export PATH="$HOME/.foundry/bin:$PATH"
 LOG=$(mktemp -d "${TMPDIR:-/tmp}/bz-preflight.XXXXXX")
 fallos=0
+# Las pruebas no deben dejar ficheros en el repositorio.
+export SKILL_INTERACTIONS_DIR="$LOG/interactions"
+mkdir -p "$SKILL_INTERACTIONS_DIR"
 
 paso() {  # paso "nombre" comando…
   local nombre=$1 f; shift
