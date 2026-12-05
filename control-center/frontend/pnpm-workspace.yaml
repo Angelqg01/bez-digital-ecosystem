@@ -25,6 +25,8 @@ allowBuilds:
 # rama se lleva su propia versión corregida y cada consumidor conserva la API que
 # espera.
 overrides:
+  # Auditoría 2026-12-05: aviso de dependencias.
+  'cross-spawn@7': '^7.1.2'
   brace-expansion@1: '^1.1.21'
   brace-expansion@2: '^2.1.7'
 
@@ -43,7 +45,7 @@ overrides:
   # (allowBuilds lo pone a false), pero el aviso se cierra igual subiendo a la
   # rama parcheada de libvips.
   sharp: '^0.35.5'
-  ws: '^8.21.0'
+  ws: '^8.23.0'
   # source-map-js llega por next > postcss: DoS del bucle de eventos (GHSA-68fv-2mgg-jv7q).
   source-map-js: '^1.2.2'
   # zod <4.6.6 (llega por @hookform/resolvers): aviso alto.

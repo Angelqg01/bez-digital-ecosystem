@@ -4,6 +4,9 @@
 # agent-lib/ and scripts/ each have their own pnpm-workspace.yaml + lockfile
 # and are installed independently (the CI installs them per-directory).
 overrides:
+  'ws@8': '^8.23.0'
+  # Auditoría 2026-12-05: aviso de dependencias.
+  'cross-spawn@7': '^7.1.2'
   '@hono/node-server@1': '^1.19.18'
   '@modelcontextprotocol/sdk@1': '^1.32.0'
   axios@1: '^1.20.0'

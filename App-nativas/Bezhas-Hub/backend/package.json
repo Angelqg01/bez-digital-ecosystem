@@ -14,7 +14,7 @@
     "test:watch": "jest --env=node --watch",
     "test:coverage": "jest --env=node --coverage",
     "test:ci": "jest --env=node --coverage --ci --reporters=default --reporters=jest-junit",
-    "test:unit": "jest --env=node --testPathPattern=tests/(?!integration)",
+    "test:unit": "jest --env=node --testPathPattern=\"tests/(?!integration)\"",
     "test:integration": "jest --env=node --testPathPattern=tests/integration",
     "test:db": "jest --env=node tests/database-connection.test.js",
     "test:payments": "jest --env=node tests/payment-flow-e2e.test.js",

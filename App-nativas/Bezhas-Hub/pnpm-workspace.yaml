@@ -23,6 +23,11 @@ blockExoticSubdeps: false
 # Fuerza versiones parcheadas de deps transitivas con CVEs (pnpm audit --prod).
 # Rangos ">=X" = mínimo seguro; pnpm resuelve a la última compatible.
 overrides:
+  'tinypool@1': '^2.1.2'
+  'minimatch@11': '^11.0.7'
+  'serialize-javascript@6': '^7.0.3'
+  # Auditoría 2026-12-05: aviso de dependencias.
+  'cross-spawn@7': '^7.1.2'
   '@hono/node-server': '>=2.1.6'
   '@openzeppelin/contracts-upgradeable': '>=4.8.3'
   axios: '>=1.18.0'
@@ -38,8 +43,8 @@ overrides:
   # Por rama: un override global forzaba la 10.x a quien pedía la 3 (API distinta).
   'minimatch@3': '^3.1.3'
   'minimatch@5': '^5.1.8'
-  'minimatch@9': '^11.0.1'
-  mongoose: '^8.24.9'
+  'minimatch@9': '^11.0.7'
+  'mongoose': '^8.24.10'
   multer: '>=2.5.0'
   nodemailer: '>=10.1.4'
   # OJO: un override sin selector reemplaza el rango del dependiente por completo
@@ -49,7 +54,7 @@ overrides:
   'picomatch@2': '^2.3.2'
   tmp: '>=0.2.6'
   underscore: '>=1.13.8'
-  ws: '>=8.21.0'
+  'ws': '>=8.23.0'
   # Auditoría 2026-09-19 (pnpm audit --prod): parches acotados por rama.
   '@openzeppelin/contracts@>=4.3.0 <4.8.3': '^4.9.6'
   browserslist: '>=4.28.7'
@@ -60,7 +65,7 @@ overrides:
   'nanoid@<4': '^3.3.18'
   'nanoid@>=4': '>=5.1.16'
   'picomatch@4': '^4.0.4'
-  'minimatch@10': '^11.0.1'
+  'minimatch@10': '^11.0.7'
   # Herramientas de desarrollo y build (misma rama mayor, sin saltos de API).
   'brace-expansion@1': '^1.1.12'
   'brace-expansion@2': '^2.1.4'
