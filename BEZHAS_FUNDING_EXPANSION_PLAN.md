@@ -6,7 +6,7 @@
 ## DIAGNÓSTICO INICIAL
 
 **Activos reales que ya tienes:**
-- L2 blockchain propia; BEZ desplegado en Polygon (BNB Chain será un bridge, pendiente)
+- L2 blockchain propia; BEZ desplegado en Polygon (sin puente a BNB Chain, ADR-005)
 - Token BEZ-Coin en Polygon (`0xEcBa873B534C54DE2B62acDE232ADCa4369f11A8`)
 - Smart contracts auditables: staking, DAO, marketplace, pagos, vesting
 - Dominio + marca: `bezhas.com`

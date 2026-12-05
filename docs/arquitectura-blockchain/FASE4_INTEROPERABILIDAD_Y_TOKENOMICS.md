@@ -141,7 +141,7 @@ mercado mínimo. Es ESTIMADO, y no se propone gastarlo antes del dictamen legal.
 ## Requiere aprobación
 
 1. Commit local de la fase 4.
-2. Aceptar ADR-005 (sin puente por defecto). Sustituye al «bridge a BNB pendiente» de `CLAUDE.md`, que habría que actualizar.
+2. ~~Aceptar ADR-005~~ Aceptado por Yoel el 2026-12-05; `CLAUDE.md` actualizado.
 3. Decisión L2 de la revisión legal: pausar o limitar la venta pública de BEZ por FIAT hasta tener el dictamen.
 4. Encargar el dictamen jurídico (L1, L3). Es una comunicación externa.
 5. Topes de `BEZEmissionController` para cerrar E4.

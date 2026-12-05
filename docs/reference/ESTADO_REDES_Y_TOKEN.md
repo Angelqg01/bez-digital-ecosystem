@@ -19,7 +19,7 @@ página, vale esta página.
 | Red | chainId | Situación |
 | :---- | :---- | :---- |
 | **Polygon** | 137 | **En uso.** BEZ-Coin es un ERC-20 en `0xEcBa873B534C54DE2B62acDE232ADCa4369f11A8`. Es el único BEZ que existe para clientes |
-| BNB Chain | 56 | **Sin desplegar.** No hay contrato BEZ ni BEP-20. La dirección `0x8a1e…5b55` que aparece en textos antiguos no tiene código (comprobado on-chain el 2026-09-18). Será un bridge, pendiente |
+| BNB Chain | 56 | **Sin desplegar.** No hay contrato BEZ ni BEP-20. La dirección `0x8a1e…5b55` que aparece en textos antiguos no tiene código (comprobado on-chain el 2026-09-18). Sin puente por defecto: solo con un caso de negocio aprobado según ADR-005 |
 | BeZhas L2 | 2708 | **Sin uso en producción.** Hay código (`smart-contracts/src/`, `BEZCoinV2.sol`), configuración y un `deployments/2708.json`, pero ningún cliente opera ahí |
 | Polygon Amoy | 80002 | Testnet |
 | Anvil | 31337 | Desarrollo local |

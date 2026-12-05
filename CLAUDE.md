@@ -30,7 +30,7 @@
 BeZhas es un ecosistema blockchain empresarial B2B con:
 
 - Plataforma SaaS de trading (bots IA, análisis técnico/fundamental, carteras)  
-- Blockchain L2 propia; BEZ-Coin desplegado sólo en Polygon (ERC-20). BNB Chain será un bridge (pendiente; hoy no hay contrato BEZ en BNB)  
+- Blockchain L2 propia; BEZ-Coin desplegado sólo en Polygon (ERC-20). Sin puentes por defecto (ADR-005, aceptado el 2026-12-05): no hay contrato BEZ en BNB ni en otra red  
 - Token nativo BEZ-Coin con utilidad real (gas fees, staking, DAO, pagos)  
 - SDK B2B para sectores: logística, aduanas, RWA, pagos internacionales  
 - Capa de IA: OpenClaw (orquestador multi-LLM propio)  
@@ -80,7 +80,7 @@ y lockfile y se instala por separado (`cd <módulo> && pnpm install`).
 | Contrato | Red | Address |
 | :---- | :---- | :---- |
 | BEZ Token | **Polygon** | `0xEcBa873B534C54DE2B62acDE232ADCa4369f11A8` |
-| BEZ Token | **BNB Chain** | **No desplegado.** `0x8a1e…5b55` no tiene código (comprobado on-chain el 2026-09-18). BEZ-Coin sólo existe en Polygon; BNB Chain será un bridge (pendiente), no un despliegue nativo. |
+| BEZ Token | **BNB Chain** | **No desplegado.** `0x8a1e…5b55` no tiene código (comprobado on-chain el 2026-09-18). BEZ-Coin sólo existe en Polygon. No hay puente a BNB Chain: solo se abriría con un caso de negocio aprobado según ADR-005. |
 | Treasury DAO | BSC+Polygon | `0x89c23890c742d710265dD61be789C71dC8999b12` |
 | QualityEscrow/Safe | BSC+Polygon | `0x3EfC42095E8503d41Ad8001328FC23388E00e8a3` |
 | Hot Wallet | BSC+Polygon | `0x52Df82920CBAE522880dD7657e43d1A754eD044E` |
@@ -114,7 +114,7 @@ y lockfile y se instala por separado (`cd <módulo> && pnpm install`).
 | Polygon | 137 | Producción: BEZ-Coin y RWAFactory. RPC `https://polygon-bor-rpc.publicnode.com` |
 | BeZhas L2 | 2708 | Red propia, **sin uso en producción**. Existen el código (`BEZCoinV2.sol`), la configuración (`bezhas_testnet` en `foundry.toml`) y `deployments/2708.json`, pero BEZ-Coin sólo opera en Polygon (confirmado el 2026-11-10). No presentarla como red principal ni hablar de `wBEZ` |
 | Polygon Amoy | 80002 | Testnet de Polygon. Mumbai (80001) está apagada: no usarla |
-| BNB Chain | 56 / 97 | Sin contrato BEZ; reservado para el bridge pendiente |
+| BNB Chain | 56 / 97 | Sin contrato BEZ ni puente (ADR-005) |
 | Anvil | 31337 | Desarrollo local |
 
 Fuente de verdad: `api/config/chain-policy.js` y `smart-contracts/deployments/`. La api usa Polygon (137) en producción, también si falta `BEZHAS_CHAIN_ID`. Resumen citable: `docs/reference/ESTADO_REDES_Y_TOKEN.md`.
@@ -256,7 +256,8 @@ Hay dos frontends, no uno:
 
 - **SEPA/SWIFT:** ING España, IBAN `ES77 1465 0100 91 1766376210`  
 - **Fiat on-ramps:** MoonPay, Transak, Ramp Network  
-- **DeFi:** QuickSwap V3, Uniswap V3, LayerZero, Wormhole
+- **DeFi:** QuickSwap y Uniswap. Hoy el único pool BEZ/USDC (QuickSwap V2) solo tiene polvo: no hay liquidez real (fase 4)
+- **Puentes:** ninguno. `api/config/bridge-policy.js` está vacío; abrir uno exige caso de negocio, modelo de confianza auditado, límites, pausa en ≤ 60 min y salida (ADR-005). Sin ruta aprobada, la API de puentes responde 409
 
 ---
 

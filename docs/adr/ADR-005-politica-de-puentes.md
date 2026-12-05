@@ -1,6 +1,6 @@
 # ADR-005 · Política de puentes
 
-- **Estado:** propuesto en la fase 4 (2026-12-05). Pendiente de que Yoel lo acepte.
+- **Estado:** aceptado por Yoel el 2026-12-05. Propuesto en la fase 4.
 - **Relacionados:** ADR-003 (red y token), ADR-004 (destino de la L2 2708).
 
 ## Contexto
