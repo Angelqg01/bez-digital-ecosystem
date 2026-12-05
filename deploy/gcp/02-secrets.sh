@@ -106,6 +106,9 @@ done
 [[ -n "$(v MARKETPLACE_RECEIPT_PRIVATE_KEY)" && -z "$(v MARKETPLACE_RECEIPT_PUBLIC_KEY)" ]] && errores+=("MARKETPLACE_RECEIPT_PRIVATE_KEY sin su PUBLIC_KEY: los recibos darían 503")
 [[ -n "$(v MARKETPLACE_MTLS_CERT)" && -z "$(v MARKETPLACE_MTLS_KEY)" ]] && errores+=("MARKETPLACE_MTLS_CERT sin MARKETPLACE_MTLS_KEY")
 
+pqc=$(v BEZHAS_PQC_SEED)
+[[ -n "$pqc" && ! "$pqc" =~ ^[0-9a-fA-F]{64}$ ]] && errores+=("BEZHAS_PQC_SEED debe ser hex de 64 caracteres: genéralo con 00-generar-env.sh")
+
 ph=$(v ADMIN_PASSWORD_HASH)
 [[ -n "$ph" && ! "$ph" =~ ^\$2[aby]\$[0-9]{2}\$ ]] && errores+=("ADMIN_PASSWORD_HASH no es un hash bcrypt (\$2a\$…): genéralo con 00-generar-env.sh, nunca pongas la contraseña en claro")
 

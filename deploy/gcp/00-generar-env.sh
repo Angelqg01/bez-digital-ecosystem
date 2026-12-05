@@ -41,6 +41,11 @@ for k in JWT_SECRET INTERNAL_API_KEY WALLET_VAULT_SECRET SECRET_VAULT_KEY \
   poner "$k" "$(hex 32)"
 done
 
+# Semilla ML-DSA de la api (32 bytes en hex): sin ella cada instancia genera su
+# propia clave y las firmas post-cuánticas de otra no se pueden verificar.
+if tiene BEZHAS_PQC_SEED && [[ -z "$(valor BEZHAS_PQC_SEED)" ]]; then sed -i '/^BEZHAS_PQC_SEED=$/d' "$F"; fi
+poner BEZHAS_PQC_SEED "$(hex 32)"
+
 # ── 2. Par ES256 del servidor OAuth ────────────────────────────────────────
 if ! tiene OAUTH_JWT_PRIVATE_KEY || ! tiene OAUTH_JWT_PUBLIC_KEY \
    || [[ -z "$(valor OAUTH_JWT_PRIVATE_KEY)" || -z "$(valor OAUTH_JWT_PUBLIC_KEY)" ]]; then

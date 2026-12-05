@@ -146,8 +146,21 @@ gcloud sql instances create bezhas-postgres \
 
 gcloud sql databases create "${DB_NAME}" --instance=bezhas-postgres --quiet 2>/dev/null || warn "DB already exists."
 
-CLOUD_SQL_PASSWORD=$(python -c "import secrets; print(secrets.token_urlsafe(32))")
-gcloud sql users create "${DB_USER}" --instance=bezhas-postgres --password="${CLOUD_SQL_PASSWORD}" --quiet 2>/dev/null || warn "DB user already exists."
+# La contraseña solo se genera al CREAR el usuario. Si ya existe, el secreto con
+# la URL se conserva: escribir una contraseña nueva que Cloud SQL no conoce dejaría
+# la API sin base de datos en cada redespliegue.
+DB_USER_CREATED=false
+CLOUD_SQL_PASSWORD=""
+EXISTING_USERS=$(gcloud sql users list --instance=bezhas-postgres --format="value(name)") || die "No se pueden listar los usuarios de Cloud SQL."
+if grep -qxF "${DB_USER}" <<<"${EXISTING_USERS}"; then
+  gcloud secrets describe bezhas-postgres-url --quiet >/dev/null 2>&1 \
+    || die "El usuario ${DB_USER} existe pero falta el secreto bezhas-postgres-url. Restablece la contraseña y créalo a mano."
+  warn "DB user already exists: se conserva bezhas-postgres-url."
+else
+  CLOUD_SQL_PASSWORD=$(python3 -c "import secrets; print(secrets.token_urlsafe(32))")
+  gcloud sql users create "${DB_USER}" --instance=bezhas-postgres --password="${CLOUD_SQL_PASSWORD}" --quiet
+  DB_USER_CREATED=true
+fi
 
 ok "Cloud SQL provisioned: ${CLOUDSQL_INSTANCE}"
 
@@ -181,8 +194,19 @@ create_or_update_secret() {
   fi
 }
 
+# Genera un valor solo si no viene dado Y el secreto aún no existe: así un
+# redespliegue no rota claves en uso (sesiones, llamadas entre servicios).
+keep_or_create_secret() {
+  local name="$1" value="$2"
+  if [ -n "${value}" ]; then
+    create_or_update_secret "${name}" "${value}"
+  elif ! gcloud secrets describe "${name}" --quiet >/dev/null 2>&1; then
+    create_or_update_secret "${name}" "$(random_secret 64)"
+  fi
+}
+
 random_secret() {
-  python -c "import secrets; print(secrets.token_urlsafe(${1:-48}))"
+  python3 -c "import secrets; print(secrets.token_urlsafe(${1:-48}))"
 }
 
 require_secret_value() {
@@ -198,10 +222,10 @@ if [ -f ".env" ]; then
   source .env
 fi
 
-JWT_SECRET="${JWT_SECRET:-$(random_secret 64)}"
-INTERNAL_API_KEY="${INTERNAL_API_KEY:-$(random_secret 48)}"
-EDGE_NODE_API_KEY="${EDGE_NODE_API_KEY:-${API_KEY:-$(random_secret 48)}}"
-CONTROL_JWT="${CONTROL_JWT:-$(random_secret 48)}"
+JWT_SECRET="${JWT_SECRET:-}"
+INTERNAL_API_KEY="${INTERNAL_API_KEY:-}"
+EDGE_NODE_API_KEY="${EDGE_NODE_API_KEY:-${API_KEY:-}}"
+CONTROL_JWT="${CONTROL_JWT:-}"
 GOOGLE_API_KEY="${GOOGLE_API_KEY:-${GEMINI_API_KEY:-}}"
 
 # Par EC P-256 para firmar los access token OAuth 2.1 del MCP
@@ -210,7 +234,12 @@ GOOGLE_API_KEY="${GOOGLE_API_KEY:-${GEMINI_API_KEY:-}}"
 # random_secret. Se genera sólo si no viene ya definido en .env — igual que el
 # resto de secretos de este bloque, para no rotarlo en cada redeploy y romper
 # las sesiones OAuth activas.
-if [ -z "${OAUTH_JWT_PRIVATE_KEY:-}" ] || [ -z "${OAUTH_JWT_PUBLIC_KEY:-}" ]; then
+OAUTH_FROM_ENV=false
+[ -n "${OAUTH_JWT_PRIVATE_KEY:-}" ] && [ -n "${OAUTH_JWT_PUBLIC_KEY:-}" ] && OAUTH_FROM_ENV=true
+OAUTH_EXISTS=false
+gcloud secrets describe bezhas-oauth-jwt-private-key --quiet >/dev/null 2>&1 \
+  && gcloud secrets describe bezhas-oauth-jwt-public-key --quiet >/dev/null 2>&1 && OAUTH_EXISTS=true
+if [ "${OAUTH_FROM_ENV}" = "false" ] && [ "${OAUTH_EXISTS}" = "false" ]; then
   warn "OAUTH_JWT_PRIVATE_KEY/OAUTH_JWT_PUBLIC_KEY no definidas: generando un par EC P-256 nuevo para el MCP."
   _oauth_tmp="$(mktemp -d)"
   openssl ecparam -name prime256v1 -genkey -noout -out "${_oauth_tmp}/ec.pem" 2>/dev/null
@@ -228,16 +257,23 @@ if [ "${DEPLOY_EDGE_SIGNER:-false}" = "true" ]; then
   require_secret_value "ESCROW_CONTRACT_ADDRESS"
 fi
 
-create_or_update_secret "bezhas-jwt-secret"            "${JWT_SECRET}"
-create_or_update_secret "bezhas-postgres-url"          "postgresql://${DB_USER}:${CLOUD_SQL_PASSWORD}@localhost/${DB_NAME}?host=/cloudsql/${CLOUDSQL_INSTANCE}"
+keep_or_create_secret   "bezhas-jwt-secret"            "${JWT_SECRET}"
+if [ "${DB_USER_CREATED}" = "true" ]; then
+  create_or_update_secret "bezhas-postgres-url"        "postgresql://${DB_USER}:${CLOUD_SQL_PASSWORD}@localhost/${DB_NAME}?host=/cloudsql/${CLOUDSQL_INSTANCE}"
+fi
 create_or_update_secret "bezhas-redis-url"             "redis://${REDIS_HOST}:6379"
-create_or_update_secret "bezhas-internal-api-key"      "${INTERNAL_API_KEY}"
-create_or_update_secret "bezhas-edge-node-api-key"     "${EDGE_NODE_API_KEY}"
-create_or_update_secret "bezhas-control-jwt"           "${CONTROL_JWT}"
-create_or_update_secret "bezhas-bridge-api-key"        "${BRIDGE_API_KEY:-${EDGE_NODE_API_KEY}}"
+keep_or_create_secret   "bezhas-internal-api-key"      "${INTERNAL_API_KEY}"
+keep_or_create_secret   "bezhas-edge-node-api-key"     "${EDGE_NODE_API_KEY}"
+keep_or_create_secret   "bezhas-control-jwt"           "${CONTROL_JWT}"
+keep_or_create_secret   "bezhas-bridge-api-key"        "${BRIDGE_API_KEY:-${EDGE_NODE_API_KEY}}"
+if ! gcloud secrets describe bezhas-pqc-seed --quiet >/dev/null 2>&1; then
+  create_or_update_secret "bezhas-pqc-seed"            "${BEZHAS_PQC_SEED:-$(python3 -c "import secrets; print(secrets.token_hex(32))")}"
+fi
 create_or_update_secret "bezhas-admin-password-hash"   "${ADMIN_PASSWORD_HASH}"
-create_or_update_secret "bezhas-oauth-jwt-private-key" "${OAUTH_JWT_PRIVATE_KEY}"
-create_or_update_secret "bezhas-oauth-jwt-public-key"  "${OAUTH_JWT_PUBLIC_KEY}"
+if [ "${OAUTH_FROM_ENV}" = "true" ] || [ "${OAUTH_EXISTS}" = "false" ]; then
+  create_or_update_secret "bezhas-oauth-jwt-private-key" "${OAUTH_JWT_PRIVATE_KEY}"
+  create_or_update_secret "bezhas-oauth-jwt-public-key"  "${OAUTH_JWT_PUBLIC_KEY}"
+fi
 
 [ -n "${DEEPSEEK_API_KEY:-}" ] && create_or_update_secret "bezhas-deepseek-api-key" "${DEEPSEEK_API_KEY}" || warn "DEEPSEEK_API_KEY not set; DeepSeek fallback disabled."
 [ -n "${GOOGLE_API_KEY}" ] && create_or_update_secret "bezhas-google-api-key" "${GOOGLE_API_KEY}" || warn "GOOGLE_API_KEY/GEMINI_API_KEY not set; Gemini fallback disabled."
@@ -341,7 +377,7 @@ rm -rf "control-center/frontend/modules" "control-center/frontend/sdk" "control-
 log "Deploying services to Cloud Run..."
 
 COMMON_ENV_VARS="^~^GCP_PROJECT_ID=${GCP_PROJECT_ID}~GCP_ENABLED=true~GCP_REGION=${GCP_REGION}~NODE_ENV=production~GCS_BUCKET=${GCS_BUCKET}~PUBSUB_TOPIC=bezhas-blockchain-events~REDIS_HOST=${REDIS_HOST}~REDIS_PORT=6379~CORS_ORIGINS=${PUBLIC_SITE_URL},${APP_SITE_URL}~GCP_BLOCKCHAIN_RPC_URL=${GCP_BLOCKCHAIN_RPC_URL}"
-COMMON_SECRET_VARS="DATABASE_URL=bezhas-postgres-url:latest,REDIS_URL=bezhas-redis-url:latest,JWT_SECRET=bezhas-jwt-secret:latest,INTERNAL_API_KEY=bezhas-internal-api-key:latest,GOOGLE_API_KEY=bezhas-google-api-key:latest,STRIPE_SECRET_KEY=STRIPE_SECRET_KEY:latest,STRIPE_WEBHOOK_SECRET=STRIPE_WEBHOOK_SECRET:latest,OAUTH_JWT_PRIVATE_KEY=bezhas-oauth-jwt-private-key:latest,OAUTH_JWT_PUBLIC_KEY=bezhas-oauth-jwt-public-key:latest"
+COMMON_SECRET_VARS="DATABASE_URL=bezhas-postgres-url:latest,REDIS_URL=bezhas-redis-url:latest,JWT_SECRET=bezhas-jwt-secret:latest,INTERNAL_API_KEY=bezhas-internal-api-key:latest,GOOGLE_API_KEY=bezhas-google-api-key:latest,STRIPE_SECRET_KEY=STRIPE_SECRET_KEY:latest,STRIPE_WEBHOOK_SECRET=STRIPE_WEBHOOK_SECRET:latest,OAUTH_JWT_PRIVATE_KEY=bezhas-oauth-jwt-private-key:latest,OAUTH_JWT_PUBLIC_KEY=bezhas-oauth-jwt-public-key:latest,BEZHAS_PQC_SEED=bezhas-pqc-seed:latest"
 
 BASE_FLAGS=(
   --region "${GCP_REGION}"
