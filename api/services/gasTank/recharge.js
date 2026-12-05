@@ -28,7 +28,9 @@ async function creditFromSession(session) {
     const declared = cfg.getPackage(session.metadata.gas_tank_package_id);
     const pkg = declared && declared.eur === eur ? declared : null;
     const credits = cfg.rechargeCredits(eur, pkg);
-    const out = await ledger.credit(orgId, credits, { kind: 'recharge', externalRef: `stripe:${session.id}` });
+    const out = await ledger.credit(orgId, credits, {
+        kind: 'recharge', externalRef: `stripe:${session.id}`, amountEurCents: session.amount_total,
+    });
     if (out.applied) {
         await events.emitToOrg(orgId, 'gas.recharged', { credits, balanceCredits: out.balance, source: 'checkout' });
     }

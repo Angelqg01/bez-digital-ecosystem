@@ -132,8 +132,11 @@ async function createEndpoint({ organizationId, userId, input = {} }) {
     return {
         endpoint: publicEndpoint({ ...rows[0], app_name: app.app_name }),
         secret, // sólo ahora: no se puede volver a consultar
-        signatureHeader: 'X-BeZhas-Signature',
-        signatureFormat: 'sha256=<hex(hmacSha256(secret, rawBody))>',
+        signatureHeader: 'X-BeZhas-Signature-V2',
+        signatureFormat: 'v1=<hex(hmacSha256(secret, `${X-BeZhas-Timestamp}.${rawBody}`))>',
+        timestampHeader: 'X-BeZhas-Timestamp',
+        toleranceSeconds: 300,
+        legacySignatureHeader: 'X-BeZhas-Signature',
     };
 }
 

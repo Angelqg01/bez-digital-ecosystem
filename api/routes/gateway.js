@@ -2076,8 +2076,11 @@ router.post('/webhooks/register', autenticarSinCupo, requireAppForWebhooks, [
             success: true,
             webhook: rows[0],
             secret, // shown only on registration — never retrievable again
-            signatureHeader: 'X-BeZhas-Signature',
-            signatureFormat: 'sha256=<hex(hmacSha256(secret, rawBody))>',
+            signatureHeader: 'X-BeZhas-Signature-V2',
+            signatureFormat: 'v1=<hex(hmacSha256(secret, `${X-BeZhas-Timestamp}.${rawBody}`))>',
+            timestampHeader: 'X-BeZhas-Timestamp',
+            toleranceSeconds: 300,
+            legacySignatureHeader: 'X-BeZhas-Signature',
         });
     } catch (error) {
         logger.error(error, 'Webhook registration failed');

@@ -509,6 +509,8 @@ const oauthRoutes = require('./routes/oauth');
 app.use('/', oauthRoutes.wellKnown); // /.well-known/oauth-authorization-server, /jwks.json, ...
 app.use('/oauth', oauthRoutes.router);
 
+app.use('/api/public/erp-anchor', require('./routes/erp-anchor-public')); // verificación sin datos
+app.use('/api', require('./routes/openapi'));   // GET /api/openapi.json, generado del catálogo MCP
 app.use('/api/erp', require('./routes/erp'));   // conexiones gestionadas con el ERP del cliente
 app.use('/c', require('./routes/checkout')); // hosted checkout (pay.bezhas.com/c/<token>)
 app.use('/c', require('./routes/bezpay-link-page')); // enlaces de pago de BEZ-Pay (pay.bezhas.com/c/bzl_<token>)

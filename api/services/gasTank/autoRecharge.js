@@ -101,7 +101,7 @@ async function rechargeIfNeeded(orgId) {
         }, { idempotencyKey: `gastank-auto-${orgId}-${new Date(claim.rows[0].last_auto_attempt_at).getTime()}` });
 
         if (pi.status !== 'succeeded') throw new Error(`pago ${pi.status}`);
-        const out = await ledger.credit(orgId, credits, { kind: 'recharge', externalRef: `auto:${pi.id}` });
+        const out = await ledger.credit(orgId, credits, { kind: 'recharge', externalRef: `auto:${pi.id}`, amountEurCents: pi.amount });
         await db.query(`UPDATE gas_tank_accounts SET last_auto_error = NULL WHERE organization_id = $1`, [orgId]);
         if (out.applied) await events.emitToOrg(orgId, 'gas.recharged', { credits, balanceCredits: out.balance, source: 'auto' });
         return { recharged: true, credits, ...out };

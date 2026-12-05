@@ -71,6 +71,7 @@ const { resolverPlan } = require('../middleware/resolve-plan');
 const { orquestador } = require('../services/txOrchestrator');
 const bridge = require('../services/mcpGatewayBridge');
 const telemetry = require('../services/telemetryPipeline');
+const mcpAudit = require('../services/mcpAudit');
 const { recordUsage } = require('../services/usageBilling');
 const { cupoAcciones, AiQuotaError } = require('../services/aiActionQuota');
 const { SharedRateLimitStore } = require('../utils/sharedRateLimitStore');
@@ -232,6 +233,7 @@ function construirServidor(app, plan, agente = null) {
                     appId: app.id, plan, canal: 'mcp', herramienta: tool.name,
                     argumentos: args || {}, resultado: 'denegado', codigoError: 'PLAN',
                 }).catch(() => {});
+                mcpAudit.registrar({ app, tool: tool.name, scope: definicion.scope, nivelRiesgo: definicion.nivelRiesgo, resultado: 'denegado', codigoError: 'PLAN', args });
                 return {
                     content: [{ type: 'text', text: `«${tool.name}» no está incluida en tu plan (${plan}). Amplíalo desde el panel de BeZhas.` }],
                     isError: true,
@@ -242,6 +244,7 @@ function construirServidor(app, plan, agente = null) {
             if (!permitido) {
                 logger.warn({ tool: tool.name, appId: app.id, scope: definicion.scope },
                     'MCP tool call denied by scope');
+                mcpAudit.registrar({ app, tool: tool.name, scope: definicion.scope, nivelRiesgo: definicion.nivelRiesgo, resultado: 'denegado', codigoError: 'SCOPE', args });
                 return {
                     content: [{ type: 'text', text: `Tu plan no incluye «${definicion.scope}». Contacta con BeZhas para ampliarlo.` }],
                     isError: true,
@@ -262,6 +265,7 @@ function construirServidor(app, plan, agente = null) {
                             appId: app.id, plan, canal: 'mcp', herramienta: tool.name,
                             argumentos: args || {}, resultado: 'denegado', codigoError: err.code,
                         }).catch(() => {});
+                        mcpAudit.registrar({ app, tool: tool.name, scope: definicion.scope, nivelRiesgo: definicion.nivelRiesgo, resultado: 'denegado', codigoError: err.code, args });
                         return {
                             content: [{ type: 'text', text: `${err.message} El cupo se renueva el ${err.resetsAt.slice(0, 10)}.` }],
                             isError: true,
@@ -284,6 +288,10 @@ function construirServidor(app, plan, agente = null) {
                     argumentos: args || {}, resultado, codigoError,
                     latenciaMs: Date.now() - t0,
                 }).catch(() => {});
+                mcpAudit.registrar({
+                    app, tool: tool.name, scope: definicion.scope, nivelRiesgo: definicion.nivelRiesgo,
+                    resultado, codigoError, args: definicion.inputSchema ? args : {}, latenciaMs: Date.now() - t0,
+                });
             };
 
             try {

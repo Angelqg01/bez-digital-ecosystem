@@ -49,6 +49,8 @@ async function settleFromEvent({ entryPoint, chainId, sender, nonce, success, ac
     const out = await L.settle(key, gasCredits + feeCredits, {
         txHash, chainId, opType: success ? 'sponsoredUserOp' : 'sponsoredUserOpReverted',
         gasUsed: null, userRef: sender,
+        // Para conciliar con Stripe: coste real en wei y precio de POL con que se cobró.
+        gasCostWei: BigInt(actualGasCost).toString(), polEur, feeCredits,
     });
     return { key, gasCredits, feeCredits, ...out };
 }

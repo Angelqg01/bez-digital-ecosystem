@@ -351,7 +351,7 @@ export const integrationGroups: LogoGroup[] = [
         chips: [
             { name: 'SAP', note: 'ERP' },
             { name: 'Odoo', note: 'ERP' },
-            { name: 'Salesforce', note: 'CRM' },
+            { name: 'Salesforce', note: 'Gestión de Clientes' },
             { name: 'MES', note: 'Planta' },
             { name: 'IoT', note: 'Edge' },
             { name: 'MCP', note: 'Nodo dedicado' },

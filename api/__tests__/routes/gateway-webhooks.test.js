@@ -43,7 +43,8 @@ describe('Gateway outbound webhooks', () => {
                 .send({ url: 'https://client.example/hook' });
             expect(res.status).toBe(200);
             expect(res.body.secret).toMatch(/^whsec_[0-9a-f]{48}$/);
-            expect(res.body.signatureHeader).toBe('X-BeZhas-Signature');
+            expect(res.body.signatureHeader).toBe('X-BeZhas-Signature-V2');
+            expect(res.body.timestampHeader).toBe('X-BeZhas-Timestamp');
             const insert = mockQuery.mock.calls.find(c => String(c[0]).includes('INSERT INTO payment_webhooks'));
             expect(insert[1][0]).toBe(APP_ROW.id);
             expect(insert[1][2]).toBe(res.body.secret);

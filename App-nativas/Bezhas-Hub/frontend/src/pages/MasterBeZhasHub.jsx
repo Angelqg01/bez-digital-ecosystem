@@ -331,7 +331,7 @@ export default function MasterBeZhasHub() {
             <div className="max-w-6xl mx-auto px-6 lg:px-10">
               <Reveal>
                 <SectionHeading kicker="Paso 7" title="Conecta tus sistemas actuales"
-                  sub="No necesitas migrar. BeZhas se integra con ERP, CRM, WooCommerce, SAP, Odoo y cualquier API REST." />
+                  sub="No necesitas migrar. BeZhas se integra con ERP, gestión de clientes, WooCommerce, SAP, Odoo y cualquier API REST." />
               </Reveal>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mt-12">
                 <Reveal>
@@ -352,7 +352,7 @@ export default function MasterBeZhasHub() {
                     <h3 className="text-lg font-bold text-white mb-4">Flujo de integración</h3>
                     <ol className="space-y-3 text-sm" style={{ color: C.dim }}>
                       <li><strong className="text-white">1.</strong> Genera clave API en Developer Console</li>
-                      <li><strong className="text-white">2.</strong> Configura tu ERP/CRM con el endpoint</li>
+                      <li><strong className="text-white">2.</strong> Configura tu ERP o tu gestión de clientes con el endpoint</li>
                       <li><strong className="text-white">3.</strong> Los datos sincronizamos en tiempo real</li>
                       <li><strong className="text-white">4.</strong> Todas las operaciones quedan validadas y auditables</li>
                     </ol>

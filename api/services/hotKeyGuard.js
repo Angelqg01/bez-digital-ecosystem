@@ -33,6 +33,8 @@ const CLAVES_OPERADOR = [
     'MARKETPLACE_ANCHOR_KEY', 'MARKETPLACE_REGISTRAR_KEY',
     // Keeper del TWAP de BeZhasDEX (scripts/dex-keeper.js): llama a updateObservation, sólo gas.
     'DEX_KEEPER_KEY',
+    // Anclaje de raíces de documentos ERP (services/erp/anchor.js): sólo gas.
+    'ERP_ANCHOR_KEY',
 ];
 const CLAVES_MINTEO_ANTIGUO = ['BEZ_TREASURY_PK', 'ADMIN_PK', 'DISBURSEMENT_WALLET_PRIVATE_KEY'];
 

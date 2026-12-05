@@ -63,7 +63,8 @@ async function getBalance(orgId) {
 }
 
 /** Suma créditos al saldo. Devuelve { applied, balance }; applied=false si externalRef ya estaba. */
-async function credit(orgId, credits, { kind = 'recharge', externalRef = null, appId = null, userRef = null } = {}) {
+async function credit(orgId, credits, { kind = 'recharge', externalRef = null, appId = null, userRef = null, amountEurCents = null } = {}) {
+    if (amountEurCents !== null && !(Number.isInteger(amountEurCents) && amountEurCents > 0)) throw new Error('amountEurCents debe ser un entero positivo');
     if (!Number.isInteger(credits) || credits <= 0) throw new Error('credits debe ser un entero positivo');
     if (!['recharge', 'bonus', 'adjustment', 'refund'].includes(kind)) throw new Error(`kind no válido: ${kind}`);
     await ensureAccount(orgId);
@@ -82,9 +83,9 @@ async function credit(orgId, credits, { kind = 'recharge', externalRef = null, a
         );
         const balance = Number(upd.rows[0].balance_credits);
         await c.query(
-            `INSERT INTO gas_tank_ledger (organization_id, kind, credits, balance_after, external_ref, app_id, user_ref)
-             VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-            [orgId, kind, credits, balance, externalRef, appId, userRef]
+            `INSERT INTO gas_tank_ledger (organization_id, kind, credits, balance_after, external_ref, app_id, user_ref, amount_eur_cents)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+            [orgId, kind, credits, balance, externalRef, appId, userRef, amountEurCents]
         );
         return { applied: true, balance };
     });
@@ -130,7 +131,7 @@ async function reserve(orgId, maxCredits, { opHash, appId = null, sender = null,
 }
 
 /** Cobra el coste real (tope: lo reservado) y devuelve la diferencia. Idempotente. */
-async function settle(opHash, actualCredits, { txHash = null, chainId = null, userRef = null, opType = null, gasUsed = null } = {}) {
+async function settle(opHash, actualCredits, { txHash = null, chainId = null, userRef = null, opType = null, gasUsed = null, gasCostWei = null, polEur = null, feeCredits = null } = {}) {
     if (!Number.isInteger(actualCredits) || actualCredits <= 0) throw new Error('actualCredits debe ser un entero positivo');
     return tx(async (c) => {
         const r = await c.query('SELECT * FROM gas_tank_reservations WHERE op_hash = $1 FOR UPDATE', [opHash]);
@@ -147,9 +148,11 @@ async function settle(opHash, actualCredits, { txHash = null, chainId = null, us
             [res.organization_id, back]
         );
         await c.query(
-            `INSERT INTO gas_tank_ledger (organization_id, kind, credits, balance_after, op_hash, tx_hash, chain_id, app_id, user_ref, op_type, gas_used)
-             VALUES ($1, 'charge', $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-            [res.organization_id, -charge, Number(upd.rows[0].balance_credits), opHash, txHash, chainId, res.app_id, userRef, opType, gasUsed]
+            `INSERT INTO gas_tank_ledger (organization_id, kind, credits, balance_after, op_hash, tx_hash, chain_id, app_id, user_ref, op_type, gas_used,
+                                         gas_cost_wei, pol_eur, fee_credits)
+             VALUES ($1, 'charge', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+            [res.organization_id, -charge, Number(upd.rows[0].balance_credits), opHash, txHash, chainId, res.app_id, userRef, opType, gasUsed,
+                gasCostWei === null ? null : String(gasCostWei), polEur, feeCredits]
         );
         await c.query(`UPDATE gas_tank_reservations SET status = 'settled', updated_at = NOW() WHERE op_hash = $1`, [opHash]);
         return { charged: charge, refunded: back, capped: actualCredits > max };

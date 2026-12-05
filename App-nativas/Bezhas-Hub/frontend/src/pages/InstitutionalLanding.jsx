@@ -321,7 +321,7 @@ const CONSOLE_CAPS = [
 
 // Cómo funciona, explicado en 3 pasos (didáctico)
 const STEPS = [
-  { n: '01', icon: Network, title: 'Conecta', desc: 'Integra tus sistemas actuales (ERP, CRM, banca) o empieza desde cero. Sin migraciones complejas: BeZhas se adapta a tu organización.' },
+  { n: '01', icon: Network, title: 'Conecta', desc: 'Integra tus sistemas actuales (ERP, gestión de clientes, banca) o empieza desde cero. Sin migraciones complejas: BeZhas se adapta a tu organización.' },
   { n: '02', icon: ShieldCheck, title: 'Opera', desc: 'Cada transacción, documento y contrato queda certificado y validado automáticamente. La tecnología trabaja de fondo, invisible para tu equipo.' },
   { n: '03', icon: LineChart, title: 'Controla', desc: 'Audita en segundos, ejecuta pagos automáticos y supervisa todas tus sedes desde un único panel, en tiempo real y las 24 horas.' },
 ];
