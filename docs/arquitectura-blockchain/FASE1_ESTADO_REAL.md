@@ -79,10 +79,22 @@ falta un registro fechado de lectura y escritura por conector.
 | F0-2 | Safe 1 de 3 sobre token sin tope y ≈96,7 % de la oferta | Crítica | Yoel | 2026-12-06 |
 | F0-6 | Hot Wallet (una clave) controla 8 contratos o permisos y firma en el Safe | Crítica | Yoel | 2026-12-12 |
 | F0-11 | Web y API sin respuesta | Alta | Yoel | 2026-12-05 |
-| F0-12 | Vulnerabilidades críticas de dependencias en `main` | Alta | Yoel + agente | 2026-12-12 |
+| F0-12 | Dependencias críticas en `main` (corregidas en local, e475c5b6; sin subir) | Alta | Yoel + agente | 2026-12-12 |
 | F1-1 | Código actual sin CI | Media | Yoel (autorizar PR) | 2026-12-19 |
 | F1-2 | Fuentes desplegadas dispersas; Marketplace sin identificar | Media | agente | 2026-12-19 |
 | F1-3 | ERP sin evidencia contra sistemas reales | Media | Yoel | 2027-01-09 |
+
+## Cambios locales posteriores (2026-12-05)
+
+Sin push, despliegue ni transacciones.
+
+| Cambio | Commit | Comprobación |
+|---|---|---|
+| Dependencias críticas | e475c5b6 | 0 críticas; raíz, api y web sin altas; Hub con 7 altas |
+| Traspaso Hot Wallet → Safe y control de emisión | 4fd80235 | 6 pruebas en fork y 12 locales |
+| Comprobación previa y secretos de despliegue | e9f5c6fc | `deploy/gcp/preflight.sh`: APTO (api 2942, agent-lib 234, web 234, contratos 1457) |
+
+`preflight.sh` comprueba el código; no cierra los riesgos de custodia ni la clave expuesta.
 
 ## Coste
 

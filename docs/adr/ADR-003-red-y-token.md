@@ -24,6 +24,11 @@ nueva. Gas en POL, patrocinado al cliente (ERC-4337) cuando el Paymaster esté a
 
 Propuesta: A ya; C tras auditoría. D no recomendada.
 
+C está implementada en `smart-contracts/src/tokens/BEZEmissionController.sol` (sin auditar ni
+desplegar): máximo por ventana de 30 días y acumulado inmutables, retardo de 48 h o más para `mint`,
+pausa por administrador o guardián, y salida de la propiedad solo tras 30 días o más. Pendiente de
+Yoel: topes, guardián y auditoría.
+
 ## Consecuencias
 
 - La comisión y la «quema» viven fuera del token: hay que implementarlas y publicarlas como se ejecuten.
