@@ -31,7 +31,7 @@ BeZhas es un ecosistema blockchain empresarial B2B con:
 
 - Plataforma SaaS de trading (bots IA, análisis técnico/fundamental, carteras)  
 - Blockchain L2 propia; BEZ-Coin desplegado sólo en Polygon (ERC-20). Sin puentes por defecto (ADR-005, aceptado el 2026-12-05): no hay contrato BEZ en BNB ni en otra red  
-- Token nativo BEZ-Coin con utilidad real (gas fees, staking, DAO, pagos)  
+- Token BEZ-Coin (ERC-20 en Polygon, no es moneda nativa de ninguna red) para pagos, staking y gobernanza DAO. El gas se paga en POL y BeZhas lo patrocina al cliente (ERC-4337): BEZ no paga gas  
 - SDK B2B para sectores: logística, aduanas, RWA, pagos internacionales  
 - Capa de IA: OpenClaw (orquestador multi-LLM propio)  
 - Gestión empresarial automatizada (12 departamentos via n8n/IA)
@@ -448,7 +448,7 @@ Cuando se crea un nuevo contrato o función:
 - Staking: infraestructura que genera rendimientos (gasto → activo)  
 - Settlement real-time: liquidez inmediata  
 - Due Diligence inmutable: auditoría on-chain reduce costes M\&A  
-- Gas fees reducidos: el token paga operaciones
+- Gas patrocinado: BeZhas paga el gas en POL por el cliente (ERC-4337), que opera sin tener cripto
 
 ### Sectores objetivo B2B
 
