@@ -77,7 +77,8 @@ export interface AgentAnalytics {
     agents_active: number;
     total_actions_24h: number;
     critical_alerts_24h: number;
-    bez_burned_24h: string;
+    /** null: no medido (la comisión no se quema hoy). */
+    bez_burned_24h: string | null;
     per_agent: Array<{
         module: string;
         actions: number;
@@ -91,7 +92,7 @@ export interface AgentAnalytics {
 // ── BEZ Token Data ──
 export interface BEZTokenData {
     price: number;
-    total_burned: number;
+    total_burned: number | null;
     circulating_supply: number | null;
     last_updated: string;
 }

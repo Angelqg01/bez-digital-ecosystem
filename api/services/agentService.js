@@ -285,23 +285,14 @@ class AgentService {
              ORDER BY total DESC`
         );
 
-        // Global BEZ burn estimate from transactions
-        let burnEstimate = 0;
-        try {
-            const burnResult = await query(
-                `SELECT SUM(CAST(COALESCE(gas_used, '0') AS NUMERIC)) as total_gas
-                 FROM transactions 
-                 WHERE created_at > NOW() - INTERVAL '24 hours'`
-            );
-            // Approximate: each gas unit ≈ 0.0001 BEZ burned
-            burnEstimate = parseFloat(burnResult.rows[0]?.total_gas || 0) * 0.0001;
-        } catch { /* table may not exist yet */ }
-
+        // La comisión no se quema hoy (docs/arquitectura-blockchain/FASE2_CONTRATOS_Y_TOKEN.md).
+        // Antes se mostraba gas_used × 0,0001 como «BEZ quemados»: era una cifra inventada.
+        // null = no medido; nunca devolver una estimación como si fuera una quema.
         return {
             agents_active: result.rows.length,
             total_actions_24h: result.rows.reduce((s, r) => s + parseInt(r.total, 10), 0),
             critical_alerts_24h: result.rows.reduce((s, r) => s + parseInt(r.critical, 10), 0),
-            bez_burned_24h: burnEstimate.toFixed(4),
+            bez_burned_24h: null,
             per_agent: result.rows.map(r => ({
                 module: r.module,
                 actions: parseInt(r.total, 10),
@@ -339,7 +330,7 @@ class AgentService {
 
         const data = {
             price: price || null,
-            total_burned: totalBurned || 0,
+            total_burned: totalBurned ?? null,
             circulating_supply: circulatingSupply,
             last_updated: new Date().toISOString(),
             source: price ? 'aegis-oracle' : 'unavailable',
