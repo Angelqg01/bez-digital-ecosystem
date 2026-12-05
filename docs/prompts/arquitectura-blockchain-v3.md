@@ -58,7 +58,8 @@ destino de la L2 2708.
 
 ### F2 Contratos y token
 Plan de traspaso de roles y propiedad al multisig; control de emisión; redacción
-exacta de la comisión y del «burn» (el fuente lo redirige a tesorería);
+exacta de la comisión y del «burn» (el token quema de verdad; el reparto
+vive fuera del token);
 sustitución de contratos vulnerables; GasTankVault y Paymaster en Amoy y
 auditoría externa.
 

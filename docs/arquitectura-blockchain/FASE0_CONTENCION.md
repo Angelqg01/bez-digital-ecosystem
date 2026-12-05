@@ -1,22 +1,26 @@
 # Fase 0 — Contención
 
 Fecha: 2026-12-05. Basado en el commit 670345bf y en la documentación del repo.
-No es una auditoría. No se leyó ningún valor de secreto, no se consultó la cadena
-y no se ejecutó nada fuera del repositorio. Prompt: `docs/prompts/arquitectura-blockchain-v3.md`.
+No es una auditoría. Actualizado el mismo día con lecturas on-chain (solo lectura) y
+el hallazgo F0-10; ningún valor de secreto se mostró ni se usó.
+Estado detallado: `FASE1_ESTADO_REAL.md`. Prompt: `docs/prompts/arquitectura-blockchain-v3.md`.
 
 ## Registro de hallazgos
 
 | ID | Hallazgo | Severidad | Evidencia | Estado | Dueño | Fecha objetivo |
 |---|---|---|---|---|---|---|
-| F0-1 | ML-DSA se verificaba con la clave pública enviada por el cliente | Alta | api/lib/apiPQC.js (antes del cambio) | Corregido en local, sin commit ni despliegue | Yoel (desplegar) | 2026-12-12 |
-| F0-2 | Safe 0x3EfC42095E8503d41Ad8001328FC23388E00e8a3 con umbral 1 de 3, incluye la Hot Wallet | Crítica | docs/developer/GAS_TANK_DESPLIEGUE.md | PARCIAL: documentado, no comprobado hoy | Yoel | 2026-12-12 |
-| F0-3 | «Treasury DAO» 0x89c23890c742d710265dD61be789C71dC8999b12 no tiene código (EOA) | Crítica | mismo documento | PARCIAL | Yoel | 2026-12-19 |
+| F0-1 | ML-DSA se verificaba con la clave pública enviada por el cliente | Alta | api/lib/apiPQC.js (antes del cambio) | Corregido en commit local 1e760b55; sin push ni despliegue | Yoel (desplegar) | 2026-12-12 |
+| F0-2 | Safe 0x3EfC42095E8503d41Ad8001328FC23388E00e8a3 con umbral 1 de 3, incluye la Hot Wallet; es owner del token y guarda ≈96,7 % de la oferta | Crítica | lectura on-chain, bloque 98504651 | VERIFICADO 2026-12-05; abierto | Yoel | 2026-12-06 |
+| F0-3 | «Treasury DAO» 0x89c23890c742d710265dD61be789C71dC8999b12 es una EOA (0 BEZ, 0 POL) y propietaria del Safe | Alta | lectura on-chain | VERIFICADO 2026-12-05; abierto | Yoel | 2026-12-19 |
 | F0-4 | Credenciales reales en .env locales (15 a 2026-11-15) | Alta | docs/audit/PLAN_REMEDIACION_SEGURIDAD_2026-11-12.md | Abierto | Yoel | 2026-12-12 |
-| F0-5 | Roles del token sin verificar; el fuente permite mint sin tope a MINTER_ROLE y da todos los roles al desplegador | Alta | App-nativas/Bezhas-Hub/src/BezhasToken.sol | NO VERIFICADO on-chain; bytecode sin cotejar | Yoel + agente | 2026-12-19 |
-| F0-6 | Hot Wallet (EOA) propietaria de la RWAFactory | Alta | CLAUDE.md | PARCIAL | Yoel | 2026-12-19 |
+| F0-5 | Token `BEZCoin`: `mint` sin tope y `pause` en manos del owner (el Safe) | Crítica | Sourcify exact_match; onchain/BEZCoin.137.sol | VERIFICADO 2026-12-05; abierto | Yoel | 2026-12-06 |
+| F0-6 | Hot Wallet (EOA) administra GovernanceSystem, QualityEscrow y LiquidityFarming, y es owner de 2 RWAFactory, NFTOffers, Marketplace y AdminRegistry | Crítica | lectura on-chain | VERIFICADO 2026-12-05; abierto | Yoel | 2026-12-12 |
 | F0-7 | LiquidityFarming desplegado es anterior a la corrección | Alta | plan de remediación | Abierto: no habilitar liquidez | Yoel | 2026-12-19 |
 | F0-8 | Redis en marcha sin clave hasta recrear el contenedor | Media | plan de remediación | PENDIENTE de comprobar | Yoel | 2026-12-12 |
 | F0-9 | QualityEscrow: deployments/137.json dice 0x3088573c025F197A886b97440761990c9A9e83C9; CLAUDE.md llama «QualityEscrow/Safe» a 0x3EfC…e8a3 | Media | ambos ficheros | Aclarar antes de tocar direcciones | Yoel | 2026-12-19 |
+| F0-10 | `AI_SIGNER_PRIVATE_KEY` con formato real en `backend/.env.revenue-stream` (commit 3701578c), descargable sin sesión; en 17 ramas remotas, no en `main` | Crítica | git y acceso anónimo HTTP 200 | Abierto; tratar como comprometida | Yoel | 2026-12-05 |
+| F0-11 | bezhas.com y subdominios sin respuesta HTTPS/HTTP | Alta | sondas 2026-12-05 10:27 CET | Abierto; causa no determinada | Yoel | 2026-12-05 |
+| F0-12 | Vulnerabilidades críticas de dependencias; auditoría de `main` en rojo; repositorio público | Alta | GitHub Actions run 47252767310 | Abierto | Yoel + agente | 2026-12-12 |
 
 Fechas propuestas; confírmalas o cámbialas.
 
@@ -58,26 +62,26 @@ Con 2 de 3, perder dos claves bloquea los fondos: documenta la recuperación.
 Si las tres claves las controla una sola persona, se reduce el robo de una clave,
 pero no la dependencia de esa persona.
 
-La tesorería es una EOA: decidir si sus fondos y `treasuryDAO` pasan a un Safe.
-`setTreasuryDAO` exige TREASURY_ROLE y cambia dónde acaba lo que `burn` redirige.
+La tesorería 0x89c2 es una EOA sin fondos: no usarla como destino de custodia.
 
-## F0-5 y F0-6 Roles y propiedad
+## F0-5 y F0-6 Emisión, propiedad y roles
 
-1. Confirmar que el código verificado en el explorador coincide con `BezhasToken.sol`.
-2. Reconstruir los titulares con los eventos `RoleGranted` / `RoleRevoked` y confirmar con:
+El token no tiene roles: solo `owner` (ver ADR-003). Primero el umbral del Safe (arriba).
+Después, para cada contrato administrado por la Hot Wallet, y revisando antes qué servicios
+firman con ella para no cortar operaciones:
 
-```bash
-TOKEN=0xEcBa873B534C54DE2B62acDE232ADCa4369f11A8
-cast call $TOKEN "hasRole(bytes32,address)(bool)" $(cast keccak MINTER_ROLE) <direccion> --rpc-url $RPC
-cast call $TOKEN "hasRole(bytes32,address)(bool)" 0x0000000000000000000000000000000000000000000000000000000000000000 <direccion> --rpc-url $RPC
-cast call 0xa7e6656eFA45EB59ca247aa15F883330692C0d9A "owner()(address)" --rpc-url $RPC
-cast call 0x5F999157aF1DEfBf4E7e1b8021850b49e458CCc0 "owner()(address)" --rpc-url $RPC
-```
+1. Con `Ownable` (2 RWAFactory, NFTOffers, Marketplace, AdminRegistry): `transferOwnership(Safe)`.
+2. Con roles (GovernanceSystem, QualityEscrow, LiquidityFarming): conceder `DEFAULT_ADMIN_ROLE`
+   y los roles operativos al Safe, comprobar, y solo entonces revocar la Hot Wallet.
+   Revocar el último administrador es irreversible.
+3. Reconstruir con eventos `RoleGranted` / `RoleRevoked` si hay otros titulares.
 
-3. Con el Safe ya corregido: conceder cada rol al Safe, comprobarlo y solo después
-   revocar la clave antigua. DEFAULT_ADMIN_ROLE el último; revocarlo sin sustituto es irreversible.
-4. Antes, revisar qué servicios firman hoy con esas claves para no cortar pagos.
-5. RWAFactory: `transferOwnership` al Safe tras la misma revisión.
+## F0-10 Clave en el repositorio público
+
+1. Obtener en tu equipo la dirección de esa clave, sin pegarla en chats.
+2. Mover fondos y revocar roles o permisos de firma; generar clave nueva fuera del repo.
+3. Poner el repositorio en privado.
+4. Limpiar el historial en todas las ramas (reescritura: requiere aprobación). No sustituye a la rotación.
 
 ## F0-4 Secretos
 
