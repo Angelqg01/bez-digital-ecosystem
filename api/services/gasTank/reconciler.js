@@ -9,7 +9,8 @@
  *
  *   settleFromEvent(ev)            liquida una UserOperationEvent
  *   scan({provider, from, to})     lee los eventos de un rango de bloques y los liquida
- *   runOnce({provider})            avanza desde el cursor persistido (con confirmaciones)
+ *   runOnce({provider})            avanza desde el cursor persistido (con confirmaciones) y libera los
+ *                                  patrocinios que caducaron sin incluirse hasta el bloque ya liquidado
  */
 
 const { ethers } = require('ethers');
@@ -92,7 +93,12 @@ async function runOnce({ provider, entryPoint, paymaster, chainId, name = 'gas-t
              ON CONFLICT (name) DO UPDATE SET last_block = EXCLUDED.last_block, updated_at = NOW()`,
             [name, chainId, to]);
     }
-    return { scanned: to - from + 1, from, to, results };
+    let released = 0;
+    if (!results.some((r) => r.error) && typeof provider.getBlock === 'function') {
+        const block = await provider.getBlock(to);
+        if (block) released = await (deps.ledger || ledger).releaseSignedBefore(Number(block.timestamp));
+    }
+    return { scanned: to - from + 1, from, to, results, released };
 }
 
 let timer = null;

@@ -71,7 +71,7 @@ maybe('gasTank paymasterService + policy + reconciler (Postgres real)', () => {
             `INSERT INTO gas_tank_policies (organization_id, allowed_targets, max_cost_credits_per_op) VALUES ($1, $2::jsonb, 5000)`,
             [orgId, JSON.stringify([{ address: FACTORY, selectors: [TOKENIZE], maxFeeBez: '100' }])]);
         await ledger.credit(orgId, 100000);
-        deps = { chain, signer, prices, now: () => 1_800_000_000 };
+        deps = { chain, signer, prices, now: () => 1_800_000_000, env: { NODE_ENV: 'test' } };
     });
     afterAll(async () => { await db.pool.end(); });
 
@@ -264,11 +264,54 @@ maybe('gasTank paymasterService + policy + reconciler (Postgres real)', () => {
         });
     });
 
-    test('releaseSponsorship devuelve la reserva si el cliente no llega a enviar la UserOp', async () => {
+    test('ataque: pedir la devolución con la firma viva no devuelve saldo (evita gas gratis)', async () => {
         const raw = plainCall();
-        await svc.sponsorUserOp({ orgId, appId, userOp: raw }, deps);
-        expect((await svc.releaseSponsorship({ orgId, userOp: raw }, deps)).released).toBe(true);
-        expect(await ledger.getBalance(orgId)).toMatchObject({ balanceCredits: 100000, reservedCredits: 0 });
+        const out = await svc.sponsorUserOp({ orgId, appId, userOp: raw }, deps);
+        expect(await svc.releaseSponsorship({ orgId, userOp: raw }, deps)).toMatchObject({ released: false, reason: 'SIGNED_STILL_VALID' });
+        expect((await ledger.getBalance(orgId)).reservedCredits).toBe(out.maxCostCredits);
         expect((await svc.releaseSponsorship({ orgId: '00000000-0000-0000-0000-000000000000', userOp: raw }, deps)).released).toBe(false);
+    });
+
+    test('ataque: repetir el patrocinio sin saldo para ampliarlo no suelta la reserva de la firma anterior', async () => {
+        const first = await svc.sponsorUserOp({ orgId, appId, userOp: plainCall() }, deps);
+        await db.query('UPDATE gas_tank_accounts SET balance_credits = 0');
+        const bigger = { ...plainCall(), preVerificationGas: '0x1e8480' };
+        await expect(svc.sponsorUserOp({ orgId, appId, userOp: bigger }, deps)).rejects.toMatchObject({ code: 'INSUFFICIENT_GAS_TANK' });
+        expect((await ledger.getBalance(orgId)).reservedCredits).toBe(first.maxCostCredits);
+    });
+
+    test('un patrocinio firmado solo se libera cuando la cadena pasó su validez, no por el reloj del servidor', async () => {
+        await svc.sponsorUserOp({ orgId, appId, userOp: plainCall() }, deps);
+        await db.query(`UPDATE gas_tank_reservations SET valid_until = NOW() - INTERVAL '1 hour'`);
+        expect(await ledger.releaseExpired()).toBe(0);
+        const provider = { getBlockNumber: async () => 1000, getLogs: async () => [], getBlock: async () => ({ timestamp: Math.floor(Date.now() / 1000) - 7200 }) };
+        const params = { provider, entryPoint: chain.entryPoint, paymaster: chain.paymaster, chainId: 137, startBlock: 900 };
+        expect((await rec.runOnce(params)).released).toBe(0);
+        await db.query('TRUNCATE gas_tank_chain_cursor');
+        provider.getBlock = async () => ({ timestamp: Math.floor(Date.now() / 1000) });
+        expect((await rec.runOnce(params)).released).toBe(1);
+        expect(await ledger.getBalance(orgId)).toMatchObject({ balanceCredits: 100000, reservedCredits: 0 });
+    });
+
+    test('ataque: peticiones simultáneas no saltan el tope diario de la organización ni el global', async () => {
+        const uno = (await svc.sponsorUserOp({ orgId, appId, userOp: plainCall(1n) }, deps)).maxCostCredits;
+        await db.query('UPDATE gas_tank_policies SET daily_cap_credits = $1', [uno * 3]);
+        const r = await Promise.allSettled([2n, 3n, 4n, 5n, 6n].map((n) => svc.sponsorUserOp({ orgId, appId, userOp: plainCall(n) }, deps)));
+        expect(r.filter((x) => x.status === 'fulfilled')).toHaveLength(2);
+        expect(r.filter((x) => x.status === 'rejected').every((x) => x.reason.code === 'DAILY_CAP')).toBe(true);
+
+        await db.query('UPDATE gas_tank_policies SET daily_cap_credits = NULL');
+        const env = { GAS_TANK_GLOBAL_DAILY_CAP_CREDITS: String(uno * 4) };
+        const g = await Promise.allSettled([7n, 8n, 9n].map((n) => svc.sponsorUserOp({ orgId, appId, userOp: plainCall(n) }, { ...deps, env })));
+        expect(g.filter((x) => x.status === 'fulfilled')).toHaveLength(1);
+        expect(g.filter((x) => x.status === 'rejected').every((x) => x.reason.code === 'GLOBAL_DAILY_CAP')).toBe(true);
+        expect((await ledger.getBalance(orgId)).reservedCredits).toBe(uno * 4);
+    });
+
+    test.each(['LOCKDOWN', 'UNKNOWN'])('fallo: kill switch en %s detiene firmas y vouchers', async (estado) => {
+        const parado = { ...deps, killSwitch: { estadoEfectivo: async () => ({ estado }) } };
+        await expect(svc.sponsorUserOp({ orgId, appId, userOp: plainCall() }, parado)).rejects.toMatchObject({ code: 'SPONSORSHIP_PAUSED' });
+        await expect(svc.issueFeeVoucher({ orgId, appId, sender: SENDER, target: FACTORY, selector: TOKENIZE, amountBez: '1' }, parado)).rejects.toMatchObject({ code: 'SPONSORSHIP_PAUSED' });
+        expect((await ledger.getBalance(orgId)).reservedCredits).toBe(0);
     });
 });
