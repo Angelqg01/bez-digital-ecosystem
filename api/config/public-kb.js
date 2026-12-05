@@ -28,8 +28,8 @@ const ENTRADAS = [
     {
         titulo: 'Token BEZ-Coin',
         texto: 'BEZ-Coin es el token nativo de BeZhas, un ERC-20 desplegado en Polygon en la dirección '
-            + '0xEcBa873B534C54DE2B62acDE232ADCa4369f11A8. Se usa para gas fees, staking, gobernanza DAO y pagos. '
-            + 'No está desplegado en BNB Chain: un bridge a BNB Chain está pendiente. No es un producto de inversión.',
+            + '0xEcBa873B534C54DE2B62acDE232ADCa4369f11A8. Se usa para pagos, staking y gobernanza DAO; el gas de la red se paga en POL y BeZhas lo patrocina al cliente. '
+            + 'Opera solo en Polygon: no existe en BNB Chain ni en otras redes y no hay ningún puente activo. No es un producto de inversión.',
         enlace: 'https://bezhas.com/token',
     },
     {
@@ -62,7 +62,7 @@ const ENTRADAS = [
     },
     {
         titulo: 'SubApp BeZhas-DeFi',
-        texto: 'BeZhas-DeFi es la suite financiera descentralizada: staking, farming, bridge, wallet, DAO y liquidez conectadas al token BEZ.',
+        texto: 'BeZhas-DeFi es la suite financiera descentralizada: staking, farming, wallet, DAO y liquidez conectadas al token BEZ.',
         enlace: SUBAPPS,
     },
     {

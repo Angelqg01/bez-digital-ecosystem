@@ -229,7 +229,7 @@ export default function TokenPage() {
                 {/* Tokenomics Sostenible */}
                 <section className="mb-16">
                     <h2 className="text-4xl font-black italic tracking-tighter uppercase mb-4">Tokenomics <span className="text-primary">Sostenible</span></h2>
-                    <p className="text-on-surface-variant max-w-2xl mb-8">Modelo económico auditado con emisiones controladas y topes diarios para garantizar la estabilidad a largo plazo del ecosistema.</p>
+                    <p className="text-on-surface-variant max-w-2xl mb-8">Parámetros previstos de emisión y topes diarios. Staking y farming no están activos ni auditados: no hay ningún rendimiento garantizado.</p>
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                         <div className="glass-panel p-6 border border-white/5 rounded-xl">
                             <span className="material-symbols-outlined text-primary text-3xl mb-4 block">lock</span>
@@ -237,7 +237,7 @@ export default function TokenPage() {
                             <div className="space-y-2 text-sm">
                                 <div className="flex justify-between"><span className="text-on-surface-variant">Reward Rate</span><span className="font-bold">0.05 BEZ/s</span></div>
                                 <div className="flex justify-between"><span className="text-on-surface-variant">Tope Diario</span><span className="font-bold text-primary">50,000 BEZ</span></div>
-                                <div className="flex justify-between"><span className="text-on-surface-variant">APR Base</span><span className="font-bold text-tertiary">~8.2%</span></div>
+                                <div className="flex justify-between"><span className="text-on-surface-variant">APR Base</span><span className="font-bold text-tertiary">No activo</span></div>
                             </div>
                         </div>
                         <div className="glass-panel p-6 border border-white/5 rounded-xl">
@@ -246,7 +246,7 @@ export default function TokenPage() {
                             <div className="space-y-2 text-sm">
                                 <div className="flex justify-between"><span className="text-on-surface-variant">Emisión</span><span className="font-bold">0.5 BEZ/bloque</span></div>
                                 <div className="flex justify-between"><span className="text-on-surface-variant">Tope Diario</span><span className="font-bold text-primary">25,000 BEZ</span></div>
-                                <div className="flex justify-between"><span className="text-on-surface-variant">Mejor APY</span><span className="font-bold text-tertiary">~14.2%</span></div>
+                                <div className="flex justify-between"><span className="text-on-surface-variant">Mejor APY</span><span className="font-bold text-tertiary">No activo</span></div>
                             </div>
                         </div>
                         <div className="glass-panel p-6 border border-white/5 rounded-xl">
@@ -354,7 +354,7 @@ export default function TokenPage() {
                                 </div>
                                 <div className="bg-white/5 p-4 rounded-lg">
                                     <div className="text-[10px] tracking-widest uppercase text-on-surface-variant mb-1">Validador Core Nexus</div>
-                                    <div className="text-xl font-bold text-tertiary">~12.4% APR</div>
+                                    <div className="text-xl font-bold text-tertiary">No activo</div>
                                     <p className="text-[10px] text-on-surface-variant mt-1">1M+ BEZ staked, 2% comisión</p>
                                 </div>
                                 <div className="bg-white/5 p-4 rounded-lg">
@@ -377,12 +377,12 @@ export default function TokenPage() {
                             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
                                 <div className="bg-white/5 p-4 rounded-lg">
                                     <div className="text-[10px] tracking-widest uppercase text-on-surface-variant mb-1">Staking Base</div>
-                                    <div className="text-xl font-bold text-tertiary">~8.5% APY</div>
+                                    <div className="text-xl font-bold text-tertiary">No activo</div>
                                     <p className="text-[10px] text-on-surface-variant mt-1">Sin lock, acceso inmediato</p>
                                 </div>
                                 <div className="bg-white/5 p-4 rounded-lg">
                                     <div className="text-[10px] tracking-widest uppercase text-on-surface-variant mb-1">Staking 365 días</div>
-                                    <div className="text-xl font-bold text-tertiary">~25.5% APY</div>
+                                    <div className="text-xl font-bold text-tertiary">No activo</div>
                                     <p className="text-[10px] text-on-surface-variant mt-1">Multiplicador 3x por lock máximo</p>
                                 </div>
                                 <div className="bg-white/5 p-4 rounded-lg">
@@ -410,12 +410,12 @@ export default function TokenPage() {
                             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
                                 <div className="bg-white/5 p-4 rounded-lg">
                                     <div className="text-[10px] tracking-widest uppercase text-on-surface-variant mb-1">Validador Guardian</div>
-                                    <div className="text-xl font-bold text-tertiary">~10.5% APR</div>
+                                    <div className="text-xl font-bold text-tertiary">No activo</div>
                                     <p className="text-[10px] text-on-surface-variant mt-1">250K+ BEZ, comisión reducida 5%</p>
                                 </div>
                                 <div className="bg-white/5 p-4 rounded-lg">
                                     <div className="text-[10px] tracking-widest uppercase text-on-surface-variant mb-1">Validador Core Nexus</div>
-                                    <div className="text-xl font-bold text-tertiary">~12.4% APR</div>
+                                    <div className="text-xl font-bold text-tertiary">No activo</div>
                                     <p className="text-[10px] text-on-surface-variant mt-1">1M+ BEZ, comisión mínima 2%</p>
                                 </div>
                                 <div className="bg-white/5 p-4 rounded-lg">
@@ -450,12 +450,12 @@ export default function TokenPage() {
                             </thead>
                             <tbody className="divide-y divide-white/5">
                                 {[
-                                    { lock: 'Sin lock', mult: '1x', apy: '8.5%', ret: '850 BEZ (~$85)', dao: 'Voto básico' },
-                                    { lock: '7 días', mult: '1.1x', apy: '9.35%', ret: '935 BEZ (~$93)', dao: 'Voto básico' },
-                                    { lock: '30 días', mult: '1.25x', apy: '10.6%', ret: '1,063 BEZ (~$106)', dao: 'Voto + Propuestas' },
-                                    { lock: '90 días', mult: '1.5x', apy: '12.75%', ret: '1,275 BEZ (~$128)', dao: 'Voto + Propuestas' },
-                                    { lock: '180 días', mult: '2x', apy: '17.0%', ret: '1,700 BEZ (~$170)', dao: 'Voto Priority' },
-                                    { lock: '365 días', mult: '3x', apy: '25.5%', ret: '2,550 BEZ (~$255)', dao: 'Voto Priority + Delegación' },
+                                    { lock: 'Sin lock', mult: '1x', apy: 'No activo', ret: '—', dao: 'Voto básico' },
+                                    { lock: '7 días', mult: '1.1x', apy: 'No activo', ret: '—', dao: 'Voto básico' },
+                                    { lock: '30 días', mult: '1.25x', apy: 'No activo', ret: '—', dao: 'Voto + Propuestas' },
+                                    { lock: '90 días', mult: '1.5x', apy: 'No activo', ret: '—', dao: 'Voto + Propuestas' },
+                                    { lock: '180 días', mult: '2x', apy: 'No activo', ret: '—', dao: 'Voto Priority' },
+                                    { lock: '365 días', mult: '3x', apy: 'No activo', ret: '—', dao: 'Voto Priority + Delegación' },
                                 ].map((row) => (
                                     <tr key={row.lock} className="hover:bg-white/5 transition-colors">
                                         <td className="p-4 font-bold">{row.lock}</td>

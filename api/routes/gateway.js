@@ -24,7 +24,9 @@ const { chainCall } = require('../utils/chainCall');
 const rateLimit = require('express-rate-limit');
 const { body, param, query: query_, validationResult } = require('express-validator');
 const { requireScope, authenticateSSOToken } = require('../middleware/gateway-auth');
-const { requireAddressAccess, exigirTitularidadEnCuerpo } = require('../middleware/address-access');
+const { requireAddressAccess, exigirTitularidadEnCuerpo, puedeAcceder } = require('../middleware/address-access');
+const bridgePolicy = require('../config/bridge-policy');
+const { ethers } = require('ethers');
 const { cadenaOResponder400, cadenaPorDefecto } = require('../config/chain-policy');
 const killSwitch = require('../services/killSwitch');
 const { resolverPlan } = require('../middleware/resolve-plan');
@@ -35,7 +37,7 @@ const { cupoAcciones } = require('../services/aiActionQuota');
 const ssoService = require('../services/ssoService');
 const walletService = require('../services/walletService');
 const contractService = require('../services/contractService');
-const { query } = require('../db/pool');
+const { query, getClient } = require('../db/pool');
 const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
 const { validarDestinoPublico } = require('../utils/safeFetch');
@@ -653,26 +655,70 @@ router.get('/bridge/transfers/:address', autenticarConPlan, requireScope('bridge
     }
 });
 
+// Política de puentes (config/bridge-policy.js, ADR-005): sin ruta aprobada no se
+// anota nada. Antes se guardaba el traspaso como «iniciado» sin que existiera puente.
+function sinPuente(res) {
+    return res.status(409).json({
+        error: 'No hay ningún puente aprobado para esa ruta. BEZ opera solo en Polygon (137).',
+        code: 'BRIDGE_NO_APROBADO',
+    });
+}
+
 router.post('/bridge/initiate', autenticarConPlan, requireScope('bridge'), [
     body('sender').isEthereumAddress(),
     body('recipient').isEthereumAddress(),
     body('fromChainId').isInt(),
     body('toChainId').isInt(),
     body('tokenAddress').isEthereumAddress(),
-    body('amount').isFloat({ min: 0.0001 }),
+    body('amount').isString().matches(/^[0-9]+(\.[0-9]{1,18})?$/),
 ], async (req, res) => {
     if (!validate(req, res)) return;
 
     try {
         const { sender, recipient, fromChainId, toChainId, tokenAddress, amount } = req.body;
-        const { rows } = await query(
-            `INSERT INTO bridge_transfers (from_chain_id, to_chain_id, sender, recipient, token_address, amount, status)
-             VALUES ($1, $2, $3, $4, $5, $6, 'initiated')
-             RETURNING *`,
-            [fromChainId, toChainId, sender.toLowerCase(), recipient.toLowerCase(), tokenAddress.toLowerCase(), amount]
-        );
+        const ruta = bridgePolicy.rutaAprobada(fromChainId, toChainId, tokenAddress);
+        if (!ruta) return sinPuente(res);
+        if (!(await exigirTitularidadEnCuerpo(req, res, sender))) return;
 
-        logger.info({ sender, fromChainId, toChainId, amount }, 'Bridge transfer initiated via gateway');
+        const unidades = ethers.parseUnits(amount, 18);
+        if (unidades <= 0n) return res.status(400).json({ error: 'Importe no válido' });
+        if (unidades > BigInt(ruta.limites.maxPorTransferencia)) {
+            return res.status(422).json({ error: 'Supera el máximo por transferencia del puente', code: 'BRIDGE_LIMITE_TRANSFERENCIA' });
+        }
+        // Candado por ruta hasta el COMMIT: sumar las 24 h y anotar es atómico; dos
+        // peticiones simultáneas no pueden saltarse el límite diario.
+        const client = await getClient();
+        let rows;
+        try {
+            await client.query('BEGIN');
+            await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`bridge:${ruta.id}`]);
+            const { rows: [dia] } = await client.query(
+                `SELECT COALESCE(SUM(amount), 0)::text AS total FROM bridge_transfers
+                  WHERE from_chain_id = $1 AND to_chain_id = $2 AND token_address = $3
+                    AND status <> 'failed' AND created_at > NOW() - INTERVAL '24 hours'`,
+                [fromChainId, toChainId, tokenAddress.toLowerCase()]
+            );
+            const [ent, dec = ''] = String(dia.total).split('.');
+            const usado = ethers.parseUnits(`${ent || '0'}.${(dec + '0').slice(0, 18)}`, 18);
+            if (usado + unidades > BigInt(ruta.limites.maxPor24h)) {
+                await client.query('ROLLBACK');
+                return res.status(422).json({ error: 'El puente ha alcanzado su límite de 24 h', code: 'BRIDGE_LIMITE_DIARIO' });
+            }
+            ({ rows } = await client.query(
+                `INSERT INTO bridge_transfers (from_chain_id, to_chain_id, sender, recipient, token_address, amount, status)
+                 VALUES ($1, $2, $3, $4, $5, $6, 'initiated')
+                 RETURNING *`,
+                [fromChainId, toChainId, sender.toLowerCase(), recipient.toLowerCase(), tokenAddress.toLowerCase(), amount]
+            ));
+            await client.query('COMMIT');
+        } catch (err) {
+            await client.query('ROLLBACK').catch(() => {});
+            throw err;
+        } finally {
+            client.release();
+        }
+
+        logger.info({ fromChainId, toChainId, ruta: ruta.id }, 'Bridge transfer initiated via gateway');
         res.json({ success: true, transfer: rows[0] });
     } catch (error) {
         res.status(500).json({ error: 'Bridge initiation failed' });
@@ -686,7 +732,14 @@ router.get('/bridge/status/:transferId', autenticarConPlan, requireScope('bridge
             [req.params.transferId]
         );
         if (rows.length === 0) return res.status(404).json({ error: 'Transfer not found' });
-        res.json({ success: true, transfer: rows[0] });
+        // Antes cualquier credencial con scope `bridge` leía el traspaso de cualquiera.
+        const t = rows[0];
+        const deRemitente = await puedeAcceder(req, t.sender);
+        const deDestino = deRemitente.permitido ? deRemitente : await puedeAcceder(req, t.recipient);
+        if (!deDestino.permitido && req.registeredApp?.addressAccessMode !== 'legacy') {
+            return res.status(403).json({ error: 'No tienes acceso a ese traspaso.', code: 'ADDRESS_ACCESS_DENIED' });
+        }
+        res.json({ success: true, transfer: t });
     } catch (error) {
         res.status(500).json({ error: 'Failed to get bridge status' });
     }
@@ -704,6 +757,8 @@ router.get('/bridge/fees', autenticarConPlan, requireScope('bridge'), async (req
         if (!fromChainId || !toChainId || amount <= 0) {
             return res.status(400).json({ error: 'Missing from, to, or amount query params' });
         }
+        // Sin puente aprobado no hay tarifa que estimar: antes se devolvía una cifra inventada.
+        if (!bridgePolicy.rutaAprobada(fromChainId, toChainId, req.query.tokenAddress)) return sinPuente(res);
 
         // Fee model: 0.1% bridge fee + gas estimates per chain
         const bridgeFeePct = 0.001;

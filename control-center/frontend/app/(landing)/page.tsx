@@ -126,7 +126,7 @@ const nativeApps = [
     docsHref: '/developers#defi',
     icon: 'account_balance',
     label: 'Finanzas Web3',
-    desc: 'Aplicacion para staking, farming, bridge, wallet, DAO, liquidez y servicios financieros conectados al token BEZ.',
+    desc: 'Aplicacion para staking, farming, wallet, DAO, liquidez y servicios financieros conectados al token BEZ.',
   },
   {
     name: 'BeZhas Vision Scan',
@@ -157,7 +157,7 @@ const secondaryApps = [
     href: 'https://capital.bezhas.com/defi',
     icon: 'account_balance',
     label: 'Finanzas Web3',
-    desc: 'Suite financiera descentralizada: staking, farming, bridge, wallet, DAO y liquidez conectadas al token BEZ.',
+    desc: 'Suite financiera descentralizada: staking, farming, wallet, DAO y liquidez conectadas al token BEZ.',
   },
   {
     name: 'BZ PureScan',
