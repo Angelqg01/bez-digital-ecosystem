@@ -373,6 +373,10 @@ Disponibles para operaciones externas:
 
 ./deploy/gcp/preflight.sh
 
+# Vigilancia de solo lectura de BEZ, Safe y paymaster (runbook docs/runbooks/PAUSA-Y-REVERSION.md)
+
+cd api && node scripts/vigia-cadena.js
+
 \# Compilar contratos (Foundry — NO Hardhat)
 
 cd smart-contracts

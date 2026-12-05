@@ -30,7 +30,7 @@ Atraso del conciliador del Gas Tank (mientras dure, las reservas firmadas no se 
 | Operativa con fondos y firmas de gas | `POST /api/security/kill-switch/raise` `{"scope":"global","state":"LOCKDOWN","reason":"…"}` (clave interna o firma de seguridad). Solo gas: `"scope":"rail:gas_sponsor"` | 1 persona | La API deja de firmar y pagar. No afecta a firmas ya emitidas (caducan en 10 min) ni a la cadena |
 | Paymaster | `setPaused(true)` desde su owner. Calldata `0x16c38b3c…0001` | owner (Safe) | Invalida también las firmas ya emitidas |
 | Firmante comprometido | `setSigner(firmante,false)` en el paymaster y en la bóveda | owner | Igual |
-| Bóveda de gas | `setPaused(true)`; `setDailyCap(0…)` según el contrato | owner | No se cobran comisiones en BEZ |
+| Bóveda de gas | `setPaused(true)`, o `setDailyCap(0)` (bloquea todo cobro) | owner | No se cobran comisiones en BEZ |
 | BEZ | `pause()` en `0xEcBa873B534C54DE2B62acDE232ADCa4369f11A8`, calldata `0x8456cb59` | Safe (owner) | Detiene **todas** las transferencias de BEZ. Último recurso. Revertir: `unpause()` `0x3f4ba83a` |
 | Venta RWA, liquidación del marketplace | `pause()` | owner / `PAUSER_ROLE` | Sin desplegar hoy |
 
