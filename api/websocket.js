@@ -45,7 +45,8 @@ function verifyWsToken(token, pqcSig, pqcPub) {
     ? apiPQC.verifyToken(token, pqcSig, pqcPub)
     : { valid: false, reason: 'no-pqc-params' };
 
-  if (pqcSig && pqcPub && !pqcResult.valid) {
+  // Solo se confía en la clave del propio servidor (ver lib/apiPQC.js).
+  if (pqcResult.reject) {
     return { ok: false, reason: `pqc-invalid: ${pqcResult.reason}` };
   }
 
@@ -277,3 +278,4 @@ class BeZhasWebSocketServer {
 }
 
 module.exports = BeZhasWebSocketServer;
+module.exports.verifyWsToken = verifyWsToken;

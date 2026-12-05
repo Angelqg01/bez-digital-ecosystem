@@ -3,7 +3,16 @@
  *
  * Diseño out-of-band: el JWT nunca se modifica.
  * Dilithium3 firma el JWT completo como bytes UTF-8.
- * La firma viaja junto al JWT (no dentro de él), preservando ECDSA intacta.
+ * La firma viaja junto al JWT (no dentro de él), sin alterar el JWT (HS256).
+ *
+ * Confianza: SOLO se verifica contra la clave pública de este servidor. La clave
+ * que envía el cliente es un identificador, nunca la raíz de confianza (si no,
+ * cualquiera podría firmar con su propio par de claves).
+ *   - Con BEZHAS_PQC_SEED (clave persistente): clave ajena o firma mala → rechazo.
+ *   - Sin seed (clave efímera): una clave ajena puede ser de otra instancia o de
+ *     un arranque anterior; no se rechaza, pero la petición queda NO verificada.
+ * La capa sigue siendo opcional: no sustituye al JWT ni protege contra un
+ * atacante que simplemente omita las cabeceras PQC.
  *
  * Flujo de login:
  *   const token = jwt.sign(payload, JWT_SECRET);
@@ -11,8 +20,8 @@
  *   res.json({ token, pqc: { sig, pub, alg: 'ML-DSA-65' } });
  *
  * Flujo de verificación REST:
- *   jwt.verify(token, JWT_SECRET)                        ← ECDSA
- *   apiPQC.verifyToken(token, pqcSig, pqcPub)           ← Dilithium3
+ *   jwt.verify(token, JWT_SECRET)                        ← HS256
+ *   apiPQC.verifyToken(token, pqcSig, pqcPub)           ← ML-DSA-65
  *
  * Flujo WebSocket:
  *   ws://host/room?token=JWT&pqcSig=SIG&pqcPub=PUB
@@ -36,6 +45,7 @@ const crypto       = require('crypto');
 let _publicKey = null;
 let _secretKey = null;
 let _initAt    = null;
+let _persistent = false;
 
 function _ensureInit() {
   if (_publicKey) return;
@@ -54,6 +64,7 @@ function _ensureInit() {
   _publicKey  = keys.publicKey;
   _secretKey  = keys.secretKey;
   _initAt     = new Date().toISOString();
+  _persistent = !!seedHex;
 
   const mode = seedHex ? 'determinista (BEZHAS_PQC_SEED)' : 'aleatoria (efímera)';
   console.log(`[PQC] ML-DSA-65 inicializado (${mode}) — pub: ${Buffer.from(_publicKey).toString('hex').slice(0, 16)}…`);
@@ -65,10 +76,10 @@ function _ensureInit() {
  * Firma el JWT completo (los 3 segmentos como string UTF-8) con Dilithium3.
  * El JWT NO se modifica — solo se produce una firma externa.
  *
- * @param {string} token — JWT estándar (header.payload.ecdsaSig)
+ * @param {string} token — JWT estándar (header.payload.firma)
  * @returns {{ sig: string, pub: string }}
  *   sig — firma Dilithium3 en base64url
- *   pub — clave pública en hex (para que el receptor verifique sin estado)
+ *   pub — clave pública del servidor en hex
  */
 function signToken(token) {
   _ensureInit();
@@ -84,13 +95,13 @@ function signToken(token) {
 }
 
 /**
- * Verifica la firma Dilithium3 sobre el JWT.
- * La clave pública del firmante viene embebida en los parámetros (sin estado).
+ * Verifica la firma ML-DSA-65 sobre el JWT contra la clave de ESTE servidor.
  *
  * @param {string} token  — JWT original (no modificado)
  * @param {string} sig    — Firma en base64url
- * @param {string} pub    — Clave pública del firmante en hex
- * @returns {{ valid: boolean, alg?: string, reason?: string }}
+ * @param {string} pub    — Clave pública que declara el cliente, en hex
+ * @returns {{ valid: boolean, reject?: boolean, alg?: string, reason?: string }}
+ *   reject — true si la petición debe rechazarse (no solo quedar sin verificar)
  */
 function verifyToken(token, sig, pub) {
   _ensureInit();
@@ -98,16 +109,21 @@ function verifyToken(token, sig, pub) {
   if (!sig)   return { valid: false, reason: 'no-pqc-sig' };
   if (!pub)   return { valid: false, reason: 'no-pqc-pub' };
 
+  if (String(pub).toLowerCase() !== getPublicKeyHex()) {
+    return { valid: false, reject: _persistent, reason: 'untrusted-pqc-pub' };
+  }
+
   try {
     const message  = Buffer.from(token, 'utf8');
     const sigBytes = Buffer.from(_unb64url(sig), 'base64');
-    const pubBytes = Buffer.from(pub, 'hex');
 
     // API @noble/post-quantum v0.6.x: verify(sig, msg, publicKey)
-    const ok = ml_dsa65.verify(sigBytes, message, pubBytes);
-    return { valid: ok, alg: 'ML-DSA-65' };
+    const ok = ml_dsa65.verify(sigBytes, message, _publicKey);
+    return ok
+      ? { valid: true, alg: 'ML-DSA-65' }
+      : { valid: false, reject: true, alg: 'ML-DSA-65', reason: 'bad-pqc-signature' };
   } catch (err) {
-    return { valid: false, reason: err.message };
+    return { valid: false, reject: true, reason: err.message };
   }
 }
 
@@ -146,7 +162,7 @@ function getInfo() {
     algorithm:  'ML-DSA-65',
     standard:   'NIST FIPS 204 (ML-DSA)',
     publicKey:  getPublicKeyHex(),
-    persistent: !!process.env.BEZHAS_PQC_SEED,
+    persistent: _persistent,
     initAt:     _initAt,
     transport:  'out-of-band',
   };

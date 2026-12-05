@@ -37,7 +37,8 @@ function authenticateToken(req, res, next) {
           ? apiPQC.verifyToken(token, pqcSig, pqcPub)
           : { valid: false, reason: 'no-pqc-headers' };
 
-        if (pqcSig && pqcPub && !pqcResult.valid) {
+        // Solo se confía en la clave del propio servidor (ver lib/apiPQC.js).
+        if (pqcResult.reject) {
             return res.status(401).json({ error: 'Firma post-cuántica inválida', code: 'PQC_INVALID', reason: pqcResult.reason });
         }
 

@@ -178,19 +178,50 @@ test('verifyToken() falla si el token fue modificado post-firma', () => {
   assert.strictEqual(result.valid, false, 'Token modificado debe fallar PQC');
 });
 
-test('verifyToken() verifica con pub embebida — no depende del singleton', () => {
-  // Firma con seed A
+test('verifyToken() rechaza un par de claves del atacante (clave persistente)', () => {
+  // Atacante: firma el mismo JWT con su propio par y envía su clave pública
   process.env.BEZHAS_PQC_SEED = '1'.repeat(64);
-  const pqcA = freshPQC();
+  const attacker = freshPQC();
   const jwt  = makeJwt();
-  const { sig, pub } = pqcA.signToken(jwt);
+  const { sig, pub } = attacker.signToken(jwt);
 
-  // Verifica con singleton de seed B — usa la pub pasada como parámetro
   process.env.BEZHAS_PQC_SEED = '2'.repeat(64);
-  const pqcB  = freshPQC();
-  const result = pqcB.verifyToken(jwt, sig, pub);
-  assert.strictEqual(result.valid, true, 'Debe verificar con pub pasada, no la del singleton');
+  const server = freshPQC();
+  const result = server.verifyToken(jwt, sig, pub);
+  assert.strictEqual(result.valid,  false);
+  assert.strictEqual(result.reject, true);
+  assert.strictEqual(result.reason, 'untrusted-pqc-pub');
   delete process.env.BEZHAS_PQC_SEED;
+});
+
+test('verifyToken() con clave efímera: clave ajena queda sin verificar, sin rechazo', () => {
+  delete process.env.BEZHAS_PQC_SEED;
+  const other  = freshPQC();
+  const server = freshPQC();
+  const jwt    = makeJwt();
+  const { sig, pub } = other.signToken(jwt);
+  const result = server.verifyToken(jwt, sig, pub);
+  assert.strictEqual(result.valid,  false);
+  assert.strictEqual(result.reject, false);
+});
+
+test('verifyToken() misma seed en otra instancia → válida', () => {
+  process.env.BEZHAS_PQC_SEED = '3'.repeat(64);
+  const jwt = makeJwt();
+  const { sig, pub } = freshPQC().signToken(jwt);
+  assert.strictEqual(freshPQC().verifyToken(jwt, sig, pub).valid, true);
+  delete process.env.BEZHAS_PQC_SEED;
+});
+
+test('verifyToken() firma ajena con la pub del servidor → rechazo', () => {
+  delete process.env.BEZHAS_PQC_SEED;
+  const attacker = freshPQC();
+  const server   = freshPQC();
+  const jwt      = makeJwt();
+  const { sig }  = attacker.signToken(jwt);
+  const result   = server.verifyToken(jwt, sig, server.getPublicKeyHex());
+  assert.strictEqual(result.valid,  false);
+  assert.strictEqual(result.reject, true);
 });
 
 // ─── Suite 4: helpers extractFrom* ───────────────────────────────────────────
