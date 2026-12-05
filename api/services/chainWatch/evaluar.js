@@ -16,6 +16,8 @@ const ESPERADO = Object.freeze({
     umbralMinimo: 2,
     ofertaBase: (3_000_000_000n * WEI).toString(),
     hotWalletMinPol: (5n * WEI).toString(),
+    // Mientras el conciliador está parado, las reservas firmadas no se liberan ni se cobran (runbook).
+    conciliadorMaxAtrasoS: 600,
 });
 
 function evaluar(foto, esperado = ESPERADO, paymaster = null) {
@@ -47,6 +49,19 @@ function evaluar(foto, esperado = ESPERADO, paymaster = null) {
             // El depósito es la pérdida máxima si se compromete la clave firmante.
             if (BigInt(p.deposito) > BigInt(paymaster.maxDeposito)) avisar('alta', 'PAYMASTER_DEPOSITO_EXCESIVO', 'el depósito expone más de lo aprobado');
             if (BigInt(p.deposito) < BigInt(paymaster.minDeposito)) avisar('media', 'PAYMASTER_DEPOSITO_BAJO', 'el depósito está bajo el mínimo');
+        }
+    }
+    // foto.conciliador: undefined = no se vigila; null = no se pudo leer; { filas: [{ name, segundosAtraso }] }.
+    if (foto.conciliador !== undefined) {
+        const c = foto.conciliador;
+        if (!c) avisar('critica', 'SIN_LECTURA', 'no se pudo leer el cursor del conciliador');
+        else if (!c.filas.length) avisar('alta', 'CONCILIADOR_SIN_CURSOR', 'el conciliador del Gas Tank no ha guardado ningún cursor');
+        else {
+            for (const f of c.filas) {
+                if (f.segundosAtraso === null || f.segundosAtraso === undefined || !(Number(f.segundosAtraso) <= esperado.conciliadorMaxAtrasoS)) {
+                    avisar('alta', 'CONCILIADOR_ATRASADO', `«${f.name}» lleva ${Math.round(Number(f.segundosAtraso))} s sin avanzar`);
+                }
+            }
         }
     }
     return avisos;

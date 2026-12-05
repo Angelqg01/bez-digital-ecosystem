@@ -105,10 +105,16 @@ let timer = null;
 /** Arranca el conciliador si el patrocinio está configurado (GAS_TANK_ENTRYPOINT/PAYMASTER/CHAIN_ID). Devuelve false si no. */
 function start(intervalMs = 30_000, env = process.env) {
     if (timer || !env.GAS_TANK_ENTRYPOINT || !env.GAS_TANK_PAYMASTER || !env.GAS_TANK_CHAIN_ID) return false;
+    let startBlock;
+    try { startBlock = cfg.startBlock(env); } catch (e) {
+        // Sin bloque de inicio válido no se arranca: mejor reservas retenidas que eventos perdidos.
+        logger.error({ err: e.message }, '[gasTank] conciliador sin arrancar');
+        return false;
+    }
     const params = {
         entryPoint: ethers.getAddress(env.GAS_TANK_ENTRYPOINT), paymaster: ethers.getAddress(env.GAS_TANK_PAYMASTER),
         chainId: Number(env.GAS_TANK_CHAIN_ID),
-        startBlock: env.GAS_TANK_START_BLOCK ? Number(env.GAS_TANK_START_BLOCK) : null,
+        startBlock,
     };
     const tick = () => runOnce({ provider: require('../contractService').getProvider(), ...params })
         .catch((e) => logger.warn({ err: e.message }, '[gasTank] conciliador'));

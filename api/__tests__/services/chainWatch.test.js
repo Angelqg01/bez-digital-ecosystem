@@ -41,6 +41,16 @@ describe('vigía de cadena', () => {
         expect(codigos(evaluar(fotoPm({ deposito: '9' }), ESPERADO, pm))).toEqual(['PAYMASTER_DEPOSITO_BAJO']);
     });
 
+    test('conciliador: atrasado, sin cursor o sin lectura; al día no avisa', () => {
+        const con = (conciliador) => codigos(evaluar({ ...sana(), conciliador }));
+        expect(con({ filas: [{ name: 'gas-tank-paymaster', segundosAtraso: 30 }] })).toEqual([]);
+        expect(con({ filas: [{ name: 'gas-tank-paymaster', segundosAtraso: 601 }] })).toEqual(['CONCILIADOR_ATRASADO']);
+        expect(con({ filas: [{ name: 'x', segundosAtraso: null }] })).toEqual(['CONCILIADOR_ATRASADO']);
+        expect(con({ filas: [] })).toEqual(['CONCILIADOR_SIN_CURSOR']);
+        expect(con(null)).toEqual(['SIN_LECTURA']);
+        expect(codigoSalida(evaluar({ ...sana(), conciliador: { filas: [{ name: 'x', segundosAtraso: 9999 }] } }))).toBe(1);
+    });
+
     test('fallo: configuración del paymaster a medias no se ignora', () => {
         expect(configPaymaster({})).toBeNull();
         expect(() => configPaymaster({ GAS_TANK_PAYMASTER: '0x' + '4'.repeat(40) })).toThrow(/incompleta/);

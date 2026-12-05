@@ -11,6 +11,9 @@ Nada de esto se ejecuta solo. Cada transacción en Polygon la firma una persona.
 ## Vigilancia
 
 `cd api && node scripts/vigia-cadena.js` — solo lectura. Código 0 sin avisos, 1 avisos, 2 crítico, 3 no se pudo leer.
+En GCP: `./deploy/gcp/16-vigia.sh job` lo programa cada 15 min y `ALERT_EMAIL=… ./deploy/gcp/16-vigia.sh alerta`
+manda un email cuando una pasada no sale con 0. Con el paymaster configurado y `DATABASE_URL`, vigila también
+el atraso del conciliador.
 
 | Aviso | Primera acción |
 |---|---|
@@ -18,10 +21,12 @@ Nada de esto se ejecuta solo. Cada transacción en Polygon la firma una persona.
 | `SAFE_UMBRAL_BAJO`, `HOT_WALLET_ES_PROPIETARIA` | Subir el umbral y sustituir la Hot Wallet (`script/ensayo-safe-propietarias.sh` lo ensaya) |
 | `PAYMASTER_FIRMANTE_NO_AUTORIZADO`, `PAYMASTER_OWNER_CAMBIADO` | Pausar el paymaster y revisar quién cambió el rol |
 | `PAYMASTER_DEPOSITO_EXCESIVO` | Retirar el exceso con `withdrawTo`: el depósito es la pérdida máxima si se compromete la clave firmante |
+| `CONCILIADOR_ATRASADO`, `CONCILIADOR_SIN_CURSOR` | Revisar los logs de `bezhas-api` (`[gasTank] conciliador`). Mientras dure, las reservas firmadas no se liberan |
 | `SIN_LECTURA` | Cambiar `POLYGON_RPC_URL` y repetir; no darlo por bueno |
 
-Atraso del conciliador del Gas Tank (mientras dure, las reservas firmadas no se devuelven):
-`SELECT name, last_block, updated_at FROM gas_tank_chain_cursor;` — alarma si `updated_at` tiene más de 10 minutos con tráfico.
+Atraso del conciliador del Gas Tank (mientras dure, las reservas firmadas no se devuelven): el vigía avisa
+con `CONCILIADOR_ATRASADO` a partir de 10 minutos. A mano:
+`SELECT name, last_block, updated_at FROM gas_tank_chain_cursor;`
 
 ## Pausa, de lo más rápido a lo más lento
 
@@ -54,4 +59,4 @@ Bajar el kill switch exige dos firmas EIP-712 de aprobadores de seguridad distin
 | Tope diario por organización | `gas_tank_policies.daily_cap_credits` |
 | Tope diario global | `GAS_TANK_GLOBAL_DAILY_CAP_CREDITS` (en producción es obligatorio) |
 | Pérdida máxima ante clave comprometida | Depósito en el EntryPoint: mantenerlo pequeño y vigilado (`VIGIA_PAYMASTER_*`) |
-| Conciliador | `GAS_TANK_START_BLOCK` = bloque de despliegue del paymaster: sin él se pierden los eventos anteriores al primer arranque |
+| Conciliador | `GAS_TANK_START_BLOCK` = bloque de despliegue del paymaster. En producción es obligatorio: sin él ni arranca el conciliador ni se firma ningún patrocinio (503) |

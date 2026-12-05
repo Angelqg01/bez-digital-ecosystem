@@ -134,6 +134,8 @@ async function sponsorUserOp({ orgId, appId, userOp: rawOp }, deps = {}) {
     await assertAppBelongsToOrg(d, orgId, appId);
     await assertNotLocked(d, appId);
     const globalDaily = globalDailyCap(d.env);
+    // Sin conciliador que pueda arrancar, ninguna firma se cobraría ni se liberaría: no se firma.
+    try { cfg.startBlock(d.env); } catch (e) { throw new SponsorError('NOT_CONFIGURED', 503, e.message); }
     const op = userOp.normalize(rawOp);
 
     // El cliente declara los gas del paymaster en paymasterAndData[20:52]; el resto lo ponemos nosotros.
