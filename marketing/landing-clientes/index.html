@@ -195,7 +195,7 @@ h3.yes{color:var(--teal)}h3.no{color:var(--pink)}
 .tier ul{margin:10px 0 0;padding-left:18px;color:var(--soft);font-size:15px}.tier li{margin-bottom:6px}
 .pay2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 .pay2 .buy{margin-top:16px}
-.bank{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;margin:0;font-size:15px}.bank dt{color:var(--mute)}.bank dd{margin:0;font-family:"Space Mono",monospace;overflow-wrap:anywhere}
+
 .chk{display:flex!important;grid-template-columns:none;gap:10px!important;align-items:flex-start}.chk input{width:auto!important;margin-top:4px}
 .fcols{display:grid;grid-template-columns:1.4fr repeat(4,minmax(0,1fr));gap:24px;padding-bottom:24px;border-bottom:1px solid var(--line);margin-bottom:20px}
 .fcols b{display:block;color:var(--ink);font:700 15px Syne,Arial,sans-serif;margin-bottom:10px}
@@ -466,9 +466,8 @@ h3.yes{color:var(--teal)}h3.no{color:var(--pink)}
 <div class="buyrow"><a class="btn main" href="https://buy.stripe.com/8x2fZh8Ywe8KgE64Qjew80i" target="_blank" rel="noopener">Hacer mi aportación</a></div>
 </div>
 <div class="card buy alt2">
-<div><h3>Por transferencia bancaria</h3><p>Para cualquier importe y para más de 10.000 €. Indica en el concepto «Q-Trust fundador» y el nombre de tu empresa, y envíanos el justificante para emitir la factura. Por encima de 10.000 € te pediremos identificar a la empresa, como exige la ley de prevención del blanqueo.</p></div>
-<dl class="bank" id="bank" hidden></dl>
-<div class="buyrow"><a class="btn ghost" id="bankBtn" href="mailto:yoelceo@bezhas.com?subject=Aportaci%C3%B3n%20de%20socio%20fundador%20por%20transferencia&amp;body=Importe%20que%20quiero%20aportar%3A%0AEmpresa%20y%20NIF%3A%0APa%C3%ADs%3A%0ANombre%20para%20el%20muro%20(o%20an%C3%B3nimo)%3A">Pedir los datos de transferencia</a></div>
+<div><h3>Por transferencia bancaria</h3><p>Para cualquier importe y para más de 10.000 €. No publicamos la cuenta: pídenos los datos por correo a <a href="mailto:yoelceo@bezhas.com">yoelceo@bezhas.com</a> y te los enviamos. Indica en el concepto «Q-Trust fundador» y el nombre de tu empresa, y mándanos el justificante para emitir la factura. Por encima de 10.000 € te pediremos identificar a la empresa, como exige la ley de prevención del blanqueo.</p></div>
+<div class="buyrow"><a class="btn ghost" id="bankBtn" href="mailto:yoelceo@bezhas.com?subject=Aportaci%C3%B3n%20de%20socio%20fundador%20por%20transferencia&amp;body=Importe%20que%20quiero%20aportar%3A%0AEmpresa%20y%20NIF%3A%0APa%C3%ADs%3A%0ANombre%20para%20el%20muro%20(o%20an%C3%B3nimo)%3A">Pedir los datos por correo</a></div>
 </div>
 </div>
 <p class="mute" style="margin-top:14px"><b>No es una inversión.</b> Apoyar Q-Trust no te da acciones, participación en beneficios, intereses, dividendos ni BEZ-Coin, ni más derechos de reembolso que los que marca la ley. Los beneficios se entregan cuando cada servicio esté disponible. Si buscas invertir en BeZhas, pide el dossier para inversores en la sección de presentación.</p>
@@ -611,19 +610,6 @@ const ch=(href,color,title,sub,path)=>{const a=document.createElement('a');a.cla
 if(CONTACT.agenda)ch(CONTACT.agenda,'#00D4AA','Reservar la llamada','30 minutos, sin compromiso','M5 7h20v18H5zM5 12h20M10 4v5M20 4v5');
 if(CONTACT.whatsapp)ch('https://wa.me/'+CONTACT.whatsapp,'#FFD700','WhatsApp','Escríbenos o llámanos','M6 24l1.5-4.5A10 10 0 1 1 11 23z');
 
-/* transferencia: rellena BANK y el bloque muestra los datos en lugar del botón de solicitud */
-const BANK={
-  titular:'',   /* razón social del titular de la cuenta */
-  banco:'',     /* p. ej. ING */
-  iban:'',      /* IBAN completo */
-  bic:''        /* BIC/SWIFT, para transferencias desde fuera de la zona SEPA */
-};
-if(BANK.iban){
-  const dl=document.getElementById('bank');
-  [['Titular',BANK.titular],['Banco',BANK.banco],['IBAN',BANK.iban],['BIC',BANK.bic],['Concepto','Q-Trust fundador + tu empresa']].filter(r=>r[1]).forEach(([k,v])=>{const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=k;dd.textContent=v;dl.append(dt,dd)});
-  dl.hidden=false;
-  const b=document.getElementById('bankBtn');b.textContent='Enviar el justificante';b.href='mailto:yoelceo@bezhas.com?subject=Justificante%20de%20aportaci%C3%B3n%20Q-Trust&body=Importe%3A%0AEmpresa%20y%20NIF%3A%0ANombre%20para%20el%20muro%20(o%20an%C3%B3nimo)%3A';
-}
 
 /* formulario: abre el correo con el mensaje escrito */
 document.getElementById('cform').addEventListener('submit',e=>{
