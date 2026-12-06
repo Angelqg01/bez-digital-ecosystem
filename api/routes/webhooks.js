@@ -49,6 +49,7 @@ const { query } = require('../db/pool');
 const planSubscriptions = require('../services/planSubscriptions');
 const gasTankRecharge = require('../services/gasTank/recharge');
 const apiCredits = require('../services/apiCredits');
+const landingSales = require('../services/landingSales');
 const starterBilling = require('../services/starterBilling');
 const { centimosUsdABezWei, precioUsd } = require('../config/bez-price');
 const retryQueue = require('../services/webhookRetryQueue');
@@ -632,6 +633,13 @@ router.post('/stripe', express.raw({ type: 'application/json' }), async (req, re
         } catch (err) {
           log.error('Stripe', 'Recarga de saldo API fallida', { sessionId: session.id, error: err.message });
         }
+        break;
+      }
+
+      // Venta de la landing comercial de Q-Trust (Q-Readiness o socio fundador):
+      // solo se avisa; no es plan, recarga ni compra de BEZ y no lleva wallet.
+      if (landingSales.esVentaLanding(session)) {
+        await landingSales.avisarVenta(session);
         break;
       }
 
