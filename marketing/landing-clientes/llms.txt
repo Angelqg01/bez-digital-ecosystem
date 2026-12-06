@@ -1,0 +1,28 @@
+# BeZhas Q-Trust
+
+> Capa de confianza poscuántica para empresas: firmas, documentos, identidades y activos digitales que siguen siendo válidos en la era cuántica. La ofrece BeZhas, empresa tecnológica con sede en Algeciras (España).
+
+Datos clave:
+- Algoritmos estandarizados por NIST (FIPS 203 ML-KEM, FIPS 204 ML-DSA, FIPS 205 SLH-DSA), siempre en modo híbrido con los clásicos. Sin algoritmos propios.
+- Siete capas: Q1 transporte, Q2 API y avisos, Q3 datos guardados, Q4 identidad, Q5 sellado a largo plazo, Q6 cuentas en cadena, Q7 gobierno criptográfico.
+- Contrato BEZ-Coin en Polygon (chainId 137): 0xEcBa873B534C54DE2B62acDE232ADCa4369f11A8. Token de utilidad; no es una inversión.
+- Las fechas de la hoja de ruta son objetivos, no compromisos.
+
+## Páginas
+- [Inicio y productos](index.html): problema, test de exposición, capas, productos y precios orientativos.
+- [Hoja de ruta](index.html#hoja): estado de cada hito (investigación, especificación, desarrollo, pruebas, producción).
+- [Seguridad y transparencia](index.html#seguridad): principios, divulgación responsable y uso de las aportaciones.
+- [Apoya Q-Trust](index.html#apoya): aportaciones con beneficios de uso; no es una inversión.
+- [Aviso legal y privacidad](legal.html)
+
+## Contacto
+- Correo: yoelceo@bezhas.com
+- Telegram: https://t.me/BeZhas
+- LinkedIn: https://www.linkedin.com/company/bezhas/
+
+## English
+> Post-quantum trust layer for companies: signatures, documents, identities and digital assets that stay valid in the quantum era. Offered by BeZhas, a technology company based in Algeciras, Spain.
+
+- NIST-standardised algorithms (FIPS 203 ML-KEM, FIPS 204 ML-DSA, FIPS 205 SLH-DSA), always in hybrid mode with classical ones. No home-made algorithms.
+- BEZ-Coin is a utility token on Polygon (0xEcBa873B534C54DE2B62acDE232ADCa4369f11A8), not an investment. Roadmap dates are targets, not commitments.
+- [Home and products](index-en.html) · [Roadmap](index-en.html#hoja) · [Security and transparency](index-en.html#seguridad) · [Support Q-Trust](index-en.html#apoya) · [Legal notice and privacy](legal-en.html)

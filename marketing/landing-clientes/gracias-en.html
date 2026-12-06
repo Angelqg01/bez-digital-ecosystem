@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Thank you · BeZhas Q-Trust</title>
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=Inter:wght@400;600&display=swap">
+<style>
+/* Post-payment page. Stripe redirects here with ?t=esencial|completo|fundador&session_id=…
+   Until the landing has a public address, the Stripe links show their own confirmation message. */
+:root{color-scheme:dark;--bg:#0B1220;--card:#131F36;--line:#24344F;--ink:#F4F1EA;--soft:#B9C6D3;--mute:#8596AD;--teal:#00D4AA;--gold:#FFD700;--pink:#FF6B9D}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 Inter,Arial,sans-serif}
+main{max-width:760px;margin:0 auto;padding:clamp(36px,7vw,88px) max(5vw,16px)}
+h1,h2{font-family:Syne,Arial,sans-serif;line-height:1.08;letter-spacing:-.02em;margin:0}
+h1{font-size:clamp(34px,5vw,52px);font-weight:800;margin:18px 0 12px}
+h2{font-size:21px;margin-bottom:10px}
+p,li{color:var(--soft)}
+.ok{width:56px;height:56px;border-radius:50%;display:grid;place-items:center;background:rgba(0,212,170,.12);border:2px solid var(--teal)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:22px;margin-top:18px}
+ol{margin:0;padding-left:22px}li{margin-bottom:6px}
+.row{display:flex;flex-wrap:wrap;gap:12px;margin-top:24px}
+.btn{display:inline-flex;align-items:center;min-height:48px;padding:12px 22px;border-radius:999px;font-weight:600;text-decoration:none;border:1px solid var(--line);color:var(--ink)}
+.btn.main{background:var(--gold);color:#14130B;border-color:var(--gold)}
+.btn:focus-visible{outline:3px solid var(--teal);outline-offset:3px}
+.mute{color:var(--mute);font-size:14px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<div class="ok" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 28 28"><path d="M6 14l5 5 11-11" fill="none" stroke="#00D4AA" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+<h1 id="ttl">Payment received. Thank you.</h1>
+
+<section data-for="readiness">
+<p>Your <b id="tier">Q-Readiness</b> assessment is under way. This is what happens next:</p>
+<div class="card">
+<h2>Next steps</h2>
+<ol>
+<li>Within minutes you will receive the Stripe receipt and invoice by email.</li>
+<li>Within one business day we will write to you from yoelceo@bezhas.com to schedule the kickoff meeting.</li>
+<li>After that meeting we start the inventory and give you the report delivery date.</li>
+</ol>
+</div>
+<div class="card">
+<h2>Please prepare</h2>
+<ol>
+<li>The list of systems and applications you use (ERP, email, e-signature, cloud, website).</li>
+<li>The vendors that access or hold your data.</li>
+<li>The certificates, e-signatures and keys you use, and who manages them.</li>
+<li>The technical person who will work with us, with their email.</li>
+</ol>
+</div>
+</section>
+
+<section data-for="fundador" hidden>
+<p>You are now a <b>Q-Trust founding supporter</b>. Thank you for backing us from the start.</p>
+<div class="card">
+<h2>What you receive</h2>
+<ol>
+<li>The Stripe receipt and invoice, in your inbox within minutes.</li>
+<li>Q-Trust usage credits for the amount contributed, excluding VAT. We will write to you within two business days to add them to your account.</li>
+<li>Early access to the Q-Trust layers; we will let you know by email.</li>
+<li>Your name on the founders wall, if you gave it to us at checkout.</li>
+</ol>
+</div>
+<p class="mute">Remember: being a founding supporter is not an investment. It gives no shares, interest, dividends or BEZ-Coin.</p>
+</section>
+
+<div class="row">
+<a class="btn main" href="mailto:yoelceo@bezhas.com?subject=Question%20about%20my%20BeZhas%20payment" id="mail">Email us</a>
+<a class="btn" id="share" href="https://www.linkedin.com/sharing/share-offsite/?url=https%3A%2F%2Fwww.linkedin.com%2Fcompany%2Fbezhas%2F" target="_blank" rel="noopener">Share on LinkedIn</a>
+<a class="btn" href="index-en.html">Back to the page</a>
+</div>
+<p class="mute" style="margin-top:20px">Something wrong with the payment? Write to yoelceo@bezhas.com or to @BeZhas on Telegram with the date and amount.</p>
+</main>
+<script>
+{
+const q=new URLSearchParams(location.search),t=(q.get('t')||'').toLowerCase();
+const fundador=t==='fundador';
+document.querySelector('[data-for=readiness]').hidden=fundador;
+document.querySelector('[data-for=fundador]').hidden=!fundador;
+if(fundador)document.getElementById('ttl').textContent='Welcome to the Q-Trust founders.';
+if(t==='esencial')document.getElementById('tier').textContent='Q-Readiness Essential';
+if(t==='completo')document.getElementById('tier').textContent='Q-Readiness Complete';
+const s=(q.get('session_id')||'').replace(/[^\w]/g,'').slice(0,80);
+if(s)document.getElementById('mail').href+='&body='+encodeURIComponent('Payment reference: '+s);
+}
+</script>
+</body>
+</html>
