@@ -481,3 +481,22 @@ describe('auditoría de llamadas MCP (fase 3)', () => {
         for (const f of filas) expect(f[1][5]).toBe('denegado');
     });
 });
+
+describe('MCP: errores de negocio de RWA', () => {
+    const rwaRent = require('../../services/rwaRent');
+    const rwaMarket = require('../../services/rwaMarket');
+    afterEach(() => jest.restoreAllMocks());
+
+    it.each([
+        ['venta', rwaMarket, 'leerOferta', 'RwaMarketError', 'bezhas_rwa_sale_listing', { listing_id: 1 }],
+        ['rentas', rwaRent, 'leerReparto', 'RwaRentError', 'bezhas_rwa_rent_distribution', { distribution_id: 1 }],
+    ])('el motivo de un error de %s llega al usuario', async (_n, servicio, funcion, name, tool, args) => {
+        jest.spyOn(servicio, funcion).mockRejectedValue(
+            Object.assign(new Error('El contrato aún no está desplegado.'), { name, code: 'NOT_DEPLOYED', status: 503 }));
+        conApp(['contracts']);
+        const res = await rpc('bez_live_x', 'tools/call', { name: tool, arguments: args });
+        const texto = cuerpo(res).result.content[0].text;
+        expect(texto).toContain('El contrato aún no está desplegado.');
+        expect(texto).toContain('NOT_DEPLOYED');
+    });
+});
