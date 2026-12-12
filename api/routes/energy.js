@@ -52,6 +52,7 @@ const aegis = require('../services/aegisAnomalyEngine'); // Phase 2 — real tel
 const telemetryStore = require('../services/energyTelemetryStore'); // Phase 3 — persisted history/analytics
 const controlSecurity = require('../services/controlSecurity'); // Phase 5 — sign outbound SCADA commands
 const hitlQueue = require('../services/hitlQueue'); // Phase 5 — real human-in-the-loop approvals
+const entsoe = require('../services/entsoeService'); // precios diarios por zona europea
 const energyNodes = require('../services/energyNodes'); // registro de nodos propios + ingesta HTTPS
 const { buildAlerts } = require('../services/energyAlerts'); // alertas calculadas con datos reales
 const logger = require('../utils/logger');
@@ -78,7 +79,7 @@ async function nodeNotOwned(req, res, nodeId) {
 /** Map a service error (with optional .status) onto an HTTP response. */
 function sendLedgerError(res, err, code) {
   const status = err && err.status ? err.status : 500;
-  res.status(status).json({ error: err.message, code });
+  res.status(status).json({ error: err.message, code: (err.status && err.code) || code });
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -509,6 +510,40 @@ router.get('/market/esios', authenticateToken, async (req, res) => {
   }
 });
 
+/** @route GET /api/energy/market/zones — zonas de oferta con precio diario. */
+router.get('/market/zones', authenticateToken, (_req, res) => {
+  res.json({ zones: Object.keys(entsoe.ZONES), configured: Boolean(process.env.ENTSOE_API_TOKEN) });
+});
+
+/** @route GET /api/energy/market/day-ahead?zone=DE&date=YYYY-MM-DD — precios ENTSO-E (€/MWh o moneda publicada). */
+router.get(
+  '/market/day-ahead',
+  authenticateToken,
+  [
+    queryValidator('zone').matches(/^[A-Z]{2}[1-5]?$/),
+    queryValidator('date').optional().isDate({ format: 'YYYY-MM-DD', strictMode: true }),
+  ],
+  validate,
+  async (req, res) => {
+    try {
+      const data = await entsoe.getDayAhead(req.query.zone, req.query.date);
+      const now = entsoe.currentPrices(data);
+      const { CHARGE_BELOW, DISCHARGE_ABOVE } = ARBITRAGE_THRESHOLD;
+      const price = now.price_eur_mwh;
+      res.json({
+        ...data,
+        price_eur_mwh: price,
+        predictions: { in_1h: { price: now.in_1h }, in_6h: { price: now.in_6h } },
+        ai_recommendation: price == null ? null : price < CHARGE_BELOW ? 'CHARGE_BATTERY' : price > DISCHARGE_ABOVE ? 'DISCHARGE_SELL' : 'HOLD',
+      });
+    } catch (err) {
+      if (err.status) return res.status(err.status).json({ error: err.message, code: err.code });
+      logger.error('[ENERGY][ENTSOE]', err);
+      res.status(500).json({ error: 'Failed to fetch day-ahead prices', code: 'ENTSOE_ERROR' });
+    }
+  }
+);
+
 /**
  * @route   GET /api/energy/alerts
  * @desc    Alertas activas del BeZhas Energy Agent (análisis OMIE + ESIOS + telemetría).
@@ -546,10 +581,10 @@ router.get('/alerts', authenticateToken, async (req, res) => {
  * @desc    Estado actual de la estrategia de arbitraje batería/red.
  * @access  Private
  */
-router.get('/arbitrage/status', authenticateToken, async (req, res) => {
+router.get('/arbitrage/status', authenticateToken, [queryValidator('zone').optional().matches(/^[A-Z]{2}[1-5]?$/)], validate, async (req, res) => {
   try {
     // Autonomous agent decision from real OMIE price + live battery telemetry (no dispatch).
-    const decision = await energyArbitrage.runOnce({ dispatch: false });
+    const decision = await energyArbitrage.runOnce({ dispatch: false, zone: req.query.zone });
 
     let { strategy, powerKw, reason } = decision;
     const { priceEurMwh, socPct, nodeId, priceSource } = decision;
@@ -571,6 +606,7 @@ router.get('/arbitrage/status', authenticateToken, async (req, res) => {
       battery_soc_pct: socPct,
       omie_price: priceEurMwh,
       price_source: priceSource,
+      zone: decision.zone,
       node_id: nodeId,
       thresholds: ARBITRAGE_THRESHOLD,
       estimated_yield_eur: sinBateria || priceEurMwh == null
@@ -601,47 +637,75 @@ router.get('/arbitrage/pnl', authenticateToken, (req, res) => {
 
 /**
  * @route   POST /api/energy/arbitrage/execute
- * @desc    Ejecutar manualmente una estrategia de arbitraje sugerida por la IA.
- *          Requiere HITL si el valor comprometido supera €500.
+ * @desc    Orden manual de arbitraje sobre una batería. Va por el mismo camino firmado que /control:
+ *          nodo propio, bloqueo por anomalías y aprobación de otra persona si el valor supera
+ *          VPP_ARBITRAGE_HITL_EUR o no hay precio para calcularlo. `success` sólo si la orden salió.
  * @access  Private (operator)
- * @body    { strategy: 'CHARGE'|'DISCHARGE_SELL'|'HOLD', powerKw: number, nodeId: string }
+ * @body    { strategy: 'CHARGE'|'MAX_CHARGE'|'DISCHARGE_SELL'|'HOLD', powerKw: number, nodeId: string }
  */
 router.post(
   '/arbitrage/execute',
   authenticateToken,
   requireRole('operator'),
+  aegisCheck('scada_command'),
   [
     body('strategy').isIn(['CHARGE', 'DISCHARGE_SELL', 'HOLD', 'MAX_CHARGE']),
-    body('powerKw').isFloat({ min: 1, max: 500 }),
-    body('nodeId').matches(/^n\d+$/),
+    body('powerKw').isFloat({ min: 1, max: 500 }).toFloat(),
+    body('nodeId').matches(/^(n\d+|nd-[a-f0-9]{8})$/).withMessage('Invalid nodeId'),
   ],
   validate,
   async (req, res) => {
     const { strategy, powerKw, nodeId } = req.body;
+    const command = energyArbitrage.strategyToCommand(strategy);
+    if (!command) {
+      return res.json({ success: true, strategy, nodeId, delivered: false, message: 'HOLD: no se envía ninguna orden.' });
+    }
 
     try {
-      // Invocar BeZhas Energy Agent vía OpenClaw
-      // PRODUCCIÓN: const result = await OpenClaw.invoke('energy-agent', {
-      //   skill: 'execute_battery_arbitrage',
-      //   params: { strategy, powerKw, nodeId, userId: req.user.id }
-      // });
+      if (nodeId.startsWith('nd-')) {
+        const owner = req.user && req.user.bezhas_id;
+        const node = (owner ? await energyNodes.listNodes(owner) : []).find((n) => n.id === nodeId);
+        if (!node) return res.status(404).json({ error: `Node ${nodeId} not found`, code: 'NODE_NOT_FOUND' });
+        if (node.type !== 'BATTERY') return res.status(422).json({ error: `Node ${nodeId} is not a battery`, code: 'NOT_A_BATTERY' });
+      }
+      const limit = SCADA_COMMANDS[command].maxPowerKw;
+      if (limit && powerKw > limit) {
+        return res.status(422).json({ error: `powerKw exceeds safety limit of ${limit} kW`, code: 'SCADA_POWER_LIMIT_EXCEEDED' });
+      }
+      if (energyArbitrage.aegisRecentHigh(nodeId)) {
+        return res.status(423).json({ error: 'Node blocked: recent high-severity Aegis anomaly', code: 'AEGIS_BLOCKED' });
+      }
 
-      logger.info(`[ENERGY][ARBITRAGE] strategy=${strategy} powerKw=${powerKw} node=${nodeId} user=${req.user?.id}`);
+      const { price } = await energyArbitrage.zonePrice(energyArbitrage.RISK.zone);
+      const estimatedEur = price == null ? null : energyArbitrage.estimateEur(powerKw, price);
+      const jobId = `arb_${Date.now()}_${nodeId}`;
+      const params = { powerKw };
+      const base = { job_id: jobId, strategy, nodeId, command, params, estimated_value_eur: estimatedEur };
 
+      if (SCADA_COMMANDS[command].requiresApproval || estimatedEur == null
+        || Math.abs(estimatedEur) > energyArbitrage.RISK.hitlAboveEur) {
+        const job = hitlQueue.submit({ jobId, nodeId, command, params, requestedBy: req.user?.userId || req.user?.id });
+        logger.warn(`[ENERGY][ARBITRAGE][HITL] job=${jobId} PENDING human approval`);
+        return res.status(202).json({
+          ...base, accepted: true, hitl_pending: true, status: job.status, delivered: false,
+          approve_url: `/api/energy/control/${jobId}/approve`,
+        });
+      }
+
+      const { published, onchain } = await dispatchSignedCommand(jobId, nodeId, command, params);
+      logger.info(`[ENERGY][ARBITRAGE] job=${jobId} ${command} ${powerKw}kW delivered=${published} user=${req.user?.userId}`);
       res.json({
-        success: true,
-        job_id: `arb_${Date.now()}`,
-        strategy,
-        powerKw,
-        nodeId,
-        dispatched_at: new Date().toISOString(),
-        estimated_completion: new Date(Date.now() + 60_000).toISOString(),
-        hitl_required: powerKw * 0.1 > 500, // >€500 valor → HITL
-        blockchain_tx: null, // Se llenará al confirmar on-chain
+        ...base,
+        success: Boolean(published),
+        signed: true,
+        transport: published ? 'mqtt' : 'mock',
+        delivered: Boolean(published),
+        ...(published ? {} : { warning: 'Ningún equipo ha recibido la orden: no hay un edge conectado por MQTT a este nodo.' }),
+        onchain_tx: onchain && onchain.ok ? onchain.hash : null,
       });
     } catch (err) {
       logger.error('[ENERGY][ARBITRAGE][EXECUTE]', err);
-      res.status(500).json({ error: 'Failed to dispatch arbitrage strategy', code: 'ARBITRAGE_DISPATCH_ERROR' });
+      res.status(500).json({ error: 'Failed to execute arbitrage order', code: 'ARBITRAGE_EXECUTE_ERROR' });
     }
   }
 );
@@ -1028,6 +1092,29 @@ router.post(
  *          Prosumidores venden excedentes directamente a otros nodos con BZHS.
  * @access  Private
  */
+router.get('/markets', authenticateToken, (_req, res) => {
+  res.json({ p2p_open_countries: require('../config/energy-markets').openMarkets() });
+});
+
+router.post(
+  '/admin/nodes/:id/country-verification',
+  authenticateToken,
+  requireRole('admin'),
+  [param('id').matches(/^nd-[a-f0-9]{8}$/), body('country').isISO31661Alpha2()],
+  validate,
+  async (req, res) => {
+    try {
+      const result = await energyNodes.verifyCountry(req.params.id, req.body.country);
+      logger.info(`[ENERGY][ADMIN][COUNTRY] node=${result.id} country=${result.country} by admin=${req.user.userId}`);
+      res.json({ success: true, ...result });
+    } catch (err) {
+      if (err instanceof energyNodes.NodeError) return res.status(err.status).json({ error: err.message, code: err.code });
+      logger.error('[ENERGY][ADMIN][COUNTRY]', err);
+      res.status(500).json({ error: 'No se pudo verificar el país', code: 'NODES_ERROR' });
+    }
+  }
+);
+
 router.get('/p2p/market', authenticateToken, async (req, res) => {
   try {
     res.json(await ledger.listP2pOffers());
@@ -1049,7 +1136,7 @@ router.post(
   [
     body('energyKwh').isFloat({ min: 1, max: 10_000 }),
     body('priceBzhsKwh').isFloat({ min: 0.001, max: 1 }),
-    body('nodeId').matches(/^n\d+$/),
+    body('nodeId').matches(/^nd-[a-f0-9]{8}$/),
     body('expiresInMinutes').isInt({ min: 15, max: 1440 }),
   ],
   validate,

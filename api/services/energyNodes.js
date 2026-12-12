@@ -12,6 +12,7 @@
  */
 
 const crypto = require('crypto');
+const { COUNTRY_RE } = require('../config/energy-markets');
 
 let _query = null;
 const q = () => _query || require('../db/pool').query;
@@ -32,7 +33,7 @@ const num = (v) => (v === undefined || v === null || v === '' ? null : Number(v)
 function publicNode(r) {
   return {
     id: r.id, name: r.name, type: r.type, location: r.location, capacity_kw: Number(r.capacity_kw),
-    protocol: r.protocol, status: r.status, registered: r.created_at, last_seen: r.last_seen || null,
+    protocol: r.protocol, country: r.country || null, country_verified: Boolean(r.country_verified_at), status: r.status, registered: r.created_at, last_seen: r.last_seen || null,
   };
 }
 
@@ -50,6 +51,9 @@ async function registerNode(ownerBezhasId, input = {}) {
   if (!PROTOCOLS.includes(protocol)) throw new NodeError(`protocol debe ser uno de ${PROTOCOLS.join(', ')}`, 422, 'INVALID_PROTOCOL');
   const location = input.location ? String(input.location).trim().slice(0, 120) : null;
 
+  const country = input.country ? String(input.country).trim().toUpperCase() : null;
+  if (country && !COUNTRY_RE.test(country)) throw new NodeError('country debe ser un código ISO de 2 letras', 422, 'INVALID_COUNTRY');
+
   const id = `nd-${crypto.randomBytes(4).toString('hex')}`;
   const key = `bzn_${crypto.randomBytes(20).toString('hex')}`;
   const { rows } = await q()(
@@ -57,6 +61,11 @@ async function registerNode(ownerBezhasId, input = {}) {
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
     [id, ownerBezhasId, name, type, location, capacity, protocol, sha256(key)]
   );
+  // Aparte del alta: así el registro sin país sigue funcionando sin la migración 091.
+  if (country) {
+    await q()('UPDATE vpp_nodes SET country = $2 WHERE id = $1', [id, country]);
+    rows[0].country = country;
+  }
   return { node: publicNode(rows[0]), nodeKey: key };
 }
 
@@ -80,6 +89,18 @@ async function authenticate(key) {
   if (!key || !/^bzn_[a-f0-9]{40}$/.test(key)) return null;
   const { rows } = await q()(`SELECT * FROM vpp_nodes WHERE key_hash = $1 AND status = 'ACTIVE'`, [sha256(key)]);
   return rows[0] || null;
+}
+
+/** Un administrador da por comprobado el país declarado (contrato o CUPS). */
+async function verifyCountry(id, country) {
+  const c = String(country || '').trim().toUpperCase();
+  if (!COUNTRY_RE.test(c)) throw new NodeError('country debe ser un código ISO de 2 letras', 422, 'INVALID_COUNTRY');
+  const { rows } = await q()(
+    `UPDATE vpp_nodes SET country_verified_at = NOW()
+      WHERE id = $1 AND country = $2 AND status = 'ACTIVE' RETURNING id`, [id, c]
+  );
+  if (!rows.length) throw new NodeError('No hay un nodo activo con ese país declarado', 404, 'NODE_NOT_FOUND');
+  return { id: rows[0].id, country: c, country_verified: true };
 }
 
 /** Lectura plausible para este nodo. Devuelve la lista de problemas (vacía si vale). Pura. */
@@ -164,4 +185,4 @@ async function latestFor(ownerBezhasId, now = new Date()) {
   return { nodes, telemetry: buildTelemetry(nodes, rows, now) };
 }
 
-module.exports = { NODE_TYPES, PROTOCOLS, NodeError, registerNode, listNodes, revokeNode, authenticate, validateReading, ingest, buildTelemetry, latestFor, __setQueryForTests };
+module.exports = { NODE_TYPES, PROTOCOLS, NodeError, registerNode, listNodes, revokeNode, verifyCountry, authenticate, validateReading, ingest, buildTelemetry, latestFor, __setQueryForTests };

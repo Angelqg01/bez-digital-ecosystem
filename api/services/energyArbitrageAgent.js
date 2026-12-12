@@ -15,6 +15,7 @@
 const logger = require('../utils/logger');
 const { energy: energyMetrics } = require('../middleware/metrics');
 const energyFeed = require('./energyFeedService');
+const entsoe = require('./entsoeService');
 const vppBroker = require('./vppMqttBroker');
 const vppChainBridge = require('./vppChainBridge');
 
@@ -83,6 +84,7 @@ const RISK = {
   // 'shadow' = recommend + log P&L but NEVER actuate (default — validate first).
   // 'live'   = actuate via the signed F5 write-path, with the € HITL gate below.
   mode: process.env.VPP_ARBITRAGE_MODE || 'shadow',
+  zone: process.env.VPP_ARBITRAGE_ZONE || 'ES',                              // zona de mercado de las baterías
   hitlAboveEur: Number(process.env.VPP_ARBITRAGE_HITL_EUR || 500),       // > this € → human approval
   intervalHours: Number(process.env.VPP_ARBITRAGE_INTERVAL_HOURS || 0.25),
   killSwitchWindowMs: Number(process.env.VPP_ARBITRAGE_KILL_WINDOW_MS || 600000), // 10 min
@@ -189,25 +191,46 @@ async function dispatchDecision(decision, opts = {}) {
   return decision;
 }
 
+/** Precio vigente de la zona: OMIE en España, ENTSO-E en el resto. Sin dato, null (→ HOLD). */
+async function zonePrice(zone) {
+  if (zone === 'ES') {
+    const omie = await energyFeed.getOmiePrice();
+    return omie ? { price: omie.price_eur_mwh, source: omie.source } : { price: null, source: 'none' };
+  }
+  try {
+    const data = await entsoe.getDayAhead(zone);
+    const price = entsoe.currentPrices(data).price_eur_mwh;
+    return { price, source: price == null ? 'none' : data.source };
+  } catch (e) {
+    logger.warn('[ENERGY][ARBITRAGE] no price for zone %s: %s', zone, e.message);
+    return { price: null, source: 'none' };
+  }
+}
+
 /**
  * Evaluate once against live OMIE price + battery telemetry and (optionally)
  * actuate via the production-safe dispatch path.
  * @param {{ capacityKw?:number, cfg?:object, dispatch?:boolean, mode?:string }} opts
  */
 async function runOnce(opts = {}) {
-  const omie = await energyFeed.getOmiePrice();
+  const zone = opts.zone || RISK.zone;
+  const market = await zonePrice(zone);
   const telemetry = vppBroker.getLatestTelemetry();
   const battery = pickBattery(telemetry);
 
-  const priceEurMwh = omie ? omie.price_eur_mwh : null;
+  const priceEurMwh = market.price;
   const socPct = battery && battery.soc_pct != null ? battery.soc_pct : null;
 
   const decision = evaluate({ priceEurMwh, socPct, capacityKw: opts.capacityKw, cfg: opts.cfg });
   decision.priceEurMwh = priceEurMwh;
   decision.socPct = socPct;
   decision.nodeId = battery ? battery.id : null;
-  decision.priceSource = omie ? omie.source : 'none';
+  decision.priceSource = market.source;
+  decision.zone = zone;
   decision.estimatedEur = estimateEur(decision.powerKw, priceEurMwh, opts.intervalHours);
+
+  // Consultar otra zona nunca mueve equipos ni entra en el registro de simulación.
+  if (zone !== RISK.zone) { decision.mode = 'evaluate-only'; return decision; }
 
   if (opts.dispatch !== false) await dispatchDecision(decision, opts);
   else decision.mode = 'evaluate-only';
@@ -239,7 +262,7 @@ function stop() {
 function _resetLog() { decisionLog = []; }
 
 module.exports = {
-  evaluate, pickBattery, strategyToCommand, estimateEur,
+  evaluate, pickBattery, strategyToCommand, estimateEur, zonePrice, aegisRecentHigh,
   dispatchDecision, runOnce, start, stop,
   getDecisionLog, getPnlSummary, DEFAULTS, RISK, _resetLog,
 };
