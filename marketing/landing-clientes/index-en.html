@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>BeZhas Q-Trust · Post-quantum trust for companies</title>
 <link rel="icon" type="image/png" href="logo-bezhas.png">
-<meta name="description" content="BeZhas Q-Trust: signatures, documents and digital assets that stay valid in the quantum era. Assessment, sealing and post-quantum accounts for companies.">
+<meta name="description" content="BeZhas Q-Trust: post-quantum readiness assessment available today for companies, and a roadmap towards sealing and post-quantum accounts.">
 <link rel="alternate" hreflang="es" href="index.html">
 <link rel="alternate" hreflang="en" href="index-en.html">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -229,7 +229,7 @@ h3.yes{color:var(--teal)}h3.no{color:var(--pink)}
 <a class="btn main" href="mailto:yoelceo@bezhas.com?subject=I%20would%20like%20a%2030-minute%20call%20about%20Q-Trust">Book a free 30-minute call</a>
 <a class="btn ghost" href="#test">Measure your exposure in 1 minute</a>
 </div>
-<div class="trust"><span>NIST-standardised algorithms (FIPS 203, 204 and 205)</span><span>Sponsored gas: no crypto needed</span><span>Team based in Algeciras, Spain</span></div>
+<div class="trust"><span>FIPS 204 (ML-DSA) in the API, not yet enabled; FIPS 203 and 205 on the roadmap</span><span>Sponsored gas: no crypto needed</span><span>Team based in Algeciras, Spain</span></div>
 </div>
 
 <div class="doc" aria-label="Simulation: a contract signed today with two seals, by year">
@@ -253,7 +253,7 @@ h3.yes{color:var(--teal)}h3.no{color:var(--pink)}
 
 <section class="proof" aria-label="Facts you can check">
 <div class="wrap pgrid">
-<a class="pf" href="https://csrc.nist.gov/projects/post-quantum-cryptography" target="_blank" rel="noopener"><b class="num">3</b><span>NIST standards we use: FIPS 203, 204 and 205. No home-made algorithms.</span><em>See it on nist.gov ↗</em></a>
+<a class="pf" href="https://csrc.nist.gov/projects/post-quantum-cryptography" target="_blank" rel="noopener"><b class="num">3</b><span>NIST standards the design is based on: FIPS 204 (ML-DSA) is built into the API, not yet enabled; FIPS 203 and 205 are on the roadmap. No home-made algorithms.</span><em>See it on nist.gov ↗</em></a>
 <a class="pf" href="https://polygonscan.com/token/0xEcBa873B534C54DE2B62acDE232ADCa4369f11A8" target="_blank" rel="noopener"><b class="num">137</b><span>is the chain ID of Polygon, the public network where our contract lives. Anyone can audit it.</span><em>See the contract on Polygonscan ↗</em></a>
 <a class="pf" href="#hoja"><b class="num">7</b><span>layers of protection, each with its real status and target date, published on this page.</span><em>See the roadmap ↓</em></a>
 </div>
@@ -298,8 +298,8 @@ h3.yes{color:var(--teal)}h3.no{color:var(--pink)}
 
 <section class="band alt" id="qtrust">
 <div class="wrap">
-<h2>Q-Trust: seven layers working for you</h2>
-<p class="lede">We combine classical and post-quantum cryptography: if one fails, the other keeps protecting you. Switching algorithms is a configuration change, not a rewrite, and every guarantee can be checked on-chain. Tap a layer to see what it does.</p>
+<h2>Q-Trust: the seven layers of the design</h2>
+<p class="lede">The design combines classical and post-quantum cryptography as a core principle: if one fails, the other protects. The goal is for switching algorithms to be a configuration change, not a rewrite, and for every guarantee to be verifiable on-chain. Tap a layer to see what it is designed to do.</p>
 <div class="layers">
 <div class="stackl" role="tablist" aria-label="Q-Trust layers" id="lbtn"></div>
 <div class="card detail" role="tabpanel" id="ldet" aria-live="polite"></div>
@@ -309,18 +309,18 @@ h3.yes{color:var(--teal)}h3.no{color:var(--pink)}
 
 <section class="band" id="productos">
 <div class="wrap">
-<h2>Six products, so you can start where it hurts most</h2>
-<p class="lede">Most of our clients start with an assessment and continue with document sealing. You pay in euros; we pay the gas for on-chain operations.</p>
+<h2>Six products: one available and five in development</h2>
+<p class="lede">Today you can order the Q-Readiness assessment; the remaining products are in development. You will pay in euros, and we will cover the gas for on-chain operations.</p>
 <div class="tbl">
 <table>
 <thead><tr><th>Product</th><th>What it solves</th><th>Who it's for</th><th>Indicative price</th></tr></thead>
 <tbody>
 <tr><td>Q-Readiness</td><td>Quantum exposure audit, inventory of your cryptography (CBOM) and a phased migration plan.</td><td>Any company that has to show its plan</td><td class="p">€6,000 · €12,000 · from €25,000<br><a href="#contratar" style="color:var(--teal)">Buy now</a></td></tr>
-<tr><td>Q-Notary</td><td>Seals contracts and certificates with a post-quantum signature and an on-chain proof anyone can verify.</td><td>Legal, logistics, real estate, quality</td><td class="p">€49 or €149/month</td></tr>
-<tr><td>Q-Vault</td><td>Document vault encrypted with ML-KEM, the FIPS 203 standard.</td><td>Healthcare, finance, HR</td><td class="p">€99 · €290 · €490/month</td></tr>
-<tr><td>Q-Identity</td><td>Verifiable credentials for people, companies and suppliers.</td><td>Supply chains, platforms</td><td class="p">€0.50–2 per credential</td></tr>
-<tr><td>Q-Agents</td><td>Signs every action of your AI agents so it can be audited.</td><td>Companies automating with AI</td><td class="p">€0.005 per action</td></tr>
-<tr><td>Q-Accounts</td><td>On-chain accounts with a post-quantum co-signer for funds and tokenised assets.</td><td>Treasuries, tokenised real-world assets</td><td class="p">€5/month per account</td></tr>
+<tr><td>Q-Notary</td><td>In development: seals contracts and certificates with a post-quantum signature and an on-chain proof anyone can verify.</td><td>Legal, logistics, real estate, quality</td><td class="p">Expected price: €49 or €149/month</td></tr>
+<tr><td>Q-Vault</td><td>In development: document vault encrypted with ML-KEM, the FIPS 203 standard.</td><td>Healthcare, finance, HR</td><td class="p">Expected price: €99 · €290 · €490/month</td></tr>
+<tr><td>Q-Identity</td><td>In development: verifiable credentials for people, companies and suppliers.</td><td>Supply chains, platforms</td><td class="p">Expected price: €0.50–2 per credential</td></tr>
+<tr><td>Q-Agents</td><td>In development: signs every action of your AI agents so it can be audited.</td><td>Companies automating with AI</td><td class="p">Expected price: €0.005 per action</td></tr>
+<tr><td>Q-Accounts</td><td>In development: on-chain accounts with a post-quantum co-signer for funds and tokenised assets.</td><td>Treasuries, tokenised real-world assets</td><td class="p">Expected price: €5/month per account</td></tr>
 </tbody>
 </table>
 </div>
@@ -333,7 +333,7 @@ h3.yes{color:var(--teal)}h3.no{color:var(--pink)}
 </div>
 <p class="mute">Prices exclude VAT; VAT is calculated at checkout based on your company's country and VAT number.</p>
 </div>
-<p class="mute" style="margin-top:12px">Indicative prices for 2027, excluding VAT. Sealing is also charged per use: 20 to 100 credits per document (1 credit = €0.001).</p>
+<p class="mute" style="margin-top:12px">Indicative prices for 2027, excluding VAT. Sealing will also be charged per use: 20 to 100 credits per document (1 credit = €0.001).</p>
 </div>
 </section>
 
@@ -341,14 +341,14 @@ h3.yes{color:var(--teal)}h3.no{color:var(--pink)}
 <div class="wrap">
 <h2>Built for sectors where a signature is worth money</h2>
 <div class="g4">
-<div class="card"><h3>Logistics and customs</h3><p>Sealed transport documents and goods traceability with CargoLink.</p></div>
-<div class="card"><h3>Real-world assets</h3><p>Tokenised property and equipment, with verifiable distribution of rental income.</p></div>
-<div class="card"><h3>Energy</h3><p>Telemetry anchored on-chain for virtual power plants and guarantees of origin.</p></div>
-<div class="card"><h3>Industry and quality</h3><p>Quality certificates that cannot be forged, with PureScan.</p></div>
-<div class="card"><h3>Payments and payroll</h3><p>Collections with BEZ-Pay and an on-chain proof of every payment, always in euros.</p></div>
-<div class="card"><h3>Legal and notarial</h3><p>Contracts and minutes with a seal that remains verifiable decades from now.</p></div>
-<div class="card"><h3>Smart cities</h3><p>Sensor data sealed at the source so nobody can alter it later.</p></div>
-<div class="card"><h3>AI agents</h3><p>Every decision an agent takes, signed and auditable, with OPERANT.</p></div>
+<div class="card"><h3>Logistics and customs</h3><p>Goal: sealed transport documents and goods traceability with CargoLink (in development).</p></div>
+<div class="card"><h3>Real-world assets</h3><p>Goal: tokenised property and equipment, with verifiable distribution of rental income (in development).</p></div>
+<div class="card"><h3>Energy</h3><p>Goal: telemetry anchored on-chain for virtual power plants and guarantees of origin (in development).</p></div>
+<div class="card"><h3>Industry and quality</h3><p>Goal: verifiable quality certificates with PureScan (in development).</p></div>
+<div class="card"><h3>Payments and payroll</h3><p>Goal: collections with BEZ-Pay (in testing) and an on-chain proof of every payment, always in euros.</p></div>
+<div class="card"><h3>Legal and notarial</h3><p>Goal: contracts and minutes with a seal that remains verifiable decades from now (in development).</p></div>
+<div class="card"><h3>Smart cities</h3><p>Goal: sensor data sealed at the source so nobody can alter it later (in development).</p></div>
+<div class="card"><h3>AI agents</h3><p>Goal: every decision an agent takes, signed and auditable with OPERANT (in development).</p></div>
 </div>
 </div>
 </section>
@@ -361,7 +361,7 @@ h3.yes{color:var(--teal)}h3.no{color:var(--pink)}
 <div class="card"><h3>A conversation</h3><p>30 minutes to understand your business: what you sign, what you store and who you work with. Free of charge.</p></div>
 <div class="card"><h3>Q-Readiness assessment</h3><p>We inventory your cryptography and measure the real risk, system by system.</p></div>
 <div class="card"><h3>Phased plan</h3><p>We start with what exposes your business most and leave the rest for when it's due.</p></div>
-<div class="card"><h3>Go-live</h3><p>We switch on the products you need on top of the systems and the network you already use.</p></div>
+<div class="card"><h3>Phased go-live</h3><p>Goal: enable ML-DSA signatures in the API and, as roadmap modules ship, activate what you need on top of your existing systems.</p></div>
 </div>
 </div>
 </section>
@@ -373,7 +373,7 @@ h3.yes{color:var(--teal)}h3.no{color:var(--pink)}
 <div class="isnot">
 <div class="card"><h3 class="yes">We are</h3><ul>
 <li>A Spanish technology company, based in Algeciras, that builds the BeZhas platform and the Q-Trust layer.</li>
-<li>A provider that integrates NIST-standardised cryptography with your systems, through an API.</li>
+<li>A provider offering post-quantum readiness assessments today and building API integrations with NIST-standardised cryptography (ML-DSA built, not yet enabled).</li>
 <li>A team that publishes what works today, what is being tested and what is still a goal.</li>
 </ul></div>
 <div class="card"><h3 class="no">We are not</h3><ul>
@@ -400,7 +400,7 @@ h3.yes{color:var(--teal)}h3.no{color:var(--pink)}
 <p class="lede">Every milestone shows its status. Dates are planning targets, not guaranteed commitments: if something changes, we update it here.</p>
 <div class="legend"><span class="st s1">Research</span><span class="st s2">Specification</span><span class="st s3">Development</span><span class="st s4">Testing</span><span class="st s5">Production</span></div>
 <ol class="road">
-<li><span class="when">Today</span><div><b>ML-DSA-65 (FIPS 204) signatures in the API</b><p>Built; enabled for clients once the seed is held in an HSM.</p></div><span class="st s3">Development</span></li>
+<li><span class="when">Today</span><div><b>ML-DSA-65 (FIPS 204) signatures in the API</b><p>Built, not yet enabled (planned with the seed held in an HSM).</p></div><span class="st s3">Development</span></li>
 <li><span class="when">Q1 2027</span><div><b>Cryptographic inventory (CBOM) and policy v1</b><p>Which algorithms, keys and certificates each application uses, published per version.</p></div><span class="st s2">Specification</span></li>
 <li><span class="when">Q2 2027</span><div><b>Q1 · Hybrid TLS X25519 + ML-KEM-768</b><p>Across the whole perimeter and between internal services.</p></div><span class="st s2">Specification</span></li>
 <li><span class="when">Q3 2027</span><div><b>Q5 · Q-Notary v1 and Q3 · ML-KEM vault</b><p>Batch sealing with SLH-DSA and ML-DSA; envelope encryption for stored data.</p></div><span class="st s2">Specification</span></li>
@@ -415,13 +415,13 @@ h3.yes{color:var(--teal)}h3.no{color:var(--pink)}
 <h2>Security and transparency</h2>
 <p class="lede">Trust isn't requested, it's demonstrated. These are our working rules.</p>
 <div class="g3">
-<div class="card"><h3>Standard, hybrid cryptography</h3><p>Only NIST-standardised algorithms, always combined with classical ones during the transition. We distinguish the algorithm (ML-DSA), the standard (FIPS 204) and the implementation, which is what gets audited.</p></div>
+<div class="card"><h3>Standard, hybrid cryptography</h3><p>As a design principle, we only use NIST-standardised algorithms (today ML-DSA / FIPS 204 in the API, not yet enabled; FIPS 203 and 205 on the roadmap) and plan to always combine them with classical ones during the transition. We distinguish the algorithm, the standard and the implementation, which is what gets audited.</p></div>
 <div class="card"><h3>Crypto-agility</h3><p>Every signature carries its algorithm and version, so it can be changed across the whole platform without rebuilding systems. The goal is to do it in under 7 days.</p></div>
 <div class="card"><h3>Responsible disclosure</h3><p>If you find a vulnerability, write to us before publishing it. We will take no action against anyone who reports in good faith. A bug bounty programme will follow the external audit.</p><a href="mailto:yoelceo@bezhas.com?subject=%5BSecurity%5D%20Vulnerability%20report">Report a vulnerability</a></div>
 </div>
 <div class="g3">
 <div class="card"><h3>Named audits</h3><p>We never say "audited" without linking the report, its scope and its date. The external audit of layers Q1 to Q5 is a target for late 2027; once it exists, it will be here.</p></div>
-<div class="card"><h3>Use of contributions</h3><p>What we receive from founding supporters goes to Q-Trust development: research, external audit and infrastructure. Every contribution is invoiced, and we will publish a yearly summary of what we raised and how it was used.</p></div>
+<div class="card"><h3>Use of contributions</h3><p>What we receive from founding supporters goes to setting up the Q-Trust organisation and developing Q-Trust: registration of the entity, research and specifications, external audit and infrastructure. Every contribution is invoiced, and we will publish a yearly summary of what we raised and how it was used.</p></div>
 <div class="card"><h3>Your data</h3><p>This page uses no tracking cookies. Payments are processed by Stripe and we never see your card. All your rights are set out in the <a href="legal-en.html">legal notice and privacy policy</a>.</p></div>
 </div>
 </div>
@@ -433,7 +433,7 @@ h3.yes{color:var(--teal)}h3.no{color:var(--pink)}
 <svg viewBox="0 0 700 700" aria-hidden="true"><g fill="#2A3B58"><circle cx="150" cy="150" r="5"/><circle cx="250" cy="150" r="5"/><circle cx="350" cy="150" r="5"/><circle cx="450" cy="150" r="5"/><circle cx="550" cy="150" r="5"/><circle cx="150" cy="250" r="5"/><circle cx="250" cy="250" r="5"/><circle cx="350" cy="250" r="5"/><circle cx="550" cy="250" r="5"/><circle cx="150" cy="350" r="5"/><circle cx="250" cy="350" r="5"/><circle cx="450" cy="350" r="5"/><circle cx="550" cy="350" r="5"/><circle cx="150" cy="450" r="5"/><circle cx="250" cy="450" r="5"/><circle cx="350" cy="450" r="5"/><circle cx="450" cy="450" r="5"/><circle cx="550" cy="450" r="5"/><circle cx="150" cy="550" r="5"/><circle cx="250" cy="550" r="5"/><circle cx="350" cy="550" r="5"/><circle cx="450" cy="550" r="5"/><circle cx="550" cy="550" r="5"/></g><path d="M350 350L450 150M350 350L550 250" stroke="#00D4AA" stroke-width="6"/><path d="M350 350L450 250" stroke="#FFD700" stroke-width="6" stroke-dasharray="14 10"/><circle cx="350" cy="350" r="13" fill="#00D4AA"/><circle cx="450" cy="250" r="11" fill="#FFD700"/></svg>
 <small>PRESENTATION · DECEMBER 2026</small>
 <strong>BeZhas</strong>
-<span>Post-quantum trust for the real economy: a hybrid cryptographic layer, an API and a B2B marketplace on Polygon.</span>
+<span>Post-quantum trust for the real economy: readiness assessment available, a hybrid cryptographic layer in development, an API and a B2B marketplace on Polygon.</span>
 </div>
 <div>
 <h2>The full presentation, for those who want to go deeper</h2>
@@ -452,8 +452,16 @@ h3.yes{color:var(--teal)}h3.no{color:var(--pink)}
 
 <section class="band alt" id="apoya">
 <div class="wrap">
-<h2>Support Q-Trust and become a founding supporter</h2>
-<p class="lede">If you believe companies need to get ready for the quantum era, you can support Q-Trust's development with the amount of your choice. In return you get real use of the product and recognition, not financial promises.</p>
+<h2>Crowdfunding: let’s create the Q-Trust organisation</h2>
+<p class="lede">We want post-quantum security to have an organisation of its own, with clear rules and work anyone can check. Contribute the amount you choose: depending on what you give you receive usage credits and recognition, not financial promises.</p>
+<h3 style="margin-top:28px">What your contribution will fund</h3>
+<div class="tiers">
+<div class="tier"><h3>Incorporation</h3><p>Setting up and registering the entity: notary, registry and legal advice.</p></div>
+<div class="tier"><h3>Audit</h3><p>An independent security audit, with the report published.</p></div>
+<div class="tier"><h3>Specifications</h3><p>Open specifications and documentation anyone can review.</p></div>
+<div class="tier"><h3>Infrastructure</h3><p>The servers and services needed to keep it running.</p></div>
+</div>
+<h3 style="margin-top:28px">Your reward by contribution</h3>
 <div class="tiers">
 <div class="tier"><span class="amt num">from €10</span><h3>Supporter</h3><ul><li>Q-Trust usage credits for your full contribution</li><li>Your name on the founders wall, if you wish</li><li>Quarterly newsletter on roadmap progress</li></ul></div>
 <div class="tier"><span class="amt num">from €250</span><h3>Founder</h3><ul><li>Everything above</li><li>Early access to every Q-Trust layer</li><li>A say in the polls that decide what we build first</li></ul></div>
@@ -470,6 +478,7 @@ h3.yes{color:var(--teal)}h3.no{color:var(--pink)}
 <div class="buyrow"><a class="btn ghost" id="bankBtn" href="mailto:yoelceo@bezhas.com?subject=Founding%20supporter%20contribution%20by%20bank%20transfer&amp;body=Amount%20I%20want%20to%20contribute%3A%0ACompany%20and%20VAT%20number%3A%0ACountry%3A%0AName%20for%20the%20wall%20(or%20anonymous)%3A">Request the details by email</a></div>
 </div>
 </div>
+<p class="mute" style="margin-top:14px"><b>Thank you.</b> Every contribution helps the organisation come to life. The entity is not incorporated yet: meanwhile BeZhas collects the payment and issues the invoice.</p>
 <p class="mute" style="margin-top:14px"><b>This is not an investment.</b> Supporting Q-Trust gives you no shares, profit share, interest, dividends or BEZ-Coin, and no refund rights beyond those granted by law. Benefits are delivered as each service becomes available. If you want to invest in BeZhas, request the investor dossier in the presentation section.</p>
 </div>
 </section>
@@ -478,11 +487,11 @@ h3.yes{color:var(--teal)}h3.no{color:var(--pink)}
 <div class="wrap">
 <h2>Frequently asked questions</h2>
 <div class="faq">
-<details open><summary>Do I need to understand cryptography or blockchain?</summary><p>No. That's our job. You tell us which documents, data and payments matter to your business, and we explain in plain language what we protect and how to check it.</p></details>
-<details><summary>Do I need to buy cryptocurrency?</summary><p>No. You pay in euros, like any other service. On-chain operations need gas, and we pay it for you in POL through a sponsorship system (ERC-4337).</p></details>
-<details><summary>Do I have to change my systems or my blockchain?</summary><p>No. Q-Trust integrates by API with what you already use. On-chain we work on Polygon today, without asking you to move to a new network.</p></details>
+<details open><summary>Do I need to understand cryptography or blockchain?</summary><p>No. That's our job. You tell us which documents, data and payments matter to your business, and we explain in plain language what to protect first and how to plan it.</p></details>
+<details><summary>Do I need to buy cryptocurrency?</summary><p>No. You pay in euros, like any other service. Once on-chain modules are available, we will pay the required gas for you in POL through a sponsorship system (ERC-4337).</p></details>
+<details><summary>Do I have to change my systems or my blockchain?</summary><p>No. Q-Trust is designed to integrate by API with what you already use (today with ML-DSA signatures built and not yet enabled). On-chain we work on Polygon, without asking you to move to a new network.</p></details>
 <details><summary>If nobody knows when the quantum computer will arrive, why now?</summary><p>Because migrating takes years, because what you encrypt today can be read tomorrow, and because the EU has already set deadlines: start in 2026 and have critical systems migrated by 2030. The assessment is also useful today for audits, tenders and clients who are already asking for it.</p></details>
-<details><summary>Is it unbreakable?</summary><p>No cryptography is, and be wary of anyone who promises it. We use the algorithms NIST has standardised to resist known quantum attacks, always combined with classical ones, and we design so they can be replaced quickly if that day comes.</p></details>
+<details><summary>Is it unbreakable?</summary><p>No cryptography is, and be wary of anyone who promises it. The design is based on the algorithms NIST has standardised to resist known quantum attacks, with the principle of combining them with classical ones so they can be replaced quickly if that day comes.</p></details>
 <details><summary>What role does the BEZ-Coin token play?</summary><p>BEZ-Coin is the platform's utility token, on Polygon. You don't need it to buy Q-Trust, it is not an investment and we don't promise it will go up in value.</p></details>
 <details><summary>What if I just want to try it?</summary><p>Start with the 30-minute conversation. If it makes sense, the next step is a scoped assessment, with a fixed price agreed before we start.</p></details>
 </div>
@@ -545,11 +554,11 @@ const yr=document.getElementById('year'),out=document.getElementById('yearOut'),
 const paint=()=>{
   const y=+yr.value;out.textContent=y;
   let c,n,col,bg,op;
-  if(y<2030){c='Valid today, but anything encrypted can already be copied to be read later.';n='Today both signatures work. The difference is what will happen to them.';col='#7B8BA3';bg='#E9E6DD';op=(y-2026)*.12}
+  if(y<2030){c='Valid today, but anything encrypted can already be copied to be read later.';n='Design simulation: compares a current classical signature with the Q-Trust seal in development.';col='#7B8BA3';bg='#E9E6DD';op=(y-2026)*.12}
   else if(y<2035){c='Past the EU deadline for critical systems: your clients and auditors will ask for something else.';n='2030: the EU expects critical infrastructure to have migrated.';col='#E0A800';bg='#F6ECCB';op=.6}
   else{c='No longer considered sufficient protection. If a capable quantum computer exists, the signature can be forged.';n='2035: the EU expects the transition to be complete. Anything signed without preparation is open to challenge.';col='#C2185B';bg='#F6DCE6';op=1}
   tC.textContent=c;sC.style.borderColor=col;sC.style.background=bg;crack.setAttribute('opacity',op);
-  tQ.textContent=y<2035?'Valid: classical and post-quantum algorithms at the same time.':'Still valid: NIST algorithms and periodic re-anchoring of the seal.';
+  tQ.textContent=y<2035?'Design target (in development): classical and post-quantum algorithms at the same time.':'Design target (in development): NIST algorithms and periodic re-anchoring of the seal.';
   note.textContent=n+' Dates follow the EU roadmap; nobody yet knows the exact year of the first capable quantum computer.';
 };
 yr.addEventListener('input',paint);paint();
@@ -567,7 +576,7 @@ const score=()=>{
   if(!done){return}
   let L,R,C;
   if(yes<=1){L='Low exposure';R='Good news: your risk is small today. A basic assessment will be enough to have it documented for clients and auditors.';C='#00D4AA'}
-  else if(yes<=3){L='Medium exposure';R='You have data or signatures that must last for years. We recommend starting with Q-Readiness and sealing your most important documents with Q-Notary.';C='#FFD700'}
+  else if(yes<=3){L='Medium exposure';R='You have data or signatures that must last for years. We recommend starting with the Q-Readiness assessment and planning the transition towards sealing with Q-Notary (in development).';C='#FFD700'}
   else{L='High exposure';R='Your business depends on long-lived signatures and data. A full assessment and a phased plan are advisable as soon as possible: that is exactly what we do.';C='#FF6B9D'}
   lvl.textContent=L;lvl.style.color=C;bar.style.background=C;rec.textContent=R;
   qcta.href='mailto:'+MAIL+'?subject='+encodeURIComponent('Quantum exposure test: '+L+' ('+yes+' of '+Q.length+')');
@@ -576,13 +585,13 @@ qs.addEventListener('click',e=>{const b=e.target.closest('button[data-i]');if(!b
 
 /* layers */
 const L=[
- ['Q1','Transport','The connections between your systems, our API and the nodes.','Hybrid TLS: X25519 + ML-KEM-768.','So nobody can record your traffic today to read it tomorrow.'],
+ ['Q1','Transport','The connections between your systems, our API and the nodes.','Planned: hybrid TLS (X25519 + ML-KEM-768).','So nobody can record your traffic today to read it tomorrow.'],
  ['Q2','API and notifications','Every request and every automatic notification we exchange.','ML-DSA-65 signature (FIPS 204), built into the API and not yet enabled.','Knowing that every instruction comes from who it claims to come from.'],
- ['Q3','Stored data','Documents and records at rest.','ML-KEM key envelope (FIPS 203).','So a stolen copy of your files is worthless.'],
- ['Q4','Identity','People, companies, suppliers and AI agents.','Verifiable credentials signed with ML-DSA.','Checking who is who without picking up the phone.'],
- ['Q5','Long-term sealing','Contracts, minutes and certificates that must stay valid for decades.','SLH-DSA (FIPS 205) in batches, with periodic re-anchoring.','A proof that stays valid even when algorithms change.'],
- ['Q6','On-chain accounts','Funds and tokenised assets.','Post-quantum co-signer now; native accounts once the network supports them.','So nobody can move your assets with a key stolen by a quantum computer.'],
- ['Q7','Governance','Inventory and incident response.','CBOM inventory, algorithm rotation in under 7 days and monitoring of quantum progress.','Reacting in days, not years, if something changes.']
+ ['Q3','Stored data','Documents and records at rest.','Planned: ML-KEM key envelope (FIPS 203).','So a stolen copy of your files is worthless.'],
+ ['Q4','Identity','People, companies, suppliers and AI agents.','Planned: verifiable credentials signed with ML-DSA.','Checking who is who without picking up the phone.'],
+ ['Q5','Long-term sealing','Contracts, minutes and certificates that must stay valid for decades.','Planned: SLH-DSA (FIPS 205) in batches, with periodic re-anchoring.','A proof that stays valid even when algorithms change.'],
+ ['Q6','On-chain accounts','Funds and tokenised assets.','Planned: post-quantum co-signer on testnet and native accounts once the network supports them.','So nobody can move your assets with a key stolen by a quantum computer.'],
+ ['Q7','Governance','Inventory and incident response.','Planned: CBOM inventory, algorithm rotation in under 7 days and monitoring of quantum progress.','Reacting in days, not years, if something changes.']
 ];
 const lb=document.getElementById('lbtn'),ld=document.getElementById('ldet');
 lb.innerHTML=L.map((l,i)=>`<button type="button" role="tab" id="lt${i}" aria-controls="ldet" aria-selected="${i===0}" data-i="${i}"><span class="k">${l[0]}</span>${l[1]}</button>`).join('');

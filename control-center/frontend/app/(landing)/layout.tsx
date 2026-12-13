@@ -60,6 +60,7 @@ const sidebarSections = [
 // ── Header Dropdown Menus ──
 const headerMenus: Record<string, { label: string; href: string; icon: string; desc: string }[]> = {
   Ecosystem: [
+    { label: 'Q-Trust', href: '/q-trust', icon: 'verified_user', desc: 'Preparación poscuántica para empresas' },
     { label: 'Demo Read-Only', href: '/demo', icon: 'dashboard_customize', desc: 'Vista para clientes sin despliegue cloud' },
     { label: 'Soluciones', href: '/solutions', icon: 'settings_input_component', desc: 'Tokenización, DePIN, IA' },
     { label: 'Comercio', href: '/commerce', icon: 'shopping_cart', desc: 'Supply Chain & Logística' },
@@ -360,6 +361,13 @@ export default function LandingLayout({ children }: { children: ReactNode }) {
               onClose={() => setOpenMenu(null)}
             />
           ))}
+          <Link
+            href="/q-trust"
+            aria-current={pathname === '/q-trust' ? 'page' : undefined}
+            className={`text-[10px] font-bold uppercase tracking-[0.2em] px-3 py-2 transition-all ${pathname === '/q-trust' ? 'text-[#0d33f2]' : 'text-[var(--bz-chrome-text-dim)] hover:text-[var(--bz-chrome-text)]'}`}
+          >
+            Q-Trust
+          </Link>
         </div>
 
         {/* Right Actions - Commented out for security restructuring. Access restricted from core infrastructure page. */}

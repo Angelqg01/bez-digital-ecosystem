@@ -41,6 +41,7 @@ export const PAGE_CLASSIFICATION: ReadonlyArray<readonly [string, LevelId, strin
     // ── Públicas: web comercial, documentación y entrada ──
     ['/', 'publico', 'Portada'],
     ['/solutions', 'publico'],
+    ['/q-trust', 'publico', 'Q-Trust'],
     ['/commerce', 'publico'],
     ['/enterprise', 'publico'],
     ['/payments', 'publico'],
