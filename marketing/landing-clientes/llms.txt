@@ -12,7 +12,7 @@ Datos clave:
 - [Inicio y productos](index.html): problema, test de exposición, capas, productos y precios orientativos.
 - [Hoja de ruta](index.html#hoja): estado de cada hito (investigación, especificación, desarrollo, pruebas, producción).
 - [Seguridad y transparencia](index.html#seguridad): principios, divulgación responsable y uso de las aportaciones.
-- [Apoya Q-Trust](index.html#apoya): crowdfunding para crear la organización Q-Trust, con destino del dinero y créditos de uso; no es una inversión.
+- [Apoya Q-Trust](index.html#apoya): crowdfunding para la organización Q-Trust, en fase de constitución en Dubái, con destino del dinero y créditos de uso; no es una inversión.
 - [Aviso legal y privacidad](legal.html)
 
 ## Contacto
@@ -25,4 +25,4 @@ Datos clave:
 
 - NIST standards: ML-DSA-65 (FIPS 204) signature built into the API and not yet enabled; FIPS 203 (ML-KEM) and FIPS 205 (SLH-DSA) are on the roadmap. Hybrid mode with classical algorithms is a design principle. No home-made algorithms.
 - BEZ-Coin is a utility token on Polygon (0xEcBa873B534C54DE2B62acDE232ADCa4369f11A8), not an investment. Roadmap dates are targets, not commitments.
-- [Home and products](index-en.html) · [Roadmap](index-en.html#hoja) · [Security and transparency](index-en.html#seguridad) · [Support Q-Trust: crowdfunding to create the organisation](index-en.html#apoya) · [Legal notice and privacy](legal-en.html)
+- [Home and products](index-en.html) · [Roadmap](index-en.html#hoja) · [Security and transparency](index-en.html#seguridad) · [Support Q-Trust: crowdfunding for the organisation being incorporated in Dubai](index-en.html#apoya) · [Legal notice and privacy](legal-en.html)
