@@ -17,7 +17,6 @@ strictDepBuilds: false
 # Kept within the same major as the consuming libraries (e.g. google-cloud)
 # to avoid breaking changes while clearing the advisories.
 overrides:
-  'mongoose@8': '^8.24.10'
   # Auditoría 2026-12-05: aviso de dependencias.
   'cross-spawn@7': '^7.1.2'
   axios: '^1.20.0'

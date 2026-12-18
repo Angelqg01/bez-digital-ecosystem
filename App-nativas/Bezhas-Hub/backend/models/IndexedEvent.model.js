@@ -280,7 +280,7 @@ indexedEventSchema.methods = {
 };
 
 // Pre-save hook to extract common args
-indexedEventSchema.pre('save', function (next) {
+indexedEventSchema.pre('save', function () {
     if (this.args && !this.decodedArgs.from) {
         // Auto-extract common patterns from args
         const args = this.args;
@@ -297,7 +297,6 @@ indexedEventSchema.pre('save', function (next) {
         if (args.proposalId) this.decodedArgs.proposalId = args.proposalId.toString();
         if (args.postId) this.decodedArgs.postId = args.postId.toString();
     }
-    next();
 });
 
 module.exports = mongoose.model('IndexedEvent', indexedEventSchema);

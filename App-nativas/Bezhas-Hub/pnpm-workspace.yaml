@@ -44,7 +44,7 @@ overrides:
   'minimatch@3': '^3.1.3'
   'minimatch@5': '^5.1.8'
   'minimatch@9': '^11.0.7'
-  'mongoose': '^8.24.10'
+  'mongoose': '^9.13.6'
   multer: '>=2.5.0'
   nodemailer: '>=10.1.4'
   # OJO: un override sin selector reemplaza el rango del dependiente por completo
@@ -71,7 +71,8 @@ overrides:
   'brace-expansion@2': '^2.1.4'
   'rollup@4': '^4.59.0'
   flatted: '^3.4.2'
-  'undici@6': '^6.27.0'
+  'undici@5': '^6.29.1'
+  'undici@6': '^6.29.1'
   handlebars: '^4.7.10'
   '@babel/plugin-transform-modules-systemjs': '^7.29.4'
   shell-quote: '^1.11.0'

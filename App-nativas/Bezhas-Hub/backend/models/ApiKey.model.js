@@ -346,11 +346,10 @@ apiKeySchema.methods.rotateKey = async function () {
 };
 
 // Middleware: Antes de guardar, asegurarse de que el hash existe
-apiKeySchema.pre('save', function (next) {
+apiKeySchema.pre('save', function () {
     if (this.isModified('key') && !this.keyHash) {
         this.keyHash = this.constructor.hashKey(this.key);
     }
-    next();
 });
 
 // Método para ocultar información sensible en respuestas JSON
