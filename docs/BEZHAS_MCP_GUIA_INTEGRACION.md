@@ -333,6 +333,12 @@ final no tiene forma de comprobar nada.
 **Lo que queda anclado.** El resultado del análisis, en el momento del análisis.
 Un lote no puede recertificarse a posteriori.
 
+**Disponible en el código (sin desplegar): certificados de análisis de lote.**
+`bezhas_certificate_message` da el texto que firma el laboratorio, `bezhas_certificate_register` guarda
+la huella firmada y `bezhas_certificate_verify` dice quién la firmó y si está anclada. BeZhas no recibe
+el fichero, no acredita laboratorios ni valida el análisis. Requiere la migración 092 y que
+`api/scripts/erp-anchor.js` se ejecute periódicamente.
+
 **Plan mínimo:** Creator Pro para consulta, Business para escritura.
 **Fase:** v3. *Encaja directamente con el Reglamento de Ecodiseño (ESPR) y su
 pasaporte digital obligatorio.*

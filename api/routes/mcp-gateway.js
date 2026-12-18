@@ -319,7 +319,7 @@ function construirServidor(app, plan, agente = null) {
                 // Igual con los errores de dominio de cobros, tokenización y ERP.
                 // Los del ERP se cuentan siempre: un ERP caído o con credenciales
                 // vencidas es algo que el usuario tiene que saber y arreglar él.
-                const deDominio = ['TxError', 'CostEstimateError', 'BezPayError', 'TokenizationError', 'ErpNoEncontrado']
+                const deDominio = ['TxError', 'CostEstimateError', 'BezPayError', 'TokenizationError', 'ErpNoEncontrado', 'CertificadoError']
                     .includes(err?.name) && err.status < 500;
                 devolverCupo();
                 // Swap y mercado RWA: también sus 503 (mercado sin abrir, venta sin

@@ -89,6 +89,7 @@ const rwaTokenization = require('../services/rwaTokenization');
 const rwaMarket = require('../services/rwaMarket');
 const rwaRent = require('../services/rwaRent');
 const bezSwap = require('../services/bezSwap');
+const labCertificates = require('../services/labCertificates');
 const erpConnections = require('../services/erpConnections');
 const { NOMBRES: TIPOS_ERP } = require('../services/erp/canonical');
 const killSwitch = require('../services/killSwitch');
@@ -840,6 +841,55 @@ const TOOLS = [
             if (doc === null) throw new ErpNoEncontrado('Documento no encontrado.');
             return { documento: doc };
         },
+    },
+    // ── Certificados de análisis de lote (BeZhas no recibe el fichero) ───────
+    {
+        name: 'bezhas_certificate_message',
+        planMinimo: 'business',
+        scope: 'contracts',
+        nivelRiesgo: 0,
+        title: 'Texto que debe firmar el laboratorio',
+        description: 'Devuelve el texto exacto que el laboratorio firma con su wallet (personal_sign) para un certificado de '
+            + 'análisis. No firma ni registra nada. La huella sha256 se calcula en el equipo del usuario: nunca la inventes.',
+        inputSchema: {
+            sha256: z.string().regex(/^(0x)?[0-9a-fA-F]{64}$/).describe('sha256 del fichero del certificado'),
+            producto: z.string().min(1).max(120).describe('Nombre del producto'),
+            lote: z.string().min(1).max(120).describe('Número de lote'),
+        },
+        handler: async ({ args }) => ({ mensaje: labCertificates.mensaje(args) }),
+    },
+    {
+        name: 'bezhas_certificate_register',
+        planMinimo: 'business',
+        scope: 'contracts',
+        nivelRiesgo: 1,
+        title: 'Registrar un certificado de análisis firmado',
+        description: 'Registra la huella de un certificado de análisis ya firmado por el laboratorio para anclarla en Polygon. '
+            + 'El registro no se puede borrar de la cadena una vez anclado. No incluyas datos personales en producto ni lote. '
+            + 'No certifica que el análisis sea correcto.',
+        inputSchema: {
+            sha256: z.string().regex(/^(0x)?[0-9a-fA-F]{64}$/).describe('sha256 del fichero del certificado'),
+            producto: z.string().min(1).max(120).describe('Nombre del producto'),
+            lote: z.string().min(1).max(120).describe('Número de lote'),
+            laboratorio: z.string().regex(/^0x[0-9a-fA-F]{40}$/).describe('Dirección de la wallet del laboratorio'),
+            firma: z.string().regex(/^0x[0-9a-fA-F]{130}$/).describe('Firma del laboratorio sobre el texto de bezhas_certificate_message'),
+        },
+        handler: async ({ args, app }) => labCertificates.registrar(app.id, args),
+    },
+    {
+        name: 'bezhas_certificate_verify',
+        planMinimo: 'creator_pro',
+        scope: 'token',
+        nivelRiesgo: 0,
+        title: 'Verificar un certificado de análisis',
+        description: 'Comprueba si un fichero de certificado está registrado, quién lo firmó y si está anclado en Polygon. '
+            + 'No dice que el producto sea seguro ni que el laboratorio esté acreditado.',
+        inputSchema: {
+            sha256: z.string().regex(/^(0x)?[0-9a-fA-F]{64}$/).describe('sha256 del fichero recibido'),
+            laboratorio: z.string().regex(/^0x[0-9a-fA-F]{40}$/).optional()
+                .describe('Dirección publicada por el laboratorio; filtra por ese firmante'),
+        },
+        handler: async ({ args }) => labCertificates.verificar(args),
     },
 ];
 

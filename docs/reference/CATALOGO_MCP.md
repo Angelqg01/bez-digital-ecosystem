@@ -8,16 +8,19 @@ dominio: api
 > **Generado** por `api/scripts/generar-catalogo-mcp.js`. No editar a mano: un test falla si no
 > coincide con el código. Detalle, ejemplos y precios en `docs/BEZHAS_MCP_GUIA_INTEGRACION.md`.
 
-Son **44** herramientas en dos catálogos separados a propósito
+Son **47** herramientas en dos catálogos separados a propósito
 (ver la cabecera de `api/config/mcp-onboarding-tools.js`): un control de acceso con excepciones es cómo
 se sirve por error una herramienta de cliente a un desconocido.
 
-## Cliente (`config/mcp-tools.js`, 34) — api-key, sin firmar nada
+## Cliente (`config/mcp-tools.js`, 37) — api-key, sin firmar nada
 
 | Herramienta | Scope | Plan mínimo | Qué hace |
 |---|---|---|---|
 | `bezhas_bez_swap_prepare` | `contracts` | creator_pro | Devuelve las dos transacciones sin firmar (autorizar y cambiar) para comprar o vender BEZ en el pool del DEX, con un mínimo a recibir según el deslizamiento. |
 | `bezhas_bez_swap_quote` | `contracts` | creator_pro | Cuánto recibirías al comprar BEZ (pagando con la moneda de cotización, USDC por defecto) o al vender BEZ en el pool del DEX configurado. |
+| `bezhas_certificate_message` | `contracts` | business | Devuelve el texto exacto que el laboratorio firma con su wallet (personal_sign) para un certificado de análisis. |
+| `bezhas_certificate_register` | `contracts` | business | Registra la huella de un certificado de análisis ya firmado por el laboratorio para anclarla en Polygon. |
+| `bezhas_certificate_verify` | `token` | creator_pro | Comprueba si un fichero de certificado está registrado, quién lo firmó y si está anclado en Polygon. |
 | `bezhas_checkout_prepare` | `wallet` | creator_pro | Abre una orden de cobro de BEZ-Pay y devuelve el enlace de checkout para que el cliente pague con tarjeta, transferencia SEPA o BEZ on-chain; los BEZ se entregan en la wallet de destino. |
 | `bezhas_checkout_status` | `wallet` | creator_pro | Estado de una orden de cobro de BEZ-Pay abierta por esta misma api-key: pendiente, pagada, liquidada, caducada o reembolsada. |
 | `bezhas_contracts_list` | `contracts` | creator_pro | Contratos desplegados con su dirección por cadena. |
