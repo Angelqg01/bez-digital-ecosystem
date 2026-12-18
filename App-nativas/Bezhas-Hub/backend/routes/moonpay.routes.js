@@ -78,6 +78,8 @@ function verifyMoonPayWebhook(req) {
 router.get('/transaction/:id', protect, async (req, res) => {
     try {
         const { id } = req.params;
+        // El id va en la ruta de una petición firmada con la clave secreta: sin esto, `..%2F` alcanzaba otros recursos.
+        if (!/^[A-Za-z0-9-]{8,64}$/.test(id)) return res.status(400).json({ error: 'Invalid transaction id' });
 
         if (!MOONPAY_SECRET_KEY) {
             return res.status(503).json({

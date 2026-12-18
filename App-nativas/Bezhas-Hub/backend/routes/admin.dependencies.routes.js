@@ -5,13 +5,18 @@
 
 const express = require('express');
 const router = express.Router();
-const { exec } = require('child_process');
+const { exec, execFile } = require('child_process');
 const { promisify } = require('util');
 const fs = require('fs').promises;
 const path = require('path');
 const pino = require('pino');
 
 const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
+
+const WORKSPACES = ['frontend', 'backend', 'sdk', 'root', '.'];
+const PAQUETE = /^(@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*$/i;
+const VERSION = /^[\^~]?[0-9A-Za-z][0-9A-Za-z.+-]{0,60}$/;
 const logger = pino({ level: process.env.LOG_LEVEL || 'info' });
 
 // Root del proyecto (asumiendo backend está en /backend)
@@ -127,6 +132,12 @@ router.post('/update', async (req, res) => {
         });
     }
 
+    // Sin shell y con listas cerradas: el nombre y la versión llegan del cliente.
+    if (!WORKSPACES.includes(workspace) || typeof packageName !== 'string' || !PAQUETE.test(packageName)
+        || (version && (typeof version !== 'string' || !VERSION.test(version)))) {
+        return res.status(400).json({ success: false, error: 'workspace, package o version no válidos' });
+    }
+
     try {
         const workspacePath = path.join(PROJECT_ROOT, workspace === 'root' ? '' : workspace);
         const versionSuffix = version ? `@${version}` : '@latest';
@@ -134,8 +145,8 @@ router.post('/update', async (req, res) => {
         logger.info({ workspace, packageName, version }, 'Updating dependency');
 
         // Use pnpm to update
-        const { stdout, stderr } = await execAsync(
-            `pnpm update ${packageName}${versionSuffix}`,
+        const { stdout, stderr } = await execFileAsync(
+            'pnpm', ['update', `${packageName}${versionSuffix}`],
             { cwd: workspacePath, timeout: 120000 }
         );
 
@@ -167,6 +178,10 @@ router.post('/reinstall', async (req, res) => {
             success: false,
             error: 'workspace es requerido'
         });
+    }
+
+    if (!WORKSPACES.includes(workspace)) {
+        return res.status(400).json({ success: false, error: 'workspace no válido' });
     }
 
     try {

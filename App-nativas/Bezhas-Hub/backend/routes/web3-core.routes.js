@@ -9,6 +9,7 @@ const express = require('express');
 const router = express.Router();
 const pino = require('pino');
 const rateLimiter = require('../middleware/intelligentRateLimiter');
+const { verifyAdminToken } = require('../middleware/admin.middleware');
 
 // Import services
 const web3Core = require('../services/web3-core.init');
@@ -472,9 +473,10 @@ router.post('/storage/pin', rateLimiter.write(), async (req, res) => {
  * @route DELETE /api/web3/storage/unpin/:cid
  * @desc Unpin content from IPFS
  */
-router.delete('/storage/unpin/:cid', rateLimiter.write(), async (req, res) => {
+router.delete('/storage/unpin/:cid', verifyAdminToken, rateLimiter.write(), async (req, res) => {
     try {
         const { cid } = req.params;
+        if (!/^[A-Za-z0-9]{10,100}$/.test(cid)) return res.status(400).json({ error: 'CID no válido' });
         const result = await decentralizedStorage.unpinFromIPFS(cid);
         res.json(result);
     } catch (error) {
