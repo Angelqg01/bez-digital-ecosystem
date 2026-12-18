@@ -14,7 +14,7 @@ function formatTimeAgo(timestamp) {
 }
 
 import { Link, useNavigate } from 'react-router-dom';
-import { Menu, Search, Bell, Sun, Moon, Wallet, ShoppingBag, LogIn, UserPlus, User, LogOut, Coins, Sparkles, ExternalLink, Globe, Eye, EyeOff, Shield, Crown } from 'lucide-react';
+import { Menu, Search, Bell, Sun, Moon, Wallet, ShoppingBag, User, LogOut, Coins, ExternalLink, Globe, Eye, EyeOff, Shield, Crown } from 'lucide-react';
 import { useSidebar } from '../../state/sidebarStore';
 import { useAccount, useDisconnect, useBalance } from 'wagmi';
 import { useWeb3Modal } from '@web3modal/wagmi/react';

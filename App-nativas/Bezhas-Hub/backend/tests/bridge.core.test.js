@@ -62,7 +62,7 @@ jest.mock('../models/pg/LogisticsShipment', () => ({
 }));
 
 // Sin transformación de Babel (`transform: {}`), jest.mock NO se hoistea: los require van DESPUÉS de los mocks.
-const { bridgeCore, BRIDGE_EVENTS, BRIDGE_STATUS } = require('../bridge/core/bridgeCore');
+const { bridgeCore, BRIDGE_EVENTS } = require('../bridge/core/bridgeCore');
 const { createAdapter, VintedAdapter, MaerskAdapter, AirbnbAdapter } = require('../bridge/adapters');
 
 describe('Bridge Core - Universal Bridge Controller', () => {

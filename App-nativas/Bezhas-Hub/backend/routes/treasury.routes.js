@@ -42,7 +42,7 @@ function responder(res, e, mensaje) {
     if (e && e.code && (ESTADO[e.code] || e.code.startsWith('BAD_') || /^(DAILY|MONTHLY)_LIMIT$|^REASON_REQUIRED$/.test(e.code))) {
         return res.status(ESTADO[e.code] || 400).json({ error: e.message, code: e.code });
     }
-    console.error(`${mensaje}:`, e);
+    console.error('%s: %s', mensaje, String((e && e.stack) || e).replace(/[\r\n]+/g, ' | '));
     return res.status(500).json({ error: mensaje });
 }
 

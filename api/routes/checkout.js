@@ -206,7 +206,7 @@ function pageHtml(token, nonce) {
 
 router.get('/:token([0-9a-f]{32})', (req, res) => {
     res.set('Cache-Control', 'no-store');
-    res.type('html').send(pageHtml(req.params.token, cspConNonce(res)));
+    res.type('html').send(pageHtml(encodeURIComponent(req.params.token), cspConNonce(res)));
 });
 
 module.exports = router;

@@ -46,8 +46,6 @@ function limpiarHorarios(r) {
     }));
 }
 
-const COLS_PUBLICAS = '*';
-
 class CampaignPG {
     static isValidId(id) { return typeof id === 'string' && UUID.test(id); }
 

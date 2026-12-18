@@ -13,7 +13,6 @@ const ANA = ethers.getAddress('0x' + 'a'.repeat(40));
 const LUIS = ethers.getAddress('0x' + 'b'.repeat(40));
 const EVA = ethers.getAddress('0x' + 'e'.repeat(40));
 const CERO = ethers.ZeroAddress;
-const FABRICA = '0xa7e6656eFA45EB59ca247aa15F883330692C0d9A';
 
 const T0 = 1_700_000_000;
 const BLOQUE_CREACION = 500;

@@ -164,7 +164,7 @@ function pageHtml(token, nonce) {
 
 router.get('/:token(bzl_[A-Za-z0-9_-]{43})', (req, res) => {
     res.set('Cache-Control', 'no-store');
-    res.type('html').send(pageHtml(req.params.token, cspConNonce(res)));
+    res.type('html').send(pageHtml(encodeURIComponent(req.params.token), cspConNonce(res)));
 });
 
 module.exports = router;
