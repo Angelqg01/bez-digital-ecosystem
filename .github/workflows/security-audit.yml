@@ -76,7 +76,7 @@ jobs:
 
       - name: Install Dependencies
         working-directory: ./${{ matrix.path }}
-        run: pnpm install --frozen-lockfile --audit=false --ignore-scripts
+        run: pnpm install --frozen-lockfile --ignore-scripts
 
       - name: Run NPM Audit (JSON Report)
         id: npm-audit
