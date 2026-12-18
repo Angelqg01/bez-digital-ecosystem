@@ -4,7 +4,7 @@ on:
   push:
     branches: [ main, master, develop, bezhas-blockchain-monorepo ]
   pull_request:
-    branches: [ main, master, bezhas-blockchain-monorepo ]
+    branches: [ main, master, bezhas-blockchain-monorepo, 'release/**' ]
 
 permissions:
   contents: read
