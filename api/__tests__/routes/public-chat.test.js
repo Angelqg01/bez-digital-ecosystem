@@ -16,7 +16,9 @@ describe('POST /api/public-chat', () => {
     it('sabe en qué red está BEZ y no afirma BNB Chain', async () => {
         const res = await preguntar('¿En qué blockchain está el token BEZ?');
         expect(res.body.reply).toMatch(/Polygon/);
-        expect(res.body.reply).toMatch(/No está desplegado en BNB/);
+        expect(res.body.reply).toMatch(/no existe en BNB Chain/);
+        expect(res.body.reply).toMatch(/no hay ningún puente activo/);
+        expect(res.body.reply).not.toMatch(/gas fees/);
     });
 
     it('responde a qué precio está BEZ y cómo comprarlo', async () => {

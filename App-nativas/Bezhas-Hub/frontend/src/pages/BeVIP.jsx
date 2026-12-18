@@ -203,7 +203,7 @@ const UNIFIED_VIP_TIERS = {
             { text: '5 Smart Contracts activos simultáneos en mainnet', included: true },
             { text: '×2.0 multiplicador staking → 25% APY efectivo', included: true },
             { text: '50% subsidio en gas — BeZhas paga la mitad de cada tx', included: true },
-            { text: '🌐 Universal Bridge API (ERP/CRM: SAP, Odoo, Salesforce)', included: true },
+            { text: '🌐 Universal Bridge API (ERP y gestión de clientes: SAP, Odoo, Salesforce)', included: true },
             { text: '💹 Gestión automática ERC-3643 (dividendos programados)', included: true },
             { text: '🤖 DeFi Copilot: dashboard financiero on-chain en tiempo real', included: true },
             { text: '🔥 Real Yield LP Rewards (+8% APY extra)', included: true },

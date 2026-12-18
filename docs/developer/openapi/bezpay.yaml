@@ -1,0 +1,509 @@
+openapi: 3.0.3
+info:
+  title: BEZ-Pay para comercios
+  version: 0.6.0
+  description: |
+    Cobros de una organización a sus clientes mediante su cuenta conectada de Stripe (Connect,
+    cargos directos). Autenticación con el JWT de BeZhas; la organización sale de la ruta y se
+    valida contra la pertenencia del usuario. Importes siempre enteros en unidades menores.
+    Plan: docs/developer/BEZ_PAY_PLAN_IMPLEMENTACION.md
+servers:
+  - url: https://api.bezhas.com/api/organizations
+security:
+  - bearerAuth: []
+paths:
+  /{orgId}/bezpay/merchant-account:
+    get:
+      summary: Estado de la cuenta de cobro (se relee en el PSP)
+      parameters: [{ $ref: '#/components/parameters/OrgId' }]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { success: { type: boolean }, account: { $ref: '#/components/schemas/MerchantAccount' } } } } } }
+  /{orgId}/bezpay/merchant-account/onboarding:
+    post:
+      summary: Crea la cuenta conectada si falta y devuelve el enlace de alta de Stripe (owner, admin)
+      parameters: [{ $ref: '#/components/parameters/OrgId' }]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { account: { $ref: '#/components/schemas/MerchantAccount' }, onboardingUrl: { type: string, format: uri }, expiresAt: { type: string, format: date-time, nullable: true } } } } } }
+        '409': { $ref: '#/components/responses/Error' }
+  /{orgId}/bezpay/payment-intents:
+    post:
+      summary: Crea una intención de pago y su checkout (owner, admin, financial, operator)
+      parameters:
+        - $ref: '#/components/parameters/OrgId'
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, pattern: '^[A-Za-z0-9_\-:.]{8,120}$' } }
+        - { name: X-Correlation-ID, in: header, required: false, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amountMinor, currency, returnUrl]
+              properties:
+                amountMinor: { type: integer, minimum: 50, example: 2599 }
+                currency: { type: string, enum: [EUR, USD, GBP, CHF, SEK, DKK, NOK, PLN] }
+                returnUrl: { type: string, format: uri, description: https obligatorio }
+                orderRef: { type: string, maxLength: 120 }
+                description: { type: string, maxLength: 300 }
+                expiresInMinutes: { type: integer, minimum: 30, maximum: 1439, default: 60 }
+      responses:
+        '201': { $ref: '#/components/responses/Intent' }
+        '202': { description: 'Creada, estado unknown: el PSP no respondió. Consultar con /refresh; no crear otra.', content: { application/json: { schema: { $ref: '#/components/schemas/IntentEnvelope' } } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /{orgId}/bezpay/payment-intents/{id}:
+    get:
+      summary: Consulta una intención
+      parameters: [{ $ref: '#/components/parameters/OrgId' }, { $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { $ref: '#/components/responses/Intent' }
+        '404': { $ref: '#/components/responses/Error' }
+  /{orgId}/bezpay/payment-intents/{id}/refresh:
+    post:
+      summary: Consulta el estado real al PSP (única salida de unknown)
+      parameters: [{ $ref: '#/components/parameters/OrgId' }, { $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { $ref: '#/components/responses/Intent' }
+        '503': { $ref: '#/components/responses/Error' }
+  /{orgId}/bezpay/payment-intents/{id}/cancel:
+    post:
+      summary: Cancela un pago aún no cobrado (owner, admin, financial)
+      parameters: [{ $ref: '#/components/parameters/OrgId' }, { $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { $ref: '#/components/responses/Intent' }
+        '409': { $ref: '#/components/responses/Error' }
+  /{orgId}/bezpay/transactions:
+    get:
+      summary: Lista de pagos, más recientes primero, paginada por cursor
+      parameters:
+        - $ref: '#/components/parameters/OrgId'
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
+        - { name: cursor, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/Status' } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/PaymentIntent' } }
+                  nextCursor: { type: string, nullable: true }
+  /{orgId}/bezpay/payment-intents/{id}/ledger:
+    get:
+      summary: Asientos contables de un pago (owner, admin, financial, auditor). Registro contable, no saldo
+      parameters: [{ $ref: '#/components/parameters/OrgId' }, { $ref: '#/components/parameters/Id' }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  kind: { type: string, enum: [accounting_record] }
+                  note: { type: string }
+                  entries: { type: array, items: { $ref: '#/components/schemas/JournalEntry' } }
+        '404': { $ref: '#/components/responses/Error' }
+  /{orgId}/bezpay/ledger/balances:
+    get:
+      summary: Saldos contables por cuenta y moneda (owner, admin, financial, auditor). NO es saldo disponible
+      parameters: [{ $ref: '#/components/parameters/OrgId' }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  kind: { type: string, enum: [accounting_record] }
+                  note: { type: string }
+                  accounts:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        code: { $ref: '#/components/schemas/LedgerAccount' }
+                        currency: { type: string }
+                        balanceMinor: { type: integer, description: 'Positivo = debe, negativo = haber' }
+  /{orgId}/bezpay/payment-intents/{id}/timeline:
+    get:
+      summary: Intentos, webhooks recibidos (tipo y estado de proceso), devoluciones y disputas de un pago
+      parameters: [{ $ref: '#/components/parameters/OrgId' }, { $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: OK }
+        '404': { $ref: '#/components/responses/Error' }
+  /{orgId}/bezpay/payment-intents/{id}/refunds:
+    post:
+      summary: Pide una devolución (owner, admin, financial). Desde el umbral queda pending_approval
+      parameters:
+        - $ref: '#/components/parameters/OrgId'
+        - $ref: '#/components/parameters/Id'
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amountMinor]
+              properties:
+                amountMinor: { type: integer, minimum: 1 }
+                reason: { type: string, maxLength: 300 }
+      responses:
+        '201': { description: Enviada al PSP, content: { application/json: { schema: { $ref: '#/components/schemas/RefundEnvelope' } } } }
+        '202': { description: Espera la aprobación de otra persona, content: { application/json: { schema: { $ref: '#/components/schemas/RefundEnvelope' } } } }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /{orgId}/bezpay/refunds:
+    get:
+      summary: Devoluciones de la organización
+      parameters:
+        - $ref: '#/components/parameters/OrgId'
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/RefundStatus' } }
+        - { name: paymentIntentId, in: query, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/Refund' } } } } } } }
+  /{orgId}/bezpay/refunds/{refundId}/approve:
+    post:
+      summary: Aprueba y ejecuta (owner, admin, financial; nunca quien la pidió → 403 self_approval)
+      parameters: [{ $ref: '#/components/parameters/OrgId' }, { name: refundId, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { content: { application/json: { schema: { type: object, properties: { note: { type: string, maxLength: 300 } } } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/RefundEnvelope' } } } }
+        '403': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /{orgId}/bezpay/refunds/{refundId}/reject:
+    post:
+      summary: Rechaza (owner, admin, financial; nunca quien la pidió)
+      parameters: [{ $ref: '#/components/parameters/OrgId' }, { name: refundId, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/RefundEnvelope' } } } }
+  /{orgId}/bezpay/payment-links:
+    post:
+      summary: Crea un enlace de pago (owner, admin, financial, operator). La URL sólo se devuelve aquí
+      parameters: [{ $ref: '#/components/parameters/OrgId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amountMinor, currency]
+              properties:
+                amountMinor: { type: integer, minimum: 50 }
+                currency: { type: string }
+                description: { type: string, maxLength: 300 }
+                orderRef: { type: string, maxLength: 120 }
+                maxUses: { type: integer, minimum: 1 }
+                expiresInHours: { type: number, minimum: 1, maximum: 8760 }
+      responses:
+        '201':
+          description: Creado
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  paymentLink: { $ref: '#/components/schemas/PaymentLink' }
+                  url: { type: string, format: uri }
+        '409': { $ref: '#/components/responses/Error' }
+    get:
+      summary: Enlaces de pago (sin URL)
+      parameters: [{ $ref: '#/components/parameters/OrgId' }]
+      responses:
+        '200': { description: OK }
+  /{orgId}/bezpay/payment-links/{linkId}/activate:
+    post:
+      summary: Activa un borrador (p. ej. preparado por un agente por MCP). Owner, admin, financial, operator
+      parameters: [{ $ref: '#/components/parameters/OrgId' }, { name: linkId, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200': { description: OK }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { description: 'not_draft', content: { application/json: { schema: { type: object } } } }
+  /{orgId}/bezpay/payment-links/{linkId}/cancel:
+    post:
+      summary: Desactiva un enlace (owner, admin, financial)
+      parameters: [{ $ref: '#/components/parameters/OrgId' }, { name: linkId, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200': { description: OK }
+        '404': { $ref: '#/components/responses/Error' }
+  /{orgId}/bezpay/reconciliation/alerts:
+    get:
+      summary: Alertas de la organización (owner, admin, financial, auditor)
+      description: Pagos en 'unknown' más de BEZPAY_ALERT_UNKNOWN_MINUTES, avisos del PSP sin procesar, liquidaciones descuadradas o fallidas, excepciones abiertas y conciliación fallida o atrasada.
+      parameters: [{ $ref: '#/components/parameters/OrgId' }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        code: { type: string, enum: [payments_unknown, webhooks_unprocessed, settlement_mismatch, reconciliation_exceptions, reconciliation_failed, reconciliation_stale] }
+                        severity: { type: string, enum: [high, medium, low] }
+                        count: { type: integer }
+                        message: { type: string }
+  /{orgId}/bezpay/reconciliation/runs:
+    get:
+      summary: Últimas ejecuciones de la conciliación (owner, admin, financial, auditor)
+      parameters: [{ $ref: '#/components/parameters/OrgId' }, { name: limit, in: query, schema: { type: integer, maximum: 50 } }]
+      responses:
+        '200': { description: OK }
+    post:
+      summary: Concilia a mano (owner, admin, financial). Sólo lee el PSP, nunca mueve dinero
+      parameters:
+        - $ref: '#/components/parameters/OrgId'
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, properties: { windowDays: { type: integer, minimum: 1, maximum: 31, default: 2 } } }
+      responses:
+        '201': { description: Ejecución terminada (completed o failed), content: { application/json: { schema: { type: object, properties: { run: { $ref: '#/components/schemas/ReconciliationRun' } } } } } }
+        '409': { $ref: '#/components/responses/Error' }
+  /{orgId}/bezpay/reconciliation/items:
+    get:
+      summary: Movimientos del PSP y su casación (owner, admin, financial, auditor)
+      parameters:
+        - $ref: '#/components/parameters/OrgId'
+        - { name: filter, in: query, schema: { type: string, enum: [open, exception, matched, external], default: open } }
+        - { name: limit, in: query, schema: { type: integer, maximum: 100 } }
+        - { name: cursor, in: query, schema: { type: string } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/ReconciliationItem' } }, nextCursor: { type: string, nullable: true } } } } } }
+  /{orgId}/bezpay/reconciliation/items/{itemId}/resolve:
+    post:
+      summary: Marca una excepción como revisada, con nota obligatoria y auditada (owner, admin, financial)
+      parameters: [{ $ref: '#/components/parameters/OrgId' }, { name: itemId, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [note], properties: { note: { type: string, minLength: 3, maxLength: 500 } } } } }
+      responses:
+        '200': { description: OK }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /{orgId}/bezpay/settlements:
+    get:
+      summary: Liquidaciones al banco del comercio (owner, admin, financial, auditor)
+      parameters: [{ $ref: '#/components/parameters/OrgId' }, { name: limit, in: query, schema: { type: integer } }, { name: cursor, in: query, schema: { type: string } }]
+      responses:
+        '200': { description: OK }
+  /{orgId}/bezpay/settlements/{settlementId}:
+    get:
+      summary: Una liquidación con sus movimientos
+      parameters: [{ $ref: '#/components/parameters/OrgId' }, { name: settlementId, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200': { description: OK }
+        '404': { $ref: '#/components/responses/Error' }
+  /{orgId}/bezpay/webhooks:
+    get:
+      summary: Webhooks de BEZ-Pay de las apps de la organización, con entregas de los últimos 7 días (owner, admin, developer, financial, auditor)
+      parameters: [{ $ref: '#/components/parameters/OrgId' }]
+      responses:
+        '200': { description: 'data (endpoints), apps, events permitidos y deliveryEnabled' }
+    post:
+      summary: Alta de un webhook (owner, admin, developer). Devuelve el secreto UNA vez; la misma URL rota el secreto y suma eventos
+      description: |
+        Sólo https e IPs públicas. Cada envío lleva X-BeZhas-Signature = sha256=<hex(HMAC-SHA256(secreto, cuerpo))>.
+        Cuerpo: { event, data: { eventId: bzev_<n>, organizationId, livemode, ... }, createdAt }.
+        Eventos: bezpay.payment.{succeeded,failed,expired,cancelled,refunded,disputed},
+        bezpay.refund.{pending_approval,succeeded,failed,rejected}, bezpay.settlement.{paid,failed},
+        bezpay.reconciliation.exception y los comodines bezpay.*, bezpay.payment.*, bezpay.refund.*, bezpay.settlement.*.
+      parameters: [{ $ref: '#/components/parameters/OrgId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url]
+              properties:
+                url: { type: string, format: uri, example: 'https://tienda.example/webhooks/bezpay' }
+                events: { type: array, maxItems: 20, items: { type: string }, default: ['bezpay.*'] }
+                appId: { type: string, description: 'Obligatorio si la organización tiene más de una app' }
+      responses:
+        '201': { description: 'endpoint, secret, signatureHeader, signatureFormat' }
+        '422': { $ref: '#/components/responses/Error' }
+  /{orgId}/bezpay/webhooks/{webhookId}/disable:
+    post:
+      summary: Desactiva un webhook (owner, admin, developer)
+      parameters: [{ $ref: '#/components/parameters/OrgId' }, { name: webhookId, in: path, required: true, schema: { type: integer } }]
+      responses:
+        '200': { description: OK }
+        '404': { $ref: '#/components/responses/Error' }
+  /{orgId}/bezpay/webhooks/{webhookId}/test:
+    post:
+      summary: Encola un evento bezpay.test sólo para ese webhook (owner, admin, developer)
+      parameters: [{ $ref: '#/components/parameters/OrgId' }, { name: webhookId, in: path, required: true, schema: { type: integer } }]
+      responses:
+        '202': { description: 'eventId, queued, deliveryEnabled' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /{orgId}/bezpay/events:
+    get:
+      summary: Eventos emitidos a la organización con su estado de entrega (owner, admin, developer, financial, auditor)
+      parameters: [{ $ref: '#/components/parameters/OrgId' }, { name: limit, in: query, schema: { type: integer, maximum: 100 } }, { name: name, in: query, schema: { type: string } }]
+      responses:
+        '200': { description: OK }
+  /{orgId}/bezpay/events/{eventId}/redeliver:
+    post:
+      summary: Vuelve a encolar los envíos fallidos (dead) de un evento (owner, admin, developer)
+      parameters: [{ $ref: '#/components/parameters/OrgId' }, { name: eventId, in: path, required: true, schema: { type: string, example: bzev_42 } }]
+      responses:
+        '200': { description: 'requeued' }
+        '404': { $ref: '#/components/responses/Error' }
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+  parameters:
+    OrgId: { name: orgId, in: path, required: true, schema: { type: string, format: uuid } }
+    Id: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+  responses:
+    Intent:
+      description: OK
+      content: { application/json: { schema: { $ref: '#/components/schemas/IntentEnvelope' } } }
+    Error:
+      description: Error estable
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              code: { type: string, example: idempotency_key_reused }
+              message: { type: string }
+              retryable: { type: boolean }
+              correlation_id: { type: string }
+  schemas:
+    Status:
+      type: string
+      enum: [created, requires_action, processing, authorized, succeeded, failed, cancelled, expired, partially_refunded, refunded, disputed, unknown]
+    IntentEnvelope:
+      type: object
+      properties:
+        success: { type: boolean }
+        paymentIntent: { $ref: '#/components/schemas/PaymentIntent' }
+    PaymentIntent:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        object: { type: string, enum: [payment_intent] }
+        status: { $ref: '#/components/schemas/Status' }
+        amountMinor: { type: integer }
+        currency: { type: string }
+        applicationFeeMinor: { type: integer }
+        amountRefundedMinor: { type: integer }
+        orderRef: { type: string, nullable: true }
+        description: { type: string, nullable: true }
+        checkoutUrl: { type: string, format: uri, nullable: true, description: Sólo mientras se puede pagar }
+        provider: { type: string, nullable: true }
+        method: { type: string, nullable: true }
+        failureCode: { type: string, nullable: true }
+        expiresAt: { type: string, format: date-time, nullable: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    MerchantAccount:
+      type: object
+      nullable: true
+      properties:
+        provider: { type: string }
+        status: { type: string, enum: [onboarding, active, restricted, disabled] }
+        chargesEnabled: { type: boolean }
+        payoutsEnabled: { type: boolean }
+        detailsSubmitted: { type: boolean }
+        livemode: { type: boolean }
+        country: { type: string, nullable: true }
+        defaultCurrency: { type: string, nullable: true }
+    LedgerAccount:
+      type: string
+      enum: [psp_receivable, sales, platform_fee, psp_fees, refunds, disputes, settled]
+    JournalEntry:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        type: { type: string, enum: [payment_captured, refund, dispute_opened, dispute_won, psp_fee, payout, adjustment] }
+        description: { type: string, nullable: true }
+        occurredAt: { type: string, format: date-time }
+        lines:
+          type: array
+          items:
+            type: object
+            properties:
+              account: { $ref: '#/components/schemas/LedgerAccount' }
+              currency: { type: string }
+              amountMinor: { type: integer }
+    RefundStatus:
+      type: string
+      enum: [pending_approval, rejected, requested, pending, succeeded, failed, cancelled, unknown]
+    Refund:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        paymentIntentId: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/RefundStatus' }
+        amountMinor: { type: integer }
+        currency: { type: string }
+        reason: { type: string, nullable: true }
+        requestedBy: { type: string }
+        failureCode: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    RefundEnvelope:
+      type: object
+      properties:
+        success: { type: boolean }
+        refund: { $ref: '#/components/schemas/Refund' }
+    PaymentLink:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        state: { type: string, enum: [draft, active, cancelled, expired, completed] }
+        createdVia: { type: string, enum: [panel, api, mcp] }
+        activatedBy: { type: string, nullable: true }
+        amountMinor: { type: integer }
+        currency: { type: string }
+        description: { type: string, nullable: true }
+        maxUses: { type: integer, nullable: true }
+        paidCount: { type: integer }
+        openCount: { type: integer }
+        tokenHint: { type: string, description: 'Últimos 6 caracteres del token' }
+        expiresAt: { type: string, format: date-time, nullable: true }
+    ReconciliationRun:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        status: { type: string, enum: [running, completed, failed] }
+        trigger: { type: string, enum: [schedule, manual] }
+        windowStart: { type: string, format: date-time }
+        windowEnd: { type: string, format: date-time }
+        itemsTotal: { type: integer }
+        itemsMatched: { type: integer }
+        itemsExceptions: { type: integer }
+        payoutsTotal: { type: integer }
+        error: { type: string, nullable: true }
+    ReconciliationItem:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        providerRef: { type: string, description: 'txn_… o po_…' }
+        category: { type: string, enum: [charge, refund, dispute, dispute_reversal, payout, fee, other] }
+        paymentIntentId: { type: string, format: uuid, nullable: true }
+        amountMinor: { type: integer }
+        feeMinor: { type: integer }
+        applicationFeeMinor: { type: integer }
+        netMinor: { type: integer }
+        currency: { type: string }
+        status: { type: string, enum: [matched, exception, external] }
+        exceptionCode: { type: string, nullable: true, enum: [amount_mismatch, application_fee_mismatch, currency_mismatch, state_mismatch, payout_total_mismatch, payout_failed, null] }
+        exceptionDetail: { type: string, nullable: true }
+        resolvedAt: { type: string, format: date-time, nullable: true }
+        resolutionNote: { type: string, nullable: true }

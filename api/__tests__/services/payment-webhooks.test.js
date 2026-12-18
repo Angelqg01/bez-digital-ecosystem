@@ -120,3 +120,43 @@ describe('backoffMs', () => {
         expect(hooks.backoffMs(20)).toBe(3_600_000); // cap 1h
     });
 });
+
+describe('firma V2 con marca de tiempo (fase 3)', () => {
+    it('la entrega lleva timestamp y una firma V2 que verifySignature acepta', async () => {
+        const fetchImpl = jest.fn().mockResolvedValue({ ok: true, status: 200 });
+        await hooks.attemptDelivery(delivery(), { url: 'https://client.example/hook', secret: SECRET }, fetchImpl);
+        const [, init] = fetchImpl.mock.calls[0];
+        const ts = init.headers['X-BeZhas-Timestamp'];
+        expect(ts).toMatch(/^\d+$/);
+        expect(Math.abs(Number(ts) - Date.now() / 1000)).toBeLessThan(5);
+        expect(hooks.verifySignature({ secret: SECRET, rawBody: init.body, timestamp: ts, signature: init.headers['X-BeZhas-Signature-V2'] }))
+            .toEqual({ ok: true });
+    });
+
+    const body = '{"event":"payment.settled"}';
+    const ahora = 1_800_000_000;
+
+    it('ataque: reenvío de una entrega capturada fuera de la tolerancia', () => {
+        const ts = String(ahora - 301);
+        const firma = hooks.signV2(SECRET, ts, body);
+        expect(hooks.verifySignature({ secret: SECRET, rawBody: body, timestamp: ts, signature: firma, nowSec: ahora }))
+            .toEqual({ ok: false, reason: 'fuera_de_tolerancia' });
+    });
+
+    it('ataque: cambiar la marca de tiempo invalida la firma', () => {
+        const firma = hooks.signV2(SECRET, String(ahora - 1000), body);
+        expect(hooks.verifySignature({ secret: SECRET, rawBody: body, timestamp: String(ahora), signature: firma, nowSec: ahora }).reason)
+            .toBe('firma_no_valida');
+    });
+
+    it('ataque: cuerpo alterado, secreto ajeno o firma heredada en la cabecera V2', () => {
+        const ts = String(ahora);
+        const firma = hooks.signV2(SECRET, ts, body);
+        const v = (o) => hooks.verifySignature({ secret: SECRET, rawBody: body, timestamp: ts, signature: firma, nowSec: ahora, ...o });
+        expect(v({ rawBody: body + ' ' }).ok).toBe(false);
+        expect(v({ secret: 'otro' }).ok).toBe(false);
+        expect(v({ signature: hooks.sign(SECRET, body) }).ok).toBe(false);
+        expect(v({ timestamp: '12a' }).reason).toBe('timestamp_invalido');
+        expect(v({}).ok).toBe(true);
+    });
+});

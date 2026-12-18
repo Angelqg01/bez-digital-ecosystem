@@ -200,14 +200,13 @@ function decryptObject(obj, fieldsToDecrypt) {
  */
 function createEncryptionMiddleware(schema, fieldsToEncrypt) {
     // Pre-save hook
-    schema.pre('save', function (next) {
+    schema.pre('save', function () {
         for (const field of fieldsToEncrypt) {
             if (this[field] && !this[field].includes(':')) {
                 // Solo cifrar si no está ya cifrado
                 this[field] = encryptField(String(this[field]));
             }
         }
-        next();
     });
 
     // Post-find hook

@@ -14,12 +14,14 @@ import TabBrain from './components/TabBrain';
 import TabWatchdog from './components/TabWatchdog';
 import TabOperant from './components/TabOperant';
 import TabPublicidad from './components/TabPublicidad';
+import TabEmission from './components/TabEmission';
 
-import { Shield, Landmark, Box, BrainCircuit, Scale, LogOut, Activity, BookOpen, Radar, HeartPulse, Bot, Megaphone } from 'lucide-react';
+import { Shield, Landmark, Box, BrainCircuit, Scale, LogOut, Activity, BookOpen, Radar, HeartPulse, Bot, Megaphone, Coins } from 'lucide-react';
 
 const TABS = [
     { id: 'identity',    label: 'Identity & Security', icon: Shield,       desc: 'DID & Secrets' },
-    { id: 'treasury',    label: 'Treasury & Web3',     icon: Landmark,     desc: 'Hot Wallets & MPC' },
+    { id: 'treasury',    label: 'Treasury & Web3',     icon: Landmark,     desc: 'Hot Wallet · Safe · firma 2 de 3' },
+    { id: 'emission',    label: 'Emisión BEZ',         icon: Coins,        desc: 'Topes · guardián · Safe' },
     { id: 'ecosystem',   label: 'Ecosystem & RWA',     icon: Box,          desc: 'Factory & Oracle' },
     { id: 'intelligence',label: 'MCP Intelligence',    icon: BrainCircuit, desc: 'OpenClaw Brain' },
     { id: 'brain',       label: 'Brain',              icon: Radar,        desc: 'Vault, conocimiento y red en vivo' },
@@ -101,6 +103,7 @@ export default function HybridControlCenter() {
                     <div className="bg-[#05060a] border border-white/5 shadow-2xl p-8 h-full relative z-10">
                         {activeTab === 'identity'     && <TabIdentity />}
                         {activeTab === 'treasury'     && <TabTreasury />}
+                        {activeTab === 'emission'     && <TabEmission />}
                         {activeTab === 'ecosystem'    && <TabEcosystem />}
                         {activeTab === 'intelligence' && <TabIntelligence />}
                         {activeTab === 'brain'        && <TabBrain />}

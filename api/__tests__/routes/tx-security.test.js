@@ -138,11 +138,13 @@ describe('rutas heredadas del Gateway', () => {
         expect(res.body.code).toBe('ADDRESS_ACCESS_DENIED');
     });
 
-    it('payments/sell tampoco', async () => {
+    it('payments/sell no está disponible y no crea ninguna orden', async () => {
         conClave();
         const res = await request(app).post('/api/gateway/v1/payments/sell').set('x-api-key', 'k')
             .send({ walletAddress: '0x' + 'a'.repeat(40), amountBEZ: 10, receiveMethod: 'bank' });
-        expect(res.status).toBe(403);
+        expect(res.status).toBe(501);
+        expect(res.body.code).toBe('not_available');
+        expect(mockQuery.mock.calls.some(([sql]) => /payment_transactions/.test(String(sql)))).toBe(false);
     });
 
     it('en LOCKDOWN no se abren órdenes de compra', async () => {

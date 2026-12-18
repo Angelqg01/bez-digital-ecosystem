@@ -24,28 +24,10 @@ Object.keys(require.cache).forEach(k => {
 const apiPQC             = require('../lib/apiPQC');
 const { JWT_SECRET }     = require('../config/secrets');
 
-// ─── Replica de verifyWsToken (igual que en websocket.js) ────────────────────
+// ─── verifyWsToken real (antes era una réplica que podía divergir) ───────────
 
-function verifyWsToken(token, pqcSig, pqcPub) {
-  if (!token) return { ok: false, reason: 'no-token' };
-
-  let user;
-  try {
-    user = jwt.verify(token, JWT_SECRET);
-  } catch (err) {
-    return { ok: false, reason: `jwt-invalid: ${err.message}` };
-  }
-
-  const pqcResult = pqcSig && pqcPub
-    ? apiPQC.verifyToken(token, pqcSig, pqcPub)
-    : { valid: false, reason: 'no-pqc-params' };
-
-  if (pqcSig && pqcPub && !pqcResult.valid) {
-    return { ok: false, reason: `pqc-invalid: ${pqcResult.reason}` };
-  }
-
-  return { ok: true, user, pqcVerified: pqcResult.valid };
-}
+// Se carga bajo demanda para usar la misma instancia de apiPQC que este test.
+const { verifyWsToken } = require('../websocket');
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -137,17 +119,13 @@ test('rechaza token con firma PQC corrupta', () => {
   assert.ok(result.reason.startsWith('pqc-invalid'), `esperado pqc-invalid, recibido: ${result.reason}`);
 });
 
-test('rechaza token firmado por un par de claves diferente', () => {
-  const { token } = makeTokenWithPqc();
-  // Firma el mismo token con un singleton fresco (claves distintas)
-  Object.keys(require.cache).forEach(k => { if (k.includes('apiPQC')) delete require.cache[k]; });
-  const freshPqc = require('../lib/apiPQC');
-  const { sig, pub } = freshPqc.signToken(token);
-
-  // La firma es válida para esas claves, pero el pub no es el del firmante original
-  // → verifyToken(token, sig, pub) CON el pub correcto debe pasar
-  const result = freshPqc.verifyToken(token, sig, pub);
-  assert.strictEqual(result.valid, true, 'Debe verificar con el pub correspondiente');
+test('un par de claves ajeno nunca marca la conexión como verificada', () => {
+  const token = makeToken();
+  let other;
+  jest.isolateModules(() => { other = require('../lib/apiPQC'); });
+  const { sig, pub } = other.signToken(token);
+  const result = verifyWsToken(token, sig, pub);
+  assert.notStrictEqual(result.pqcVerified, true);
 });
 
 test('token PQC válido tiene pqcVerified=true', () => {
@@ -165,12 +143,12 @@ test('sin pqcSig ni pqcPub → pqcVerified=false pero ok=true (legacy)', () => {
   assert.strictEqual(result.pqcVerified, false, 'pqcVerified=false sin firma');
 });
 
-test('firma correcta con pub incorrecto → rechazado', () => {
+test('firma correcta con pub incorrecto → sin verificar (clave efímera)', () => {
   const { token, pqcSig } = makeTokenWithPqc();
-  const wrongPub = 'a'.repeat(3904); // pub con longitud correcta pero bytes erróneos (hex)
+  const wrongPub = 'a'.repeat(3904);
   const result   = verifyWsToken(token, pqcSig, wrongPub);
-  assert.strictEqual(result.ok, false);
-  assert.ok(result.reason.startsWith('pqc-invalid'));
+  assert.strictEqual(result.ok, true);
+  assert.strictEqual(result.pqcVerified, false);
 });
 
 // ─── Suite 3: ROOM_ROLES ─────────────────────────────────────────────────────

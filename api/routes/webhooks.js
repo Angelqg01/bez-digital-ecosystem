@@ -48,6 +48,8 @@ const fxService = require('../services/fxService');
 const { query } = require('../db/pool');
 const planSubscriptions = require('../services/planSubscriptions');
 const gasTankRecharge = require('../services/gasTank/recharge');
+const apiCredits = require('../services/apiCredits');
+const landingSales = require('../services/landingSales');
 const starterBilling = require('../services/starterBilling');
 const { centimosUsdABezWei, precioUsd } = require('../config/bez-price');
 const retryQueue = require('../services/webhookRetryQueue');
@@ -102,7 +104,7 @@ const CONFIG = Object.freeze({
   // BEZ-Coin v1: vive SÓLO en Polygon (0xEcBa…11A8). En BSC no hay contrato BEZ.
   bezContractAddress: process.env.BEZ_TOKEN_ADDRESS ?? '0xEcBa873B534C54DE2B62acDE232ADCa4369f11A8',
   treasuryPk: process.env.BEZ_TREASURY_PK || process.env.ADMIN_PK || '',
-  rpcUrl: process.env.RPC_URL || 'https://rpc-amoy.polygon.technology',
+  rpcUrl: process.env.RPC_URL || 'https://polygon-amoy-bor-rpc.publicnode.com',
   // FX: EUR→USD for European-region settlements. Explicit & configurable — never
   // a silent 1:1. Replace with a live oracle feed when available.
   eurUsdRate: parseFloat(process.env.EUR_USD_RATE || '1.08'),
@@ -618,6 +620,26 @@ router.post('/stripe', express.raw({ type: 'application/json' }), async (req, re
         } catch (err) {
           log.error('Stripe', 'Gas Tank recharge failed', { sessionId: session.id, error: err.message });
         }
+        break;
+      }
+
+      // Recarga del saldo prepago de la API: abona el saldo a la app (idempotente
+      // por sesión). Va ANTES de los caminos de plan y de compra de BEZ: una
+      // recarga no es ni una cuota ni una compra de token.
+      if (apiCredits.esSesionDeSaldo(session)) {
+        try {
+          const r = await apiCredits.acreditarSesion(session);
+          log.info('Stripe', 'Saldo API recargado', { sessionId: session.id, appId: r.appId, credits: r.credits, applied: r.applied });
+        } catch (err) {
+          log.error('Stripe', 'Recarga de saldo API fallida', { sessionId: session.id, error: err.message });
+        }
+        break;
+      }
+
+      // Venta de la landing comercial de Q-Trust (Q-Readiness o socio fundador):
+      // solo se avisa; no es plan, recarga ni compra de BEZ y no lleva wallet.
+      if (landingSales.esVentaLanding(session)) {
+        await landingSales.avisarVenta(session);
         break;
       }
 

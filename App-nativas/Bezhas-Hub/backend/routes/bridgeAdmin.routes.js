@@ -1,13 +1,30 @@
 /**
  * Bridge API Keys Management Routes
  * Admin routes para gestionar las API Keys del Bridge
+ *
+ * Persistencia: PostgreSQL (models/pg/BridgeApiKey, migración 029). La clave completa NO se guarda (sólo su hash): se muestra una única
+ * vez al crearla o regenerarla; el listado enseña el prefijo para reconocerla.
  */
 
 const express = require('express');
 const router = express.Router();
 const logger = require('../utils/logger');
 const { verifyAdminToken } = require('../middleware/admin.middleware');
-const BridgeApiKey = require('../models/BridgeApiKey.model');
+const BridgeApiKey = require('../models/pg/BridgeApiKey');
+
+/** Errores de validación del modelo → 400; la clave de usuario inexistente (FK) → 400; el resto → 500 sin mensaje interno. */
+function responderError(res, error, titulo, contexto = {}) {
+    if (error.code === 'VALIDATION') {
+        return res.status(400).json({ success: false, error: 'Invalid request', message: error.message });
+    }
+    if (error.code === '23503') {
+        return res.status(400).json({ success: false, error: 'Invalid request', message: 'userId does not exist' });
+    }
+    logger.error({ err: error, ...contexto }, `Bridge Admin: ${titulo}`);
+    return res.status(500).json({ success: false, error: titulo, message: 'Internal error' });
+}
+
+const nombreDe = (admin) => admin?._id || admin?.id;
 
 /**
  * GET /api/v1/bridge/admin/keys
@@ -16,50 +33,34 @@ const BridgeApiKey = require('../models/BridgeApiKey.model');
 router.get('/keys', verifyAdminToken, async (req, res) => {
     try {
         const { page = 1, limit = 20, platform, active } = req.query;
-
-        const query = {};
-        if (platform) query.platform = platform;
-        if (active !== undefined) query.active = active === 'true';
-
-        const keys = await BridgeApiKey.find(query)
-            .populate('userId', 'username email')
-            .sort({ createdAt: -1 })
-            .limit(limit * 1)
-            .skip((page - 1) * limit);
-
-        const total = await BridgeApiKey.countDocuments(query);
+        const resultado = await BridgeApiKey.list({ page, limit, platform, active });
 
         res.status(200).json({
             success: true,
             data: {
-                keys: keys.map(key => ({
+                keys: resultado.keys.map(key => ({
                     _id: key._id,
                     name: key.name,
-                    key: key.key.substring(0, 10) + '...' + key.key.slice(-4), // Ocultar mayoría de la key
+                    key: `${key.keyPrefix}...`, // sólo el prefijo: la clave completa no se guarda
                     platform: key.platform,
                     permissions: key.permissions,
                     active: key.active,
                     lastUsedAt: key.lastUsedAt,
                     stats: key.stats,
                     expiresAt: key.expiresAt,
-                    user: key.userId,
+                    user: key.user,
                     createdAt: key.createdAt
                 })),
                 pagination: {
-                    page: parseInt(page),
-                    limit: parseInt(limit),
-                    total,
-                    pages: Math.ceil(total / limit)
+                    page: resultado.page,
+                    limit: resultado.limit,
+                    total: resultado.total,
+                    pages: Math.ceil(resultado.total / resultado.limit)
                 }
             }
         });
     } catch (error) {
-        logger.error({ err: error }, 'Bridge Admin: List keys error');
-        res.status(500).json({
-            success: false,
-            error: 'Failed to list API keys',
-            message: error.message
-        });
+        responderError(res, error, 'Failed to list API keys');
     }
 });
 
@@ -88,43 +89,23 @@ router.post('/keys', verifyAdminToken, async (req, res) => {
             });
         }
 
-        // Generar nueva API key
-        const key = BridgeApiKey.generateKey();
-
-        const apiKey = await BridgeApiKey.create({
-            key,
-            name,
-            description,
-            userId,
-            platform,
-            permissions: {
-                inventory: permissions.inventory || false,
-                logistics: permissions.logistics || false,
-                payments: permissions.payments || false,
-                orders: permissions.orders || false
-            },
-            rateLimit: {
-                requestsPerMinute: rateLimit.requestsPerMinute || 100,
-                requestsPerDay: rateLimit.requestsPerDay || 10000
-            },
-            expiresAt,
-            ipWhitelist,
-            active: true
+        const { record: apiKey, key } = await BridgeApiKey.create({
+            userId, name, description, platform, permissions, rateLimit, expiresAt, ipWhitelist
         });
 
         logger.info({
-            apiKeyId: apiKey._id,
+            apiKeyId: apiKey.id,
             userId,
             platform,
-            createdBy: req.admin._id
+            createdBy: nombreDe(req.admin)
         }, 'Bridge Admin: API key created');
 
         res.status(201).json({
             success: true,
             message: 'API key created successfully',
             data: {
-                _id: apiKey._id,
-                key: apiKey.key, // SOLO mostrar completa al crear
+                _id: apiKey.id,
+                key, // SOLO se ve completa ahora: no se guarda y no se podrá recuperar
                 name: apiKey.name,
                 platform: apiKey.platform,
                 permissions: apiKey.permissions,
@@ -134,12 +115,7 @@ router.post('/keys', verifyAdminToken, async (req, res) => {
             }
         });
     } catch (error) {
-        logger.error({ err: error }, 'Bridge Admin: Create key error');
-        res.status(500).json({
-            success: false,
-            error: 'Failed to create API key',
-            message: error.message
-        });
+        responderError(res, error, 'Failed to create API key');
     }
 });
 
@@ -150,22 +126,10 @@ router.post('/keys', verifyAdminToken, async (req, res) => {
 router.patch('/keys/:id', verifyAdminToken, async (req, res) => {
     try {
         const { id } = req.params;
-        const updates = req.body;
+        const updates = req.body || {};
 
-        // Campos permitidos para actualizar
-        const allowedUpdates = ['name', 'description', 'active', 'permissions', 'rateLimit', 'expiresAt', 'ipWhitelist'];
-        const requestedUpdates = Object.keys(updates);
-        const isValidOperation = requestedUpdates.every(update => allowedUpdates.includes(update));
-
-        if (!isValidOperation) {
-            return res.status(400).json({
-                success: false,
-                error: 'Invalid updates',
-                message: `Only these fields can be updated: ${allowedUpdates.join(', ')}`
-            });
-        }
-
-        const apiKey = await BridgeApiKey.findById(id);
+        // Campos permitidos para actualizar: el modelo rechaza cualquier otro
+        const apiKey = await BridgeApiKey.update(id, updates);
 
         if (!apiKey) {
             return res.status(404).json({
@@ -174,24 +138,17 @@ router.patch('/keys/:id', verifyAdminToken, async (req, res) => {
             });
         }
 
-        // Aplicar actualizaciones
-        requestedUpdates.forEach(update => {
-            apiKey[update] = updates[update];
-        });
-
-        await apiKey.save();
-
         logger.info({
-            apiKeyId: apiKey._id,
-            updates: requestedUpdates,
-            updatedBy: req.admin._id
+            apiKeyId: apiKey.id,
+            updates: Object.keys(updates),
+            updatedBy: nombreDe(req.admin)
         }, 'Bridge Admin: API key updated');
 
         res.status(200).json({
             success: true,
             message: 'API key updated successfully',
             data: {
-                _id: apiKey._id,
+                _id: apiKey.id,
                 name: apiKey.name,
                 platform: apiKey.platform,
                 permissions: apiKey.permissions,
@@ -201,12 +158,7 @@ router.patch('/keys/:id', verifyAdminToken, async (req, res) => {
             }
         });
     } catch (error) {
-        logger.error({ err: error, keyId: req.params.id }, 'Bridge Admin: Update key error');
-        res.status(500).json({
-            success: false,
-            error: 'Failed to update API key',
-            message: error.message
-        });
+        responderError(res, error, 'Failed to update API key', { keyId: req.params.id });
     }
 });
 
@@ -218,7 +170,7 @@ router.delete('/keys/:id', verifyAdminToken, async (req, res) => {
     try {
         const { id } = req.params;
 
-        const apiKey = await BridgeApiKey.findByIdAndDelete(id);
+        const apiKey = await BridgeApiKey.remove(id);
 
         if (!apiKey) {
             return res.status(404).json({
@@ -228,9 +180,9 @@ router.delete('/keys/:id', verifyAdminToken, async (req, res) => {
         }
 
         logger.info({
-            apiKeyId: apiKey._id,
+            apiKeyId: apiKey.id,
             platform: apiKey.platform,
-            deletedBy: req.admin._id
+            deletedBy: nombreDe(req.admin)
         }, 'Bridge Admin: API key deleted');
 
         res.status(200).json({
@@ -238,12 +190,7 @@ router.delete('/keys/:id', verifyAdminToken, async (req, res) => {
             message: 'API key deleted successfully'
         });
     } catch (error) {
-        logger.error({ err: error, keyId: req.params.id }, 'Bridge Admin: Delete key error');
-        res.status(500).json({
-            success: false,
-            error: 'Failed to delete API key',
-            message: error.message
-        });
+        responderError(res, error, 'Failed to delete API key', { keyId: req.params.id });
     }
 });
 
@@ -252,52 +199,6 @@ router.delete('/keys/:id', verifyAdminToken, async (req, res) => {
  * Obtener estadísticas detalladas de una API Key
  */
 router.get('/keys/:id/stats', verifyAdminToken, async (req, res) => {
-    try {
-        const { id } = req.params;
-
-        const apiKey = await BridgeApiKey.findById(id).populate('userId', 'username email');
-
-        if (!apiKey) {
-            return res.status(404).json({
-                success: false,
-                error: 'API key not found'
-            });
-        }
-
-        res.status(200).json({
-            success: true,
-            data: {
-                _id: apiKey._id,
-                name: apiKey.name,
-                platform: apiKey.platform,
-                user: apiKey.userId,
-                stats: {
-                    ...apiKey.stats.toObject(),
-                    successRate: apiKey.stats.totalRequests > 0
-                        ? ((apiKey.stats.successfulRequests / apiKey.stats.totalRequests) * 100).toFixed(2) + '%'
-                        : '0%'
-                },
-                lastUsedAt: apiKey.lastUsedAt,
-                createdAt: apiKey.createdAt,
-                active: apiKey.active,
-                isExpired: apiKey.isExpired()
-            }
-        });
-    } catch (error) {
-        logger.error({ err: error, keyId: req.params.id }, 'Bridge Admin: Get key stats error');
-        res.status(500).json({
-            success: false,
-            error: 'Failed to get API key stats',
-            message: error.message
-        });
-    }
-});
-
-/**
- * POST /api/v1/bridge/admin/keys/:id/regenerate
- * Regenerar API Key (crear nueva clave manteniendo config)
- */
-router.post('/keys/:id/regenerate', verifyAdminToken, async (req, res) => {
     try {
         const { id } = req.params;
 
@@ -310,45 +211,68 @@ router.post('/keys/:id/regenerate', verifyAdminToken, async (req, res) => {
             });
         }
 
-        // Generar nueva key
-        const newKey = BridgeApiKey.generateKey();
-        apiKey.key = newKey;
+        res.status(200).json({
+            success: true,
+            data: {
+                _id: apiKey.id,
+                name: apiKey.name,
+                platform: apiKey.platform,
+                user: apiKey.user,
+                stats: {
+                    ...apiKey.stats,
+                    successRate: apiKey.stats.totalRequests > 0
+                        ? ((apiKey.stats.successfulRequests / apiKey.stats.totalRequests) * 100).toFixed(2) + '%'
+                        : '0%'
+                },
+                lastUsedAt: apiKey.lastUsedAt,
+                createdAt: apiKey.createdAt,
+                active: apiKey.active,
+                isExpired: apiKey.isExpired()
+            }
+        });
+    } catch (error) {
+        responderError(res, error, 'Failed to get API key stats', { keyId: req.params.id });
+    }
+});
 
-        // Resetear estadísticas
-        apiKey.stats = {
-            totalRequests: 0,
-            successfulRequests: 0,
-            failedRequests: 0,
-            lastError: null
-        };
-        apiKey.lastUsedAt = null;
+/**
+ * POST /api/v1/bridge/admin/keys/:id/regenerate
+ * Regenerar API Key (crear nueva clave manteniendo config; la anterior deja de valer)
+ */
+router.post('/keys/:id/regenerate', verifyAdminToken, async (req, res) => {
+    try {
+        const { id } = req.params;
 
-        await apiKey.save();
+        const resultado = await BridgeApiKey.regenerate(id);
+
+        if (!resultado) {
+            return res.status(404).json({
+                success: false,
+                error: 'API key not found'
+            });
+        }
+
+        const { record: apiKey, key } = resultado;
 
         logger.info({
-            apiKeyId: apiKey._id,
+            apiKeyId: apiKey.id,
             platform: apiKey.platform,
-            regeneratedBy: req.admin._id
+            regeneratedBy: nombreDe(req.admin)
         }, 'Bridge Admin: API key regenerated');
 
         res.status(200).json({
             success: true,
             message: 'API key regenerated successfully',
             data: {
-                _id: apiKey._id,
-                key: apiKey.key, // Mostrar nueva key completa
+                _id: apiKey.id,
+                key, // SOLO se ve completa ahora
                 name: apiKey.name,
                 platform: apiKey.platform,
                 updatedAt: apiKey.updatedAt
             }
         });
     } catch (error) {
-        logger.error({ err: error, keyId: req.params.id }, 'Bridge Admin: Regenerate key error');
-        res.status(500).json({
-            success: false,
-            error: 'Failed to regenerate API key',
-            message: error.message
-        });
+        responderError(res, error, 'Failed to regenerate API key', { keyId: req.params.id });
     }
 });
 

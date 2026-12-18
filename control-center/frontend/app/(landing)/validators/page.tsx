@@ -215,9 +215,9 @@ export default function ValidatorsPage() {
                   </td>
                   <td className="p-6 font-mono text-sm">50,000 BEZ</td>
                   <td className="p-6 font-mono text-sm">10.0%</td>
-                  <td className="p-6 font-bold text-tertiary">~8.2%</td>
+                  <td className="p-6 font-bold text-tertiary">No activo</td>
                   <td className="p-6 font-mono text-sm">99.0%</td>
-                  <td className="p-6 text-sm">~4,100 BEZ (~$410)</td>
+                  <td className="p-6 text-sm">—</td>
                 </tr>
                 <tr className="hover:bg-white/5 transition-colors group">
                   <td className="p-6">
@@ -228,9 +228,9 @@ export default function ValidatorsPage() {
                   </td>
                   <td className="p-6 font-mono text-sm">250,000 BEZ</td>
                   <td className="p-6 font-mono text-sm">5.0%</td>
-                  <td className="p-6 font-bold text-tertiary">~10.5%</td>
+                  <td className="p-6 font-bold text-tertiary">No activo</td>
                   <td className="p-6 font-mono text-sm">99.5%</td>
-                  <td className="p-6 text-sm">~26,250 BEZ (~$2,625)</td>
+                  <td className="p-6 text-sm">—</td>
                 </tr>
                 <tr className="bg-primary/5 hover:bg-primary/10 transition-colors group">
                   <td className="p-6">
@@ -241,9 +241,9 @@ export default function ValidatorsPage() {
                   </td>
                   <td className="p-6 font-mono text-sm">1,000,000 BEZ</td>
                   <td className="p-6 font-mono text-sm">2.0%</td>
-                  <td className="p-6 font-bold text-tertiary">~12.4%</td>
+                  <td className="p-6 font-bold text-tertiary">No activo</td>
                   <td className="p-6 font-mono text-sm">99.9%</td>
-                  <td className="p-6 text-sm">~124,000 BEZ (~$12,400)</td>
+                  <td className="p-6 text-sm">—</td>
                 </tr>
               </tbody>
             </table>
@@ -266,7 +266,7 @@ export default function ValidatorsPage() {
                 </div>
               ))}
             </div>
-            <p className="text-xs text-on-surface-variant mt-4">Ejemplo: Sentinel (50K BEZ) con lock 365 días = 8.2% × 3x = <span className="text-tertiary font-bold">~24.6% APR efectivo</span> (~12,300 BEZ/año)</p>
+            <p className="text-xs text-on-surface-variant mt-4">Los multiplicadores por bloqueo se aplicarán solo cuando el staking esté activo y auditado. Hoy no hay rendimiento.</p>
           </div>
         </section>
         {/*  Bottom CTA  */}

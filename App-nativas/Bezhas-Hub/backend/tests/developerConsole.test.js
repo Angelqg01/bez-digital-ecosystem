@@ -299,20 +299,27 @@ describe('Auth Middleware Integration', () => {
     });
 
     it('should accept valid JWT Bearer token', async () => {
-        const token = jwt.sign({ id: 'test-user-id' }, 'test-secret-key-for-jwt', { expiresIn: '1h' });
+        // El id de usuario es un UUID (users.id en Postgres): un id con otro formato se rechaza con 401 «Sesión no válida».
+        const token = jwt.sign({ id: '11111111-1111-4111-8111-111111111111' }, 'test-secret-key-for-jwt', { expiresIn: '1h' });
         const res = await request(app)
             .get('/api/developer/keys')
             .set('Authorization', `Bearer ${token}`);
-        // Should NOT be 401 — it may be 200 or 500 (due to mocked DB), but not auth failure
+        // Should NOT be 401 — pasa la autenticación; sin base de datos de pruebas puede ser 200 o 500, pero no un fallo de auth
         expect(res.status).not.toBe(401);
     });
 
-    it('should accept valid wallet address header', async () => {
+    it('un JWT firmado cuyo id no es un UUID de usuario no abre la consola (401)', async () => {
+        const token = jwt.sign({ id: 'test-user-id' }, 'test-secret-key-for-jwt', { expiresIn: '1h' });
+        const res = await request(app).get('/api/developer/keys').set('Authorization', `Bearer ${token}`);
+        expect(res.status).toBe(401);
+    });
+
+    // SEGURIDAD: la cabecera x-wallet-address NO autentica (sin firma, la direcciones son públicas): sólo vale un JWT firmado.
+    it('should NOT authenticate with a wallet address header alone', async () => {
         const res = await request(app)
             .get('/api/developer/keys')
             .set('x-wallet-address', '0x52Df82920CBAE522880dD7657e43d1A754eD044E');
-        // Should NOT be 401
-        expect(res.status).not.toBe(401);
+        expect(res.status).toBe(401);
     });
 
     it('should reject invalid wallet address format', async () => {
@@ -329,14 +336,19 @@ describe('Auth Middleware Integration', () => {
         expect(res.status).toBe(401);
     });
 
-    it('should accept expired JWT but fallback to wallet header', async () => {
+    it('should NOT fall back to the wallet header when the JWT is expired', async () => {
         const token = jwt.sign({ id: 'test-user' }, 'test-secret-key-for-jwt', { expiresIn: '-1s' });
         const res = await request(app)
             .get('/api/developer/keys')
             .set('Authorization', `Bearer ${token}`)
             .set('x-wallet-address', '0x52Df82920CBAE522880dD7657e43d1A754eD044E');
-        // JWT is expired but wallet address should work as fallback
-        expect(res.status).not.toBe(401);
+        expect(res.status).toBe(401);
+    });
+
+    it('should reject a temporary 2FA-progression token', async () => {
+        const token = jwt.sign({ id: 'test-user', isTemp: true }, 'test-secret-key-for-jwt', { expiresIn: '5m' });
+        const res = await request(app).get('/api/developer/keys').set('Authorization', `Bearer ${token}`);
+        expect(res.status).toBe(401);
     });
 
     it('should allow public access to usage-stats/:address', async () => {
@@ -351,5 +363,86 @@ describe('Auth Middleware Integration', () => {
             .get('/api/developer/keys')
             .set('Authorization', 'Bearer invalid.token.here');
         expect(res.status).toBe(401);
+    });
+});
+
+// La propiedad de las claves (IDOR), la creación con límite, la rotación y los webhooks se prueban contra Postgres real:
+// tests/integration/developer-console-pg.test.js. Aquí sólo lo que no necesita base de datos.
+
+describe('Permisos por sector (config/sectorPermissions.js)', () => {
+    const fs = require('fs');
+    const path = require('path');
+    const { SECTOR_PERMISSIONS, sectorValido, permisosNoPermitidos } = require('../config/sectorPermissions');
+
+    it('coincide con el mapa que rellena el formulario de la consola (frontend)', () => {
+        const fuente = fs.readFileSync(path.join(__dirname, '..', '..', 'frontend', 'src', 'components', 'developer-console', 'ApiKeyManagement.jsx'), 'utf8');
+        const literal = /const SECTOR_PERMISSIONS_MAP = (\{[\s\S]*?\n\});/.exec(fuente);
+        expect(literal).not.toBeNull();
+        // eslint-disable-next-line no-new-func
+        const delFrontend = new Function(`return (${literal[1]})`)();
+        expect(SECTOR_PERMISSIONS).toEqual(delFrontend);
+    });
+
+    it('sólo admite los sectores conocidos (y no los heredados de Object.prototype)', () => {
+        expect(sectorValido('ecommerce')).toBe(true);
+        expect(sectorValido('other')).toBe(true);
+        for (const malo of ['hacking', '', 'constructor', '__proto__', 'toString', undefined, null]) expect(sectorValido(malo)).toBe(false);
+    });
+
+    it('un permiso de otro sector, un permiso inventado o un valor que no es texto no pasan', () => {
+        expect(permisosNoPermitidos('ecommerce', ['marketplace:read', 'payments:swap'])).toEqual([]);
+        expect(permisosNoPermitidos('ecommerce', ['gov:vote:cast'])).toEqual(['gov:vote:cast']);
+        expect(permisosNoPermitidos('ecommerce', ['*', 42, null])).toEqual(['*', 42, null]);
+        expect(permisosNoPermitidos('other', ['marketplace:read'])).toEqual(['marketplace:read']);
+        expect(permisosNoPermitidos('ecommerce', 'marketplace:read')).toEqual([]); // no es lista: lo rechaza el controlador/modelo
+        expect(permisosNoPermitidos('ecommerce', [])).toEqual([]);
+    });
+});
+
+describe('Guardia de URL de webhooks (utils/webhookUrl.js)', () => {
+    const { validarUrlWebhook } = require('../utils/webhookUrl');
+
+    it('acepta una URL https pública', () => {
+        expect(validarUrlWebhook('https://hooks.cliente.com/bezhas')).toBeNull();
+        expect(validarUrlWebhook('https://api.cliente.com:8443/x?y=1')).toBeNull();
+    });
+
+    it.each([
+        'http://hooks.cliente.com/x',
+        'https://user:pass@hooks.cliente.com/x',
+        'https://localhost/x',
+        'https://servicio.internal/x',
+        'https://impresora.local/x',
+        'https://127.0.0.1/x',
+        'https://10.0.0.5/x',
+        'https://172.16.0.1/x',
+        'https://172.31.255.255/x',
+        'https://192.168.1.1/x',
+        'https://169.254.169.254/latest/meta-data/',
+        'https://100.64.0.1/x',
+        'https://0.0.0.0/x',
+        'https://[::1]/x',
+        'https://[fd00::1]/x',
+        'https://[fe80::1]/x',
+        'https://[::ffff:127.0.0.1]/x',
+        'https://2130706433/x',
+        'https://0x7f000001/x',
+        'ftp://hooks.cliente.com/x',
+        'javascript:alert(1)',
+        'no es una url',
+        '',
+        'https://' + 'a'.repeat(2100) + '.com',
+    ])('rechaza %s', (url) => {
+        expect(validarUrlWebhook(url)).toEqual(expect.any(String));
+    });
+
+    it('una IP pública (no privada) no se confunde con una interna', () => {
+        expect(validarUrlWebhook('https://8.8.8.8/x')).toBeNull();
+        expect(validarUrlWebhook('https://172.32.0.1/x')).toBeNull(); // fuera de 172.16/12
+        expect(validarUrlWebhook('https://11.0.0.1/x')).toBeNull();
+    });
+
+    it('no es una lista de tipos: valores que no son texto se rechazan', () => {
+        for (const v of [null, undefined, 42, {}, []]) expect(validarUrlWebhook(v)).toEqual(expect.any(String));
     });
 });

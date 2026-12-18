@@ -3,6 +3,15 @@ import { render, screen } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { BrowserRouter } from 'react-router-dom';
 
+// Sin red: las peticiones quedan pendientes, para que ninguna respuesta llegue
+// cuando el entorno de pruebas ya se ha desmontado.
+await vi.hoisted(async () => {
+    const { default: axios } = await import('axios');
+    const pendiente = () => new Promise(() => {});
+    axios.defaults.adapter = pendiente;
+    globalThis.fetch = pendiente;
+});
+
 // MOCKS GLOBALES
 vi.mock('wagmi', () => ({
     useAccount: () => ({ address: '0x123', isConnected: true }),

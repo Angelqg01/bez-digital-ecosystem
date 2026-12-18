@@ -114,7 +114,11 @@ function adminCookieOptions() {
     return {
         httpOnly: true,
         secure: process.env.NODE_ENV === 'production',
-        sameSite: 'lax',
+        // Strict (decisión de la propietaria, 2026-11-29): la cookie no viaja en
+        // ninguna petición que empiece en otra web, ni siquiera al seguir un
+        // enlace. Todos los accesos son POST desde el propio panel, así que el
+        // login no se ve afectado; *.bezhas.com sigue siendo el mismo sitio.
+        sameSite: 'strict',
         path: '/',
         domain: COOKIE_DOMAIN,
         maxAge: 2 * 60 * 60 * 1000, // 2h
@@ -655,8 +659,10 @@ router.post('/local-2fa/verify', adminRateLimit('2fa-verify', 8), [
 router.post('/logout', (req, res) => {
     // Mismo path y domain que al ponerla: si no coinciden, el navegador
     // ignora el borrado y la sesión sigue viva hasta que expire el JWT.
-    res.clearCookie('bezhas_admin_token', { path: '/', domain: COOKIE_DOMAIN });
+    const { maxAge, ...clearOpts } = adminCookieOptions();
+    res.clearCookie('bezhas_admin_token', clearOpts);
     res.json({ success: true });
 });
 
 module.exports = router;
+module.exports.adminCookieOptions = adminCookieOptions;

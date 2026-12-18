@@ -84,7 +84,12 @@ const {
 } = require('../services/costEstimate');
 const { DEPARTMENT_BY_ID } = require('./operant-services');
 const bezPayOrders = require('../services/bezPayOrders');
+const bezpayMcp = require('../services/bezpay/mcp');
 const rwaTokenization = require('../services/rwaTokenization');
+const rwaMarket = require('../services/rwaMarket');
+const rwaRent = require('../services/rwaRent');
+const bezSwap = require('../services/bezSwap');
+const labCertificates = require('../services/labCertificates');
 const erpConnections = require('../services/erpConnections');
 const { NOMBRES: TIPOS_ERP } = require('../services/erp/canonical');
 const killSwitch = require('../services/killSwitch');
@@ -446,6 +451,94 @@ const TOOLS = [
         },
     },
 
+    // ── BEZ-Pay para comercios (Stripe Connect, Fase 5) ─────────────────────
+    //
+    // La organización sale SIEMPRE de la api-key (services/bezpay/mcp.js), nunca
+    // de un argumento. Scopes propios: `bezpay.read` para leer y `bezpay.prepare`
+    // para preparar. Preparar no cobra ni devuelve: el enlace nace en borrador y
+    // la devolución espera a una persona. No hay herramienta que ejecute nada.
+    {
+        name: 'bezpay_get_payment_status',
+        planMinimo: 'creator_pro',
+        scope: 'bezpay.read',
+        nivelRiesgo: 0,
+        title: 'Estado de un pago de BEZ-Pay',
+        description: 'Estado de un pago de la organización de esta api-key (cobrado, pendiente, fallido, devuelto, en disputa…). '
+            + 'Un pago de otra organización es indistinguible de uno que no existe.',
+        inputSchema: { id: z.string().uuid().describe('id del pago de BEZ-Pay') },
+        handler: async ({ args, app }) => bezpayMcp.getPaymentStatus({ app, id: args.id }),
+    },
+    {
+        name: 'bezpay_list_transactions',
+        planMinimo: 'creator_pro',
+        scope: 'bezpay.read',
+        nivelRiesgo: 0,
+        title: 'Pagos de BEZ-Pay',
+        description: 'Pagos de la organización de esta api-key, del más reciente al más antiguo, con filtro opcional por estado.',
+        inputSchema: {
+            estado: z.enum(['created', 'requires_action', 'processing', 'authorized', 'succeeded', 'failed', 'cancelled', 'expired',
+                'partially_refunded', 'refunded', 'disputed', 'unknown']).optional().describe('Filtra por estado'),
+            limite: z.number().int().min(1).max(100).optional().describe('Máximo de pagos (25 por defecto)'),
+            cursor: z.string().max(200).optional().describe('siguienteCursor de la página anterior'),
+        },
+        handler: async ({ args, app }) => bezpayMcp.listTransactions({ app, ...args }),
+    },
+    {
+        name: 'bezpay_get_reconciliation_status',
+        planMinimo: 'creator_pro',
+        scope: 'bezpay.read',
+        nivelRiesgo: 0,
+        title: 'Conciliación de BEZ-Pay',
+        description: 'Alertas, últimas conciliaciones con Stripe y excepciones abiertas de la organización de esta api-key. '
+            + 'Sólo lectura: resolver una excepción lo hace una persona en el panel.',
+        handler: async ({ app }) => bezpayMcp.reconciliationStatus({ app }),
+    },
+    {
+        name: 'bezpay_list_settlements',
+        planMinimo: 'creator_pro',
+        scope: 'bezpay.read',
+        nivelRiesgo: 0,
+        title: 'Liquidaciones de BEZ-Pay',
+        description: 'Liquidaciones de Stripe al banco de la organización de esta api-key y si cuadran con sus movimientos.',
+        inputSchema: { limite: z.number().int().min(1).max(100).optional().describe('Máximo de liquidaciones (25 por defecto)') },
+        handler: async ({ args, app }) => bezpayMcp.listSettlements({ app, limite: args.limite }),
+    },
+    {
+        name: 'bezpay_draft_payment_link',
+        planMinimo: 'creator_pro',
+        scope: 'bezpay.prepare',
+        nivelRiesgo: 1,
+        title: 'Preparar un enlace de pago (borrador)',
+        description: 'Prepara un enlace de pago de BEZ-Pay por un importe fijo. Nace en BORRADOR: no admite pagos hasta que una '
+            + 'persona de la organización lo activa en el panel. Nunca inventes el importe, la moneda ni el concepto: pídeselos al usuario.',
+        inputSchema: {
+            importe_minor: z.number().int().min(50).max(99999999).describe('Importe en céntimos (2599 = 25,99)'),
+            moneda: z.enum(['EUR', 'USD', 'GBP', 'CHF', 'SEK', 'DKK', 'NOK', 'PLN']).describe('Moneda ISO 4217'),
+            descripcion: z.string().min(1).max(300).describe('Concepto que verá quien paga'),
+            referencia_pedido: z.string().max(120).optional().describe('Referencia interna del pedido'),
+            usos_maximos: z.number().int().min(1).max(100000).optional().describe('Veces que se puede pagar (sin límite si se omite)'),
+            caduca_en_horas: z.number().int().min(1).max(8760).optional().describe('Caducidad en horas'),
+        },
+        handler: async ({ args, app }) => bezpayMcp.createPaymentLinkDraft({ app, args }),
+    },
+    {
+        name: 'bezpay_prepare_refund',
+        planMinimo: 'creator_pro',
+        scope: 'bezpay.prepare',
+        nivelRiesgo: 1,
+        title: 'Solicitar una devolución',
+        description: 'Crea una SOLICITUD de devolución de un pago de BEZ-Pay. No devuelve nada: queda pendiente hasta que una '
+            + 'persona con rol financiero la apruebe en el panel, sea cual sea el importe. Pide al usuario el pago, el importe y el motivo.',
+        inputSchema: {
+            pago: z.string().uuid().describe('id del pago de BEZ-Pay'),
+            importe_minor: z.number().int().min(1).describe('Importe a devolver en céntimos'),
+            motivo: z.string().min(3).max(300).describe('Motivo, tal como lo da el usuario'),
+            clave_idempotencia: z.string().regex(/^[A-Za-z0-9_-]{8,80}$/)
+                .describe('Única por solicitud: repetir con la misma clave devuelve la misma solicitud, nunca otra'),
+        },
+        handler: async ({ args, app }) => bezpayMcp.prepareRefund({ app, args }),
+    },
+
     // ── Tokenización de activos ──────────────────────────────────────────────
     //
     // Devuelve dos transacciones SIN FIRMAR (aprobar la comisión y crear el
@@ -481,6 +574,209 @@ const TOOLS = [
             fracciones: args.fracciones, valoracionUsd: args.valoracion_usd,
             precioFraccionBez: args.precio_fraccion_bez, rendimientoAnualPct: args.rendimiento_anual_pct,
             cidDocumentacion: args.cid_documentacion, cidImagenes: args.cid_imagenes,
+        }),
+    },
+
+    // ── Activos tokenizados y venta primaria de fracciones ───────────────────
+    //
+    // Mismos servicios que /api/gateway/v1/rwa/* (routes/bez-markets.js). Lo de
+    // nivel 0 sólo lee datos públicos de un activo o de una oferta; lo que recibe
+    // wallets es nivel 1 y no consulta NADA sobre ellas: la compra no mira el KYC
+    // del comprador (lo hace el contrato), porque eso sería un dato sobre él.
+    // La transferencia simple de fracciones queda en la REST/SDK: el catálogo
+    // MCP no lleva nombres de movimiento (transfer, send…), ver su test.
+    {
+        name: 'bezhas_rwa_asset',
+        planMinimo: 'creator_pro',
+        scope: 'contracts',
+        nivelRiesgo: 0,
+        title: 'Ficha de un activo tokenizado',
+        description: 'Datos públicos de un activo del RWAFactory de BeZhas en Polygon: nombre, categoría, fracciones, '
+            + 'valoración, precio por fracción, rendimiento declarado, documentación (CID) y si exige KYC para comprar.',
+        inputSchema: {
+            fabrica: z.enum(Object.keys(rwaTokenization.FABRICAS)).optional().describe('activos (por defecto) o industrial'),
+            asset_id: z.number().int().positive().describe('assetId emitido por AssetTokenized'),
+        },
+        handler: async ({ args }) => rwaMarket.leerActivo({ fabrica: args.fabrica || 'activos', assetId: args.asset_id }),
+    },
+    {
+        name: 'bezhas_rwa_sale_listing',
+        planMinimo: 'creator_pro',
+        scope: 'contracts',
+        nivelRiesgo: 0,
+        title: 'Oferta de venta primaria',
+        description: 'Estado de una oferta de venta primaria de fracciones: activo, precio en BEZ, fracciones disponibles y si '
+            + 'sigue abierta. Si la venta primaria aún no está activa, lo dice.',
+        inputSchema: {
+            fabrica: z.enum(Object.keys(rwaTokenization.FABRICAS)).optional(),
+            listing_id: z.number().int().positive(),
+        },
+        handler: async ({ args }) => rwaMarket.leerOferta({ fabrica: args.fabrica || 'activos', listingId: args.listing_id }),
+    },
+    {
+        name: 'bezhas_rwa_sale_list_prepare',
+        planMinimo: 'creator_pro',
+        scope: 'contracts',
+        nivelRiesgo: 1,
+        recibeDestinatario: true,
+        title: 'Preparar la venta primaria de fracciones',
+        description: 'Para el creador de un activo: devuelve las dos transacciones sin firmar que abren su venta primaria en BEZ '
+            + '(autorizar al contrato de venta y publicar la oferta). Las fracciones no salen de su wallet hasta que alguien '
+            + 'compra. NO firma ni envía.',
+        inputSchema: {
+            fabrica: z.enum(Object.keys(rwaTokenization.FABRICAS)).optional(),
+            asset_id: z.number().int().positive(),
+            cantidad: z.number().int().positive().describe('Fracciones que se ponen a la venta'),
+            precio_fraccion_bez: z.string().regex(/^\d{1,12}(\.\d{1,18})?$/),
+            origen: z.string().regex(/^0x[a-fA-F0-9]{40}$/).describe('Wallet del creador del activo, que firma'),
+        },
+        handler: async ({ args }) => rwaMarket.prepararOferta({
+            fabrica: args.fabrica || 'activos', assetId: args.asset_id, cantidad: args.cantidad,
+            precioFraccionBez: args.precio_fraccion_bez, vendedor: args.origen,
+        }),
+    },
+    {
+        name: 'bezhas_rwa_sale_buy_prepare',
+        planMinimo: 'creator_pro',
+        scope: 'contracts',
+        nivelRiesgo: 1,
+        recibeDestinatario: true,
+        title: 'Preparar la compra de fracciones',
+        description: 'Devuelve las dos transacciones sin firmar para comprar fracciones de una oferta de venta primaria pagando '
+            + 'en BEZ: el BEZ va al emisor y las fracciones a la wallet compradora en la misma transacción. NO firma ni envía. '
+            + 'Inmuebles, hoteles, barcos y helicópteros exigen KYC verificado; si falta, la compra revierte.',
+        inputSchema: {
+            fabrica: z.enum(Object.keys(rwaTokenization.FABRICAS)).optional(),
+            listing_id: z.number().int().positive(),
+            cantidad: z.number().int().positive(),
+            destino: z.string().regex(/^0x[a-fA-F0-9]{40}$/).describe('Wallet compradora, que firma y recibe las fracciones'),
+        },
+        handler: async ({ args }) => rwaMarket.prepararCompra({
+            fabrica: args.fabrica || 'activos', listingId: args.listing_id, cantidad: args.cantidad,
+            comprador: args.destino, comprobarKyc: false,
+        }),
+    },
+
+    // ── Reparto de rentas de un activo RWA ───────────────────────────────────
+    //
+    // Mismos servicios que /api/gateway/v1/rwa/rent/* (routes/bez-markets.js). Igual
+    // que en la compra, el cobro por MCP no consulta el KYC de la wallet (dato
+    // sobre ella): lo comprueba el contrato. Los nombres evitan los verbos de
+    // movimiento que el catálogo MCP no admite.
+    {
+        name: 'bezhas_rwa_rent_distribution',
+        planMinimo: 'creator_pro',
+        scope: 'contracts',
+        nivelRiesgo: 0,
+        title: 'Estado de un reparto de rentas',
+        description: 'Datos públicos de un reparto de rentas de un activo RWA: token, importe, cuánto queda sin reclamar, '
+            + 'bloque de corte, plazo y justificante (CID). Si el reparto de rentas aún no está activo, lo dice.',
+        inputSchema: {
+            fabrica: z.enum(Object.keys(rwaTokenization.FABRICAS)).optional(),
+            distribution_id: z.number().int().positive(),
+        },
+        handler: async ({ args }) => rwaRent.leerReparto({
+            fabrica: args.fabrica || 'activos', distributionId: args.distribution_id,
+        }),
+    },
+    {
+        name: 'bezhas_rwa_rent_distributions',
+        planMinimo: 'creator_pro',
+        scope: 'contracts',
+        nivelRiesgo: 0,
+        title: 'Repartos de rentas de un activo',
+        description: 'Los repartos de rentas de un activo RWA, del más reciente al más antiguo (hasta 50), con el mismo detalle '
+            + 'público que bezhas_rwa_rent_distribution. No consulta nada sobre ninguna wallet.',
+        inputSchema: {
+            fabrica: z.enum(Object.keys(rwaTokenization.FABRICAS)).optional(),
+            asset_id: z.number().int().positive(),
+        },
+        handler: async ({ args }) => rwaRent.listarRepartos({ fabrica: args.fabrica || 'activos', assetId: args.asset_id }),
+    },
+    {
+        name: 'bezhas_rwa_rent_distribute_prepare',
+        planMinimo: 'creator_pro',
+        scope: 'contracts',
+        nivelRiesgo: 1,
+        recibeDestinatario: true,
+        title: 'Preparar un reparto de rentas',
+        description: 'Para el creador de un activo: calcula desde Polygon quién tenía fracciones en el bloque de corte y devuelve '
+            + 'las dos transacciones sin firmar que depositan las rentas (BEZ o USDC) y publican la raíz con la que cobrarán '
+            + 'los titulares, más el justificante con la lista completa. Las fracciones que conserva el emisor no cobran. '
+            + 'NO firma ni envía.',
+        inputSchema: {
+            fabrica: z.enum(Object.keys(rwaTokenization.FABRICAS)).optional(),
+            asset_id: z.number().int().positive(),
+            token: z.enum(Object.keys(rwaRent.TOKENS)).optional().describe('usdc (por defecto) o bez'),
+            importe: z.string().regex(/^\d{1,15}(\.\d{1,18})?$/).describe('Importe a repartir, decimal con punto'),
+            plazo_dias: z.number().int().min(31).max(365).optional().describe('Días para reclamar (90 por defecto)'),
+            detalles_cid: z.string().max(100).optional().describe('CID de IPFS del justificante'),
+            origen: z.string().regex(/^0x[a-fA-F0-9]{40}$/).describe('Wallet del creador del activo, que firma'),
+        },
+        handler: async ({ args }) => rwaRent.prepararReparto({
+            fabrica: args.fabrica || 'activos', assetId: args.asset_id, emisor: args.origen,
+            token: args.token, importe: args.importe, plazoDias: args.plazo_dias, detallesCID: args.detalles_cid,
+        }),
+    },
+    {
+        name: 'bezhas_rwa_rent_claim_prepare',
+        planMinimo: 'creator_pro',
+        scope: 'contracts',
+        nivelRiesgo: 1,
+        recibeDestinatario: true,
+        title: 'Preparar el cobro de rentas de un titular',
+        description: 'Para un titular de fracciones: recalcula el reparto desde Polygon, comprueba que coincide con la raíz '
+            + 'publicada y devuelve la transacción sin firmar que cobra su parte. El dinero va siempre a esa wallet. '
+            + 'En inmuebles, hoteles, barcos y helicópteros el contrato exige KYC verificado. NO firma ni envía.',
+        inputSchema: {
+            fabrica: z.enum(Object.keys(rwaTokenization.FABRICAS)).optional(),
+            distribution_id: z.number().int().positive(),
+            destino: z.string().regex(/^0x[a-fA-F0-9]{40}$/).describe('Wallet titular, que cobra'),
+        },
+        handler: async ({ args }) => rwaRent.prepararReclamo({
+            fabrica: args.fabrica || 'activos', distributionId: args.distribution_id,
+            cuenta: args.destino, comprobarKyc: false,
+        }),
+    },
+
+    // ── Mercado de BEZ (swap no custodio) ────────────────────────────────────
+    //
+    // Compra y venta de BEZ contra un pool de DEX, firmadas por el cliente. Hoy
+    // BEZ no tiene pool: responden DEX_NOT_CONFIGURED hasta que se configure
+    // BEZ_DEX_ROUTER. Comprar BEZ a BeZhas es bezhas_checkout_prepare.
+    {
+        name: 'bezhas_bez_swap_quote',
+        planMinimo: 'creator_pro',
+        scope: 'contracts',
+        nivelRiesgo: 0,
+        title: 'Cotizar compra o venta de BEZ en el DEX',
+        description: 'Cuánto recibirías al comprar BEZ (pagando con la moneda de cotización, USDC por defecto) o al vender BEZ '
+            + 'en el pool del DEX configurado. Si BEZ aún no tiene mercado, lo dice y remite a BEZ-Pay para comprar.',
+        inputSchema: {
+            lado: z.enum(['compra', 'venta']),
+            importe: z.string().regex(/^\d{1,15}(\.\d{1,18})?$/).describe('Lo que entregas: USDC si compras, BEZ si vendes'),
+        },
+        handler: async ({ args }) => bezSwap.cotizar({ lado: args.lado, importe: args.importe }),
+    },
+    {
+        name: 'bezhas_bez_swap_prepare',
+        planMinimo: 'creator_pro',
+        scope: 'contracts',
+        nivelRiesgo: 1,
+        recibeDestinatario: true,
+        title: 'Preparar compra o venta de BEZ en el DEX',
+        description: 'Devuelve las dos transacciones sin firmar (autorizar y cambiar) para comprar o vender BEZ en el pool del '
+            + 'DEX, con un mínimo a recibir según el deslizamiento. NO firma ni mueve fondos: el cliente firma y el cambio ocurre '
+            + 'entre su wallet y el pool. Nunca inventes la wallet ni el importe.',
+        inputSchema: {
+            lado: z.enum(['compra', 'venta']),
+            importe: z.string().regex(/^\d{1,15}(\.\d{1,18})?$/),
+            destino: z.string().regex(/^0x[a-fA-F0-9]{40}$/).describe('Wallet que firma y recibe el resultado del cambio'),
+            deslizamiento_bps: z.number().int().min(1).max(500).optional().describe('Máximo aceptado, en puntos básicos (100 = 1 %)'),
+        },
+        handler: async ({ args }) => bezSwap.prepararSwap({
+            lado: args.lado, importe: args.importe, wallet: args.destino,
+            deslizamientoBps: args.deslizamiento_bps ?? 100,
         }),
     },
 
@@ -545,6 +841,55 @@ const TOOLS = [
             if (doc === null) throw new ErpNoEncontrado('Documento no encontrado.');
             return { documento: doc };
         },
+    },
+    // ── Certificados de análisis de lote (BeZhas no recibe el fichero) ───────
+    {
+        name: 'bezhas_certificate_message',
+        planMinimo: 'business',
+        scope: 'contracts',
+        nivelRiesgo: 0,
+        title: 'Texto que debe firmar el laboratorio',
+        description: 'Devuelve el texto exacto que el laboratorio firma con su wallet (personal_sign) para un certificado de '
+            + 'análisis. No firma ni registra nada. La huella sha256 se calcula en el equipo del usuario: nunca la inventes.',
+        inputSchema: {
+            sha256: z.string().regex(/^(0x)?[0-9a-fA-F]{64}$/).describe('sha256 del fichero del certificado'),
+            producto: z.string().min(1).max(120).describe('Nombre del producto'),
+            lote: z.string().min(1).max(120).describe('Número de lote'),
+        },
+        handler: async ({ args }) => ({ mensaje: labCertificates.mensaje(args) }),
+    },
+    {
+        name: 'bezhas_certificate_register',
+        planMinimo: 'business',
+        scope: 'contracts',
+        nivelRiesgo: 1,
+        title: 'Registrar un certificado de análisis firmado',
+        description: 'Registra la huella de un certificado de análisis ya firmado por el laboratorio para anclarla en Polygon. '
+            + 'El registro no se puede borrar de la cadena una vez anclado. No incluyas datos personales en producto ni lote. '
+            + 'No certifica que el análisis sea correcto.',
+        inputSchema: {
+            sha256: z.string().regex(/^(0x)?[0-9a-fA-F]{64}$/).describe('sha256 del fichero del certificado'),
+            producto: z.string().min(1).max(120).describe('Nombre del producto'),
+            lote: z.string().min(1).max(120).describe('Número de lote'),
+            laboratorio: z.string().regex(/^0x[0-9a-fA-F]{40}$/).describe('Dirección de la wallet del laboratorio'),
+            firma: z.string().regex(/^0x[0-9a-fA-F]{130}$/).describe('Firma del laboratorio sobre el texto de bezhas_certificate_message'),
+        },
+        handler: async ({ args, app }) => labCertificates.registrar(app.id, args),
+    },
+    {
+        name: 'bezhas_certificate_verify',
+        planMinimo: 'creator_pro',
+        scope: 'token',
+        nivelRiesgo: 0,
+        title: 'Verificar un certificado de análisis',
+        description: 'Comprueba si un fichero de certificado está registrado, quién lo firmó y si está anclado en Polygon. '
+            + 'No dice que el producto sea seguro ni que el laboratorio esté acreditado.',
+        inputSchema: {
+            sha256: z.string().regex(/^(0x)?[0-9a-fA-F]{64}$/).describe('sha256 del fichero recibido'),
+            laboratorio: z.string().regex(/^0x[0-9a-fA-F]{40}$/).optional()
+                .describe('Dirección publicada por el laboratorio; filtra por ese firmante'),
+        },
+        handler: async ({ args }) => labCertificates.verificar(args),
     },
 ];
 

@@ -5,10 +5,17 @@
  * payment events are enqueued in payment_webhook_deliveries and a dispatcher
  * loop POSTs them signed with:
  *
- *     X-BeZhas-Signature: sha256=<hex(hmacSha256(secret, rawBody))>
+ *     X-BeZhas-Timestamp:    <segundos unix del envío>
+ *     X-BeZhas-Signature-V2: v1=<hex(hmacSha256(secret, `${timestamp}.${rawBody}`))>
+ *     X-BeZhas-Signature:    sha256=<hex(hmacSha256(secret, rawBody))>   (heredada)
  *
- * — exactly the format @bezhas/connect `webhooks.verify` checks, so an
- * integrator's endpoint verifies deliveries with the SDK out of the box.
+ * La V2 firma también la hora: una entrega capturada no se puede reenviar pasada
+ * la tolerancia (verifySignature, 5 min por defecto). La heredada se mantiene
+ * para no romper a quien ya verifica con @bezhas/connect; retirarla cuando el SDK
+ * verifique la V2.
+ *
+ * La URL es del cliente: el envío va por utils/safeFetch (sólo https y sólo
+ * IPs públicas, comprobadas al conectar), nunca por fetch directo.
  *
  * Retry policy: exponential backoff (BASE_BACKOFF_MS × 2^attempts, capped),
  * up to max_attempts, then the delivery is parked as 'dead' (dead-letter) and
@@ -16,6 +23,7 @@
  */
 const crypto = require('crypto');
 const { query } = require('../db/pool');
+const { safeFetch } = require('../utils/safeFetch');
 const logger = require('pino')({ level: 'info', name: 'payment-webhooks' });
 
 const BASE_BACKOFF_MS = parseInt(process.env.WEBHOOK_BACKOFF_BASE_MS || '30000', 10);   // 30s
@@ -27,9 +35,39 @@ function sign(secret, rawBody) {
     return `sha256=${crypto.createHmac('sha256', secret).update(rawBody).digest('hex')}`;
 }
 
+/** Firma V2: cubre la marca de tiempo y el cuerpo exacto. */
+function signV2(secret, timestamp, rawBody) {
+    return `v1=${crypto.createHmac('sha256', secret).update(`${timestamp}.${rawBody}`).digest('hex')}`;
+}
+
+/**
+ * Verificación de la firma V2 (para quien recibe; también la usa la documentación).
+ * Rechaza marcas de tiempo fuera de la tolerancia en cualquier sentido y compara en
+ * tiempo constante. Devuelve { ok, reason }.
+ */
+function verifySignature({ secret, rawBody, timestamp, signature, toleranceSec = 300, nowSec = Math.floor(Date.now() / 1000) }) {
+    if (!secret || typeof rawBody !== 'string') return { ok: false, reason: 'entrada_incompleta' };
+    if (!/^\d{1,12}$/.test(String(timestamp || ''))) return { ok: false, reason: 'timestamp_invalido' };
+    if (Math.abs(nowSec - Number(timestamp)) > toleranceSec) return { ok: false, reason: 'fuera_de_tolerancia' };
+    const esperada = Buffer.from(signV2(secret, String(timestamp), rawBody));
+    const recibida = Buffer.from(String(signature || ''));
+    const ok = esperada.length === recibida.length && crypto.timingSafeEqual(esperada, recibida);
+    return ok ? { ok: true } : { ok: false, reason: 'firma_no_valida' };
+}
+
 /** Backoff for the NEXT attempt after `attempts` tries (capped exponential). */
 function backoffMs(attempts) {
     return Math.min(BASE_BACKOFF_MS * 2 ** attempts, MAX_BACKOFF_MS);
+}
+
+/**
+ * ¿Está suscrito un webhook a este evento? Vale el nombre exacto, «*» o un prefijo con
+ * comodín como «bezpay.*» (todos los eventos de BEZ-Pay) o «bezpay.payment.*».
+ */
+function matchesEvent(events, eventName) {
+    const list = Array.isArray(events) ? events : [];
+    return list.some((e) => e === eventName || e === '*'
+        || (typeof e === 'string' && e.endsWith('.*') && eventName.startsWith(e.slice(0, -1))));
 }
 
 /**
@@ -42,10 +80,7 @@ async function emit(appId, eventName, data) {
          WHERE app_id = $1 AND is_active = TRUE`,
         [appId]
     );
-    const subscribed = hooks.filter((h) => {
-        const events = Array.isArray(h.events) ? h.events : [];
-        return events.includes(eventName) || events.includes('*');
-    });
+    const subscribed = hooks.filter((h) => matchesEvent(h.events, eventName));
     if (subscribed.length === 0) return 0;
 
     const payload = {
@@ -68,8 +103,9 @@ async function emit(appId, eventName, data) {
  * Attempt one delivery. Exported for tests; processQueue drives it.
  * @returns {'delivered'|'retry'|'dead'}
  */
-async function attemptDelivery(delivery, hook, fetchImpl = fetch) {
+async function attemptDelivery(delivery, hook, fetchImpl = safeFetch) {
     const rawBody = JSON.stringify({ ...delivery.payload, deliveryId: delivery.id });
+    const timestamp = String(Math.floor(Date.now() / 1000));
     let httpStatus = null;
     let error = null;
     try {
@@ -78,11 +114,14 @@ async function attemptDelivery(delivery, hook, fetchImpl = fetch) {
             headers: {
                 'Content-Type': 'application/json',
                 'X-BeZhas-Signature': sign(hook.secret, rawBody),
+                'X-BeZhas-Timestamp': timestamp,
+                'X-BeZhas-Signature-V2': signV2(hook.secret, timestamp, rawBody),
                 'X-BeZhas-Event': delivery.event_name,
                 'X-BeZhas-Delivery': String(delivery.id),
             },
             body: rawBody,
             signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+            timeoutMs: REQUEST_TIMEOUT_MS,
         });
         httpStatus = res.status;
         if (res.ok) {
@@ -115,7 +154,7 @@ async function attemptDelivery(delivery, hook, fetchImpl = fetch) {
 }
 
 /** Process due deliveries once. Returns per-status counters (for tests/metrics). */
-async function processQueue(fetchImpl = fetch) {
+async function processQueue(fetchImpl = safeFetch) {
     const { rows } = await query(
         `SELECT d.id, d.webhook_id, d.event_name, d.payload, d.attempts, d.max_attempts,
                 w.url, w.secret
@@ -156,11 +195,14 @@ function generateSecret() {
 
 module.exports = {
     emit,
+    matchesEvent,
     processQueue,
     attemptDelivery,
     startDispatcher,
     stopDispatcher,
     generateSecret,
     sign,
+    signV2,
+    verifySignature,
     backoffMs,
 };

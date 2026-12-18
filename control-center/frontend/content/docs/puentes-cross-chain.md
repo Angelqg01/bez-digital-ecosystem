@@ -1,56 +1,38 @@
 # Puentes cross-chain
 
-BEZ es el token nativo y de gas en la L2 y existe como ERC-20 en Polygon. BNB Chain se conectará mediante un bridge (próximamente): BEZ no está desplegado de forma nativa en BNB Chain. Los puentes mantienen la coherencia entre redes.
+**Hoy no hay ningún puente activo.** BEZ-Coin es un ERC-20 que opera solo en Polygon (chainId 137), en
+`0xEcBa873B534C54DE2B62acDE232ADCa4369f11A8`. No existe BEZ en BNB Chain, Ethereum ni otras redes, y la red
+BeZhas (2708) no tiene uso en producción.
 
-## Contratos de puente
+## Política
 
-| Contrato | Función |
+Por defecto no hay puente. Una ruta entre redes solo se abre si cumple las cinco condiciones de la política
+de puentes (ADR-005):
+
+| Condición | Qué exige |
 | --- | --- |
-| `BeZhasBridgeL2` | Puente entre la L2 y la L1 de anclaje |
-| `BEZPolygonBridge` | Puente BeZhas ↔ Polygon |
-| `WrappedBEZ` | Representación envuelta de BEZ en redes destino |
-| `L1_Ethereum_Bridge` | Entrada/salida hacia Ethereum |
+| Caso de negocio | Un cliente o un requisito regulatorio que no pueda resolverse en Polygon, aprobado por escrito |
+| Modelo de confianza | Quién puede acuñar o liberar en destino: canónico, validadores con umbral ≥ 2, optimista o ZK, con auditoría externa |
+| Límites | Máximo por transferencia y por 24 horas |
+| Pausa | Un guardián que pueda pausar en 60 minutos o menos |
+| Salida | Procedimiento y plazo para recuperar los fondos si el puente se cierra |
 
-## Rutas disponibles
+## Qué responde la API
 
-| Origen | Destino | Uso típico |
-| --- | --- | --- |
-| BeZhas L2 | Polygon | Salida a liquidez DeFi |
-| BeZhas L2 | BNB Chain | Acceso a mercados de BNB (próximamente, pendiente del bridge) |
-| Polygon | BeZhas L2 | Entrada de capital operativo |
-| BeZhas L2 | Ethereum | Anclaje y liquidación institucional |
+Mientras no haya una ruta aprobada, `POST /api/gateway/v1/bridge/initiate` y `GET /api/gateway/v1/bridge/fees`
+responden **409** con `code: "BRIDGE_NO_APROBADO"`. No se registra ninguna operación ni se inventa una tarifa.
 
-## Iniciar un bridge por API
-
-```bash
-curl -X POST https://api.bezhas.com/api/gateway/v1/bridge/initiate \
-  -H "Authorization: Bearer $JWT" \
-  -H "X-API-Key: $BEZHAS_API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{
-        "fromChainId": 2708,
-        "toChainId": 137,
-        "amount": "1000000000000000000000",
-        "recipient": "0xDestino"
-      }'
+```json
+{ "error": "No hay ningún puente aprobado para esa ruta. BEZ opera solo en Polygon (137).", "code": "BRIDGE_NO_APROBADO" }
 ```
 
-Requiere scope `bridge:write`.
+Cuando exista una ruta aprobada, la API rechazará con **422** las transferencias que superen sus límites
+(`BRIDGE_LIMITE_TRANSFERENCIA`, `BRIDGE_LIMITE_DIARIO`), y solo podrás consultar el estado de tus propios traspasos.
 
-## Cómo funciona por debajo
+## Contratos de puente en el repositorio
 
-El mecanismo es **bloqueo y acuñación**, no transferencia directa: no existe una transacción que cruce cadenas.
-
-```
-1. Origen  : los tokens se bloquean o recolectan (rol BRIDGE_ROLE)
-2. Relay   : se observa el evento y se valida
-3. Destino : se acuña o libera el equivalente
-4. Cierre  : se confirma en ambos lados
-```
-
-### Detalle crítico para contabilidad
-
-`bridgeBurn()` en `BEZCoinV2` **no destruye tokens**: los transfiere a `treasuryWallet`. Por tanto, la reserva del puente debe cuadrar **con el saldo recolectado en tesorería**, no con una reducción de `totalSupply()`. Si tu conciliación asume una quema real, los números no cuadrarán. Ver [BEZ-Coin](/docs/bez-coin).
+`BeZhasBridgeL2`, `BEZPolygonBridge`, `WrappedBEZ` y `BeZhasL1Bridge` existen como código, pero **no están
+desplegados en Polygon ni en ninguna red de producción** y no se han auditado. No los integres.
 
 ## Antes de puentear
 

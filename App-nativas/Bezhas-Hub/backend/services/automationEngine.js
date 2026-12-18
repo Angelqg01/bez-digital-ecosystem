@@ -3,6 +3,8 @@ const { v4: uuidv4 } = require('uuid');
 
 const MCP_BASE = process.env.MCP_SERVER_URL || 'http://localhost:8080';
 const { mcpAuthHeaders } = require('../utils/mcpAuthHeaders');
+const { opcionesSeguras } = require('../utils/peticionSegura');
+const { evaluarCondicion } = require('../utils/condicion');
 
 /**
  * MCP Tool endpoints map
@@ -94,22 +96,13 @@ async function executeWorkflow(workflow, onStepComplete) {
                 },
             };
 
-            // Check condition (optional JS expression)
-            if (step.condition) {
-                try {
-                    const condFn = new Function('input', 'previous', `return ${step.condition}`);
-                    const shouldRun = condFn(mergedParams, previousOutput);
-                    if (!shouldRun) {
-                        stepResult.status = 'skipped';
-                        stepResult.finishedAt = new Date();
-                        runLog.stepResults.push(stepResult);
-                        if (onStepComplete) onStepComplete(stepResult);
-                        continue;
-                    }
-                } catch (condErr) {
-                    // If condition fails, run anyway
-                    console.warn(`⚠️ Condition eval failed for step ${i}: ${condErr.message}`);
-                }
+            // Condición opcional. Si no es admisible, el paso falla en vez de ejecutarse.
+            if (step.condition && !evaluarCondicion(step.condition, mergedParams, previousOutput)) {
+                stepResult.status = 'skipped';
+                stepResult.finishedAt = new Date();
+                runLog.stepResults.push(stepResult);
+                if (onStepComplete) onStepComplete(stepResult);
+                continue;
             }
 
             stepResult.input = mergedParams;
@@ -174,7 +167,7 @@ async function executeEmail(params) {
 async function executeHttp(params) {
     const { url, method = 'GET', headers = {}, data } = params;
     if (!url) throw new Error('HTTP request requires "url"');
-    const res = await axios({ url, method, headers, data, timeout: 15000 });
+    const res = await axios({ url, method, headers, data, timeout: 15000, ...opcionesSeguras(url) });
     return { status: res.status, data: res.data };
 }
 

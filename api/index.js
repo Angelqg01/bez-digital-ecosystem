@@ -78,6 +78,8 @@ const qrRoutes = require('./routes/qr');
 const documentRoutes = require('./routes/documents');
 const channelRoutes = require('./routes/channels');
 const gatewayRoutes = require('./routes/gateway');
+const bezMarketsRoutes = require('./routes/bez-markets');
+const marketplaceRoutes = require('./routes/marketplace');
 const cargoLinkRoutes = require('./routes/cargolink');
 const openclawRoutes = require('./routes/openclaw');
 const monitorRoutes = require('./routes/monitor');
@@ -94,6 +96,7 @@ const gasTankRoutes = require('./routes/gas-tank');
 const gasTankRpcRoutes = require('./routes/gas-tank-rpc');
 const aiWorkspaceRoutes = require('./routes/ai-workspace');
 const adminConfigRoutes = require('./routes/admin-config');
+const adminHotWalletRoutes = require('./routes/admin-hot-wallet');
 const adminGovernanceRoutes = require('./routes/admin-governance');
 const adminOperantRoutes = require('./routes/admin-operant');   // ← pestaña OPERANT del panel SuperAdmin (solo lectura)
 const adminConsoleRoutes = require('./routes/admin-console');   // ← API única del propietario + gas subvencionado
@@ -101,6 +104,7 @@ const mcpGatewayRoutes = require('./routes/mcp-gateway');
 const mcpPublicRoutes = require('./routes/mcp-public');
 const { txRouter, securityRouter } = require('./routes/tx-security'); // ← operaciones con fondos + kill switch   // ← MCP de alta asistida (auth opcional)
 const webhookRoutes = require('./routes/webhooks');
+const kycWebhookRoutes = require('./routes/kycWebhooks');
 const energyRoutes = require('./routes/energy');          // ← VPP Energy Layer
 const mtfcRoutes = require('./routes/mtfc');
 const operantRoutes = require('./routes/operant');   // ← OPERANT (gestión empresarial autónoma)
@@ -171,6 +175,11 @@ app.use(helmet({
 // Chat público de la web y las SubApps: lleva su propio CORS abierto y por eso va
 // ANTES del CORS global, que cortaría el preflight de los orígenes *.run.app.
 app.use('/api/public-chat', require('./routes/public-chat'));
+// Checkout del proveedor demo de BEZ-Pay: sólo en local (BEZPAY_DEMO_ENABLED, nunca en Cloud Run). Va antes de
+// CORS porque es una página propia con un <form>: el navegador envía el POST con Origin: null (referrer no-referrer).
+if (require('./services/bezpay/adapters/demo').isDemoEnabled()) {
+  app.use('/api/bezpay/demo', require('./routes/bezpay-demo'));
+}
 
 // ── CORS: quién puede llamar a esta API desde un navegador ──
 // La lógica vive en config/cors.js para poder testearla sin arrancar la app.
@@ -231,6 +240,8 @@ app.use('/api/energy/demand-response', scadaLimiter);
 //  CRÍTICO: webhooks de Stripe requieren raw body → montar ANTES de express.json()
 // ═══════════════════════════════════════════════════════════════════════════════
 
+app.use('/api/webhooks/kyc', kycWebhookRoutes);   // raw body — firma de Didit sobre el cuerpo exacto
+app.use('/api/webhooks/bezpay', require('./routes/bezpay-webhooks')); // raw body — BEZ-Pay comercios (Stripe Connect)
 app.use('/api/webhooks', webhookRoutes);          // raw body — DEBE ir antes de express.json()
 
 // MCP de alta asistida — DEBE ir antes de express.json() por la misma razón que
@@ -380,6 +391,8 @@ app.get('/api/health', async (_req, res) => {
 app.use('/api/auth', authRoutes);
 // Compra de BEZ con tarjeta desde el chat: sesión de Stripe con la wallet de la cuenta (el webhook retiene y entrega).
 app.use('/api/checkout', require('./routes/chat-checkout'));
+// Saldo prepago de la API (plan Starter): consulta y recarga desde el panel.
+app.use('/api/credits', require('./routes/api-credits'));
 app.use('/api/billing', require('./routes/plan-checkout'));
 app.use('/api/user', userRoutes);
 app.use('/api/identity', identityRoutes);
@@ -387,12 +400,20 @@ app.use('/api/organizations', organizationsRoutes);
 app.use('/api/organizations', organizationTechRoutes);
 app.use('/api/organizations', organizationBillingRoutes);
 app.use('/api/organizations', gasTankRoutes);
+app.use('/api/organizations', require('./routes/bezpay')); // BEZ-Pay para comercios
+app.use('/api/bezpay/public', require('./routes/bezpay-public')); // enlaces de pago de BEZ-Pay (público, por token)
 app.use('/api/rpc/paymaster', gasTankRpcRoutes);
 app.use('/api/ai-workspace/public', aiWorkspaceRoutes.publicRouter); // una pregunta gratis sin sesión
 app.use('/api/ai-workspace', aiWorkspaceRoutes);   // chat de la plataforma con RAG (sesión obligatoria)
 app.use('/api/nft-assets', require('./routes/nft-assets')); // subida de archivos para NFT: plan suscrito, sin ejecutables, sin lectura
 app.use('/api/admin-auth', adminAuthRoutes);
 app.use('/api/admin-config', adminConfigRoutes);
+// Hot Wallet de BeZhas (sólo SuperAdmin): interfaz sobre el orquestador de tesorería.
+app.use('/api/admin-hot-wallet', adminHotWalletRoutes);
+// BEZEmissionController: estado, guardián (KMS) y calldata para el Safe (sólo SuperAdmin).
+app.use('/api/admin-emission', require('./routes/admin-emission'));
+// Estado público de la emisión de BEZ (lo lee OPERANT).
+app.use('/api/emission', require('./routes/emission'));
 app.use('/api/admin/governance', adminGovernanceRoutes);
 app.use('/api/admin/console', adminConsoleRoutes);
 app.use('/api/admin/operant', adminOperantRoutes);
@@ -464,6 +485,13 @@ app.use('/api/qr', qrRoutes);
 // aislado). Antes que el Gateway general para que /tx no caiga en sus rutas.
 app.use('/api/gateway/v1/tx', txRouter);
 app.use('/api/security', securityRouter);
+// API Marketplace (docs/API_MARKETPLACE_DISENO.md): antes de bez-markets y del
+// gateway general. Ambos llevan router.use() globales (medición, auth) que
+// atenderían también /marketplace/*, incluido /marketplace/admin, que va con
+// sesión SuperAdmin y no con api-key.
+app.use('/api/gateway/v1/marketplace', marketplaceRoutes);
+// Tokenización RWA, fracciones y swap de BEZ: sólo transacciones sin firmar.
+app.use('/api/gateway/v1', bezMarketsRoutes);
 app.use('/api/gateway/v1', gatewayRoutes);
 // MCP de cara al cliente. Misma autenticación por api-key y mismos scopes que
 // el Gateway REST, en el mismo proceso: un servicio aparte obligaría a
@@ -485,9 +513,14 @@ const oauthRoutes = require('./routes/oauth');
 app.use('/', oauthRoutes.wellKnown); // /.well-known/oauth-authorization-server, /jwks.json, ...
 app.use('/oauth', oauthRoutes.router);
 
+app.use('/api/public/erp-anchor', require('./routes/erp-anchor-public')); // verificación sin datos
+app.use('/api', require('./routes/openapi'));   // GET /api/openapi.json, generado del catálogo MCP
 app.use('/api/erp', require('./routes/erp'));   // conexiones gestionadas con el ERP del cliente
 app.use('/c', require('./routes/checkout')); // hosted checkout (pay.bezhas.com/c/<token>)
+app.use('/c', require('./routes/bezpay-link-page')); // enlaces de pago de BEZ-Pay (pay.bezhas.com/c/bzl_<token>)
 app.use('/o', require('./routes/onboarding-pages')); // alta guiada (onb.bezhas.com/o/<token>)
+app.use('/api/onboarding/guided', require('./routes/onboarding-guided')); // cuestionario del chat → alta segura
+app.use('/api/funnel', require('./routes/funnel-events')); // eventos anónimos del embudo del chat
 app.use('/api/cargolink', cargoLinkRoutes);
 
 // ── Enterprise lookup (interno — Edge Nodes / Nodos Empresariales) ────────────
@@ -555,19 +588,23 @@ app.use((_req, res) => {
  */
 // eslint-disable-next-line no-unused-vars
 app.use((err, req, res, next) => {
-  gcpLogger.error('[GLOBAL_ERROR]', {
+  // Un 4xx es culpa del cliente (origen CORS no permitido, JSON mal formado, cuerpo demasiado grande):
+  // se registra como aviso y sin traza. Solo lo que acaba en 5xx es un error nuestro.
+  const status = Number.isInteger(err.status) && err.status >= 400 && err.status < 600 ? err.status : 500;
+  const clientError = status < 500;
+  gcpLogger[clientError ? 'warning' : 'error']('[GLOBAL_ERROR]', {
     message: err.message,
-    stack: IS_PROD ? undefined : err.stack,
+    stack: IS_PROD || clientError ? undefined : err.stack,
     requestId: req.id,
     method: req.method,
     url: req.originalUrl,
   });
 
-  // No filtrar el mensaje en desarrollo para facilitar debugging
-  res.status(err.status || 500).json({
-    error: 'Internal server error',
-    code: err.code || 'INTERNAL_ERROR',
-    message: !IS_PROD ? err.message : 'Something went wrong',
+  // No filtrar el mensaje de un 5xx en producción; el de un 4xx es seguro y ayuda al cliente.
+  res.status(status).json({
+    error: clientError ? 'Request rejected' : 'Internal server error',
+    code: err.code && typeof err.code === 'string' ? err.code : clientError ? 'BAD_REQUEST' : 'INTERNAL_ERROR',
+    message: !IS_PROD || clientError ? err.message : 'Something went wrong',
     requestId: req.id,
   });
 });
@@ -723,6 +760,13 @@ async function startServer() {
       intervalMs: parseInt(process.env.SETTLEMENT_POLL_MS || '30000', 10),
     });
     gcpLogger.info('[STARTUP] BEZ settlement watcher started');
+  }
+  // Mercado real de BEZ (par de QuickSwap) → token_market_cache → markets[] del oráculo público (opt-in).
+  if (process.env.BEZ_MARKET_WATCHER_ENABLED === 'true') {
+    require('./services/bezMarketWatcher').startWatcher({
+      intervalMs: parseInt(process.env.BEZ_MARKET_POLL_MS || '300000', 10),
+    });
+    gcpLogger.info('[STARTUP] BEZ market watcher started');
   }
   if (process.env.PAYMENTS_WEBHOOKS_ENABLED === 'true') {
     const { startDispatcher } = require('./services/paymentWebhooks');
@@ -900,6 +944,11 @@ async function startServer() {
   if (process.env.STRIPE_SECRET_KEY) {
     require('./services/cardSettlementWorker').iniciar();
     gcpLogger.info('[STARTUP] Liquidador de compras con tarjeta arrancado');
+  }
+  // BEZ-Pay comercios: inbox de webhooks y barrido de pagos sin confirmar.
+  if ((process.env.STRIPE_SECRET_KEY || require('./services/bezpay/adapters/demo').isDemoEnabled())
+      && require('./services/bezpay/inbox').start()) {
+    gcpLogger.info('[STARTUP] Worker de BEZ-Pay arrancado');
   }
   // Claves privadas en este proceso: fuera las que no hacen falta y las que
   // controlan direcciones de tesorería. Sólo direcciones al log.

@@ -1,6 +1,6 @@
 const { verifyMessage } = require('ethers');
 const User = require('../models/pg/User');
-const { UserRole } = require('../models/mockModels');
+const { UserRole, tieneRol } = require('../config/userRoles');
 
 // Load Super Admin Wallets from environment
 const SUPER_ADMIN_WALLETS = (process.env.SUPER_ADMIN_WALLETS || '')
@@ -74,12 +74,11 @@ const validateAdminSignature = async (req, res, next) => {
             });
         }
 
-        // 5. Verificar que tenga rol de Admin o Developer
-        const allowedRoles = [UserRole.ADMIN, UserRole.DEVELOPER];
-        if (!allowedRoles.includes(user.role)) {
+        // 5. Verificar que tenga rol de Admin (Developer ya no cuenta: es un desarrollador de la API, no un administrador) y no esté baneado
+        if (!tieneRol(user, UserRole.ADMIN) || user.isBanned) {
             return res.status(403).json({
                 error: "Permisos insuficientes",
-                message: `Se requiere rol de Admin o Developer. Tu rol actual: ${user.role}`
+                message: "Se requiere rol de Admin"
             });
         }
 
@@ -91,8 +90,7 @@ const validateAdminSignature = async (req, res, next) => {
     } catch (err) {
         console.error("Error validando firma admin:", err);
         res.status(500).json({
-            error: "Error en la validación de seguridad",
-            message: err.message
+            error: "Error en la validación de seguridad"
         });
     }
 };

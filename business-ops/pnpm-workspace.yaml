@@ -1,3 +1,5 @@
+allowBuilds:
+  msedge-tts: false   # solo trae un preinstall «only-allow pnpm»; el paquete ya viene compilado
 # business-ops se instala por su cuenta, como api/, agent-lib/ y
 # control-center/frontend/: lockfile propio y `pnpm install` en su directorio.
 # La raíz del monorepo no declara `packages:` a propósito, así que sin este
@@ -6,6 +8,9 @@
 # Overrides de seguridad heredados de la raíz. Se repiten aquí porque pnpm 11
 # los lee del workspace del proyecto que se instala, no del de la raíz.
 overrides:
+  body-parser@1: '^1.20.9'
+  fast-xml-parser: '^5.12.1'
+  decode-uri-component: '^0.5.1'
   axios: '^1.16.0'
   fast-uri: '^3.1.2'
   form-data@<2.5.4: '^2.5.5'

@@ -19,6 +19,8 @@
 
 const { query } = require('../db/pool');
 const logger = require('../utils/logger');
+const payment = require('./energyPayment');
+const markets = require('../config/energy-markets');
 
 let ethers = null;
 try { ethers = require('ethers'); } catch { /* ethers optional */ }
@@ -168,6 +170,7 @@ async function getWalletStats(req) {
       reserved_kwh: w.reserved_kwh,
       expires_at: null,
     },
+    payment: { chain_id: payment.chainId(), token: payment.token(), treasury: payment.treasury() },
     onchain: bezOnchain == null
       ? { configured: false }
       : { configured: true, bez_balance: bezOnchain.toFixed(4) },
@@ -196,41 +199,43 @@ async function getHistory(req, { limit = 20, type } = {}) {
   return { count: history.length, history };
 }
 
+/** tx ya usada, comparando sin distinguir mayúsculas. */
+async function assertTxUnused(txHash) {
+  const dup = await query('SELECT id FROM energy_tx_history WHERE lower(tx_hash) = $1', [txHash]);
+  if (dup.rows && dup.rows[0] && dup.rows[0].id) throw err(409, 'Transaction already processed');
+}
+
+// Dos peticiones a la vez con la misma tx: gana la primera, la otra choca con el UNIQUE.
+const asReplay = (e) => (e.code === '23505' ? err(409, 'Transaction already processed') : e);
+
+/** Acredita créditos sólo contra un pago en BEZ del titular a la tesorería de Energy. */
 async function recordCreditPurchase(req, { amountBzhs, txHash }) {
   const { userId, address } = req.user;
+  const hash = String(txHash).toLowerCase();
+  const to = payment.treasury();
+  if (!to) throw err(503, 'ENERGY_TREASURY_ADDRESS not configured — credit purchases are disabled');
 
-  // Best-effort on-chain confirmation: if a provider is configured, the tx must
-  // have mined successfully. When unconfigured we trust the client + replay guard.
-  const p = readProvider();
-  if (p) {
-    try {
-      const receipt = await p.getTransactionReceipt(txHash);
-      if (receipt && receipt.status === 0) throw err(400, 'On-chain transaction reverted');
-    } catch (e) {
-      if (e.status) throw e; // surface our own 400
-      logger.warn('[ENERGY][CHAIN] receipt check skipped: %s', e.message);
-    }
-  }
-
-  // Replay protection (id present only on a real prior row, never on mock `{}`).
-  const dup = await query('SELECT id FROM energy_tx_history WHERE tx_hash = $1', [txHash]);
-  if (dup.rows && dup.rows[0] && dup.rows[0].id) throw err(409, 'Transaction already processed');
+  await assertTxUnused(hash);
+  await payment.verifyBezTransfer({ txHash: hash, from: address, to, minWei: ethers.parseUnits(String(amountBzhs), 18) });
 
   await getOrCreateWallet(userId, address);
-  await query('UPDATE energy_wallets SET balance_bzhs = balance_bzhs + $1, updated_at = NOW() WHERE user_id = $2',
-    [amountBzhs, userId]);
-  await query(
-    `INSERT INTO energy_tx_history (user_id, type, amount_bzhs, amount_eur, status, tx_hash)
-       VALUES ($1, 'CREDIT_PURCHASE', $2, $3, 'CONFIRMED', $4)
-       ON CONFLICT (tx_hash) DO NOTHING`,
-    [userId, amountBzhs, -(amountBzhs * 0.26), txHash]
-  );
-  const { rows } = await query('SELECT balance_bzhs FROM energy_wallets WHERE user_id = $1', [userId]);
+  let rows;
+  try {
+    // Una sola sentencia: el apunte y el saldo entran juntos o no entran.
+    ({ rows } = await query(
+      `WITH apunte AS (
+         INSERT INTO energy_tx_history (user_id, type, amount_bzhs, status, tx_hash)
+           VALUES ($1, 'CREDIT_PURCHASE', $2, 'CONFIRMED', $3) RETURNING user_id, amount_bzhs
+       )
+       UPDATE energy_wallets w SET balance_bzhs = w.balance_bzhs + apunte.amount_bzhs, updated_at = NOW()
+         FROM apunte WHERE w.user_id = apunte.user_id RETURNING w.balance_bzhs`,
+      [userId, amountBzhs, hash]
+    ));
+  } catch (e) { throw asReplay(e); }
   return {
-    tx_hash: txHash,
+    tx_hash: hash,
     amount_bzhs: amountBzhs,
-    new_balance_bzhs: num(rows && rows[0] && rows[0].balance_bzhs, amountBzhs).toFixed(2),
-    credited_kwh: Number((amountBzhs * 0.25).toFixed(2)),
+    new_balance_bzhs: num(rows && rows[0] && rows[0].balance_bzhs).toFixed(2),
     credited_at: new Date().toISOString(),
   };
 }
@@ -336,8 +341,25 @@ async function listP2pOffers() {
   return { market: 'BeZhas P2P Energy Market', settlement_token: 'BZHS', active_offers };
 }
 
+/** Plantas activas del titular con país verificado y abierto al P2P. */
+async function tradableNodes(bezhasId) {
+  if (!bezhasId) return [];
+  const { rows } = await query(
+    `SELECT id, type, country FROM vpp_nodes
+       WHERE owner_bezhas_id = $1 AND status = 'ACTIVE' AND country_verified_at IS NOT NULL`,
+    [bezhasId]
+  );
+  return (rows || []).filter((n) => markets.isOpen(n.country));
+}
+
+const marketClosed = (message) => Object.assign(err(403, message), { code: 'MARKET_NOT_OPEN' });
+
 async function createP2pOffer(req, { energyKwh, priceBzhsKwh, nodeId, expiresInMinutes, source, location }) {
-  const { userId, address } = req.user;
+  const { userId, address, bezhas_id: bezhasId } = req.user;
+  const node = (await tradableNodes(bezhasId)).find((n) => n.id === nodeId && n.type !== 'LOAD');
+  if (!node) {
+    throw marketClosed('This plant cannot sell energy: it must be yours, with a verified country where P2P trading is open');
+  }
   const offerId = `p2p-${Date.now().toString(36)}`;
   const expires = new Date(Date.now() + expiresInMinutes * 60_000).toISOString();
   await query(
@@ -351,60 +373,54 @@ async function createP2pOffer(req, { energyKwh, priceBzhsKwh, nodeId, expiresInM
   };
 }
 
+/** Importe exacto en wei: energía (4 decimales) × precio (6 decimales), sin coma flotante. */
+const offerWei = (energyKwh, price) =>
+  ethers.parseUnits(String(energyKwh), 4) * ethers.parseUnits(String(price), 6) * 10n ** 8n;
+
 /**
- * Compra de una oferta P2P contra un pago REALMENTE confirmado en cadena.
- *
- * Antes bastaba con enviar cualquier cadena con forma de hash: la oferta
- * pasaba a SOLD sin comprobar nada, y la energía cambiaba de manos gratis.
- * Se demostró en el Run 02 con `0xdeadbeef…`, un hash que `cast tx` confirma
- * que no existe en ninguna cadena.
- *
- * El patrón correcto ya estaba en este mismo fichero, en recordCreditPurchase:
- * pedir el recibo y rechazar si revirtió. Aquí se aplica igual, más el guardia
- * de replay, que también faltaba (el ON CONFLICT del historial silenciaba el
- * duplicado en vez de rechazarlo).
+ * Compra de una oferta P2P: exige en cadena un Transfer de BEZ del comprador al
+ * vendedor por el total, posterior a la oferta. BeZhas no toca los fondos.
  */
 async function buyP2pOffer(req, { offerId, txHash }) {
-  const { userId } = req.user;
+  const { userId, address, bezhas_id: bezhasId } = req.user;
+  const hash = String(txHash).toLowerCase();
   const { rows } = await query(
-    'SELECT id, status, energy_kwh, price_bzhs_kwh FROM energy_p2p_offers WHERE offer_id = $1', [offerId]);
+    `SELECT o.id, o.status, o.energy_kwh, o.price_bzhs_kwh, o.seller_user_id, o.seller_address,
+            o.created_at, o.expires_at, n.country
+       FROM energy_p2p_offers o
+       LEFT JOIN vpp_nodes n ON n.id = o.node_id AND n.country_verified_at IS NOT NULL
+      WHERE o.offer_id = $1`, [offerId]);
   const offer = rows && rows[0];
   if (!offer || !offer.id) throw err(404, 'Offer not found');
   if (offer.status !== 'ACTIVE') throw err(409, `Offer is ${offer.status}, not purchasable`);
-
-  // Replay: el mismo pago no puede liquidar dos ofertas.
-  const dup = await query(
-    'SELECT id FROM energy_p2p_offers WHERE settle_tx_hash = $1 AND offer_id <> $2', [txHash, offerId]);
-  if (dup.rows && dup.rows[0] && dup.rows[0].id) {
-    throw err(409, 'This transaction already settled another offer');
+  if (offer.expires_at && new Date(offer.expires_at).getTime() < Date.now()) throw err(409, 'Offer expired');
+  if (String(offer.seller_user_id) === String(userId)) throw err(409, 'You cannot buy your own offer');
+  if (!markets.isOpen(offer.country)) throw marketClosed("P2P trading is not open in the seller's country");
+  if (!(await tradableNodes(bezhasId)).some((n) => n.country === offer.country)) {
+    throw marketClosed('You need a verified supply point in the same country as the seller');
   }
 
-  const p = readProvider();
-  if (!p) {
-    // Igual que en el CAE: sin proveedor no hay forma de comprobar el pago, y
-    // dar por buena la palabra del comprador es exactamente el fallo que se
-    // está corrigiendo.
-    throw err(503, 'Chain provider not configured — cannot verify payment for a P2P purchase');
-  }
+  await assertTxUnused(hash);
+  await payment.verifyBezTransfer({
+    txHash: hash, from: address, to: offer.seller_address,
+    minWei: offerWei(offer.energy_kwh, offer.price_bzhs_kwh), notBefore: offer.created_at,
+  });
 
-  let receipt;
-  try {
-    receipt = await p.getTransactionReceipt(txHash);
-  } catch (e) {
-    throw err(502, `Could not verify payment on-chain: ${e.message}`);
-  }
-  if (!receipt) throw err(400, 'Payment transaction not found on-chain');
-  if (receipt.status === 0) throw err(400, 'Payment transaction reverted on-chain');
-
-  await query('UPDATE energy_p2p_offers SET status = $1, buyer_user_id = $2, settle_tx_hash = $3 WHERE offer_id = $4',
-    ['SOLD', userId, txHash, offerId]);
   const total = num(offer.energy_kwh) * num(offer.price_bzhs_kwh);
-  await query(
-    `INSERT INTO energy_tx_history (user_id, type, amount_bzhs, amount_eur, status, tx_hash)
-       VALUES ($1, 'P2P', $2, $3, 'CONFIRMED', $4) ON CONFLICT (tx_hash) DO NOTHING`,
-    [userId, -total, null, txHash]
-  );
-  return { offer_id: offerId, tx_hash: txHash, settled_at: new Date().toISOString(), delivery_window: '15 min' };
+  let done;
+  try {
+    done = await query(
+      `WITH venta AS (
+         UPDATE energy_p2p_offers SET status = 'SOLD', buyer_user_id = $2, settle_tx_hash = $3
+          WHERE offer_id = $1 AND status = 'ACTIVE' RETURNING offer_id
+       )
+       INSERT INTO energy_tx_history (user_id, type, amount_bzhs, status, tx_hash)
+         SELECT $2, 'P2P', $4, 'CONFIRMED', $3 FROM venta RETURNING id`,
+      [offerId, userId, hash, -total]
+    );
+  } catch (e) { throw asReplay(e); }
+  if (!done.rows || !done.rows.length) throw err(409, 'Offer is no longer available');
+  return { offer_id: offerId, tx_hash: hash, settled_at: new Date().toISOString(), delivery_window: '15 min' };
 }
 
 // ── Staking ──────────────────────────────────────────────────────────────────

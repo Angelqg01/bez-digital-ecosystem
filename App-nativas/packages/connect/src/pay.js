@@ -63,7 +63,8 @@ export class PayModule {
   }
 
   /**
-   * Sell BEZ back to fiat/crypto.
+   * Sell BEZ back to fiat/crypto. NOT AVAILABLE: the gateway answers 501 `not_available`
+   * until the off-ramp has legal clearance (MiCA). Kept so existing callers get a clear error.
    * @param {object} p
    * @param {string} p.walletAddress
    * @param {number} p.amountBEZ        >= 0.1

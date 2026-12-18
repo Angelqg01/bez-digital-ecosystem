@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { CreditCard, Smartphone, QrCode, ArrowRight, CheckCircle, Clock, Loader2, AlertCircle, DollarSign, ArrowDownToLine } from 'lucide-react';
-import { usePaymentHistory, useTokenPrice, buyBEZ, sellBEZ, sendPayment, type BuyBEZResult } from '@/lib/hooks';
+import { usePaymentHistory, useTokenPrice, buyBEZ, sendPayment, type BuyBEZResult } from '@/lib/hooks';
 import { sessionAddress, API_BASE } from '@/lib/api';
 
 type PaymentMethod = 'crypto' | 'card' | 'qr' | 'bank';
@@ -12,11 +12,9 @@ export default function PaymentsPage() {
     const [tab, setTab] = useState<Tab>('buy');
     const [buyAmount, setBuyAmount] = useState('');
     const [payAmount, setPayAmount] = useState('');
-    const [sellAmount, setSellAmount] = useState('');
     const [payRecipient, setPayRecipient] = useState('');
     const [payNote, setPayNote] = useState('');
     const [payMethod, setPayMethod] = useState<PaymentMethod>('card');
-    const [receiveMethod, setReceiveMethod] = useState<PaymentMethod>('card');
     const [loading, setLoading] = useState(false);
     const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; msg: string } | null>(null);
     const [bankTransfer, setBankTransfer] = useState<{
@@ -73,21 +71,6 @@ export default function PaymentsPage() {
             setBuyAmount('');
         } catch (e: unknown) {
             setFeedback({ type: 'error', msg: e instanceof Error ? e.message : 'Purchase failed' });
-        } finally {
-            setLoading(false);
-        }
-    }
-
-    async function handleSell() {
-        if (!sellAmount || !walletAddr) return;
-        setLoading(true);
-        setFeedback(null);
-        try {
-            await sellBEZ({ walletAddress: walletAddr, amountBEZ: parseFloat(sellAmount), receiveMethod });
-            setFeedback({ type: 'success', msg: 'Sale initiated successfully' });
-            setSellAmount('');
-        } catch (e: unknown) {
-            setFeedback({ type: 'error', msg: e instanceof Error ? e.message : 'Sale failed' });
         } finally {
             setLoading(false);
         }
@@ -250,69 +233,16 @@ export default function PaymentsPage() {
                 </div>
             )}
 
-            {/* Sell BEZ */}
+            {/* Sell BEZ: sin off-ramp hasta tener la respuesta legal (MiCA). La API responde 501. */}
             {tab === 'sell' && (
                 <div className="card max-w-lg">
                     <h2 className="text-lg font-semibold text-white mb-4">Sell BEZ Tokens</h2>
-                    <div className="space-y-4">
-                        <div>
-                            <label className="text-sm text-slate-400 block mb-1">Amount (BEZ)</label>
-                            <input
-                                type="number"
-                                value={sellAmount}
-                                onChange={(e) => setSellAmount(e.target.value)}
-                                placeholder="1000"
-                                className="w-full bg-slate-800 border border-bez-border rounded-lg px-4 py-2.5 text-white placeholder:text-slate-600 focus:outline-none focus:border-bez-primary"
-                            />
-                        </div>
-                        <div className="p-3 bg-slate-800/50 rounded-lg">
-                            <div className="flex justify-between text-sm">
-                                <span className="text-slate-400">You receive</span>
-                                <span className="text-white font-medium">
-                                    {sellAmount && rate ? `~$${(parseFloat(sellAmount) * rate).toFixed(2)}` : '—'}
-                                </span>
-                            </div>
-                            <div className="flex justify-between text-sm mt-1">
-                                <span className="text-slate-400">Rate</span>
-                                <span className="text-slate-300">{fmtRate}</span>
-                            </div>
-                            <div className="flex justify-between text-sm mt-1">
-                                <span className="text-slate-400">Fee</span>
-                                <span className="text-slate-300">2.5%</span>
-                            </div>
-                        </div>
-
-                        <div>
-                            <label className="text-sm text-slate-400 block mb-2">Receive to</label>
-                            <div className="grid grid-cols-3 gap-2">
-                                {([
-                                    { method: 'card' as PaymentMethod, label: 'Card', icon: CreditCard },
-                                    { method: 'bank' as PaymentMethod, label: 'Bank', icon: DollarSign },
-                                    { method: 'crypto' as PaymentMethod, label: 'Crypto', icon: QrCode },
-                                ]).map(({ method, label, icon: Icon }) => (
-                                    <button
-                                        key={method}
-                                        onClick={() => setReceiveMethod(method)}
-                                        className={`flex flex-col items-center gap-1 p-3 rounded-lg border text-sm transition-colors ${receiveMethod === method
-                                            ? 'border-bez-primary bg-bez-primary/10 text-bez-primary'
-                                            : 'border-bez-border text-slate-400 hover:text-white hover:border-slate-600'
-                                            }`}
-                                    >
-                                        <Icon size={20} />
-                                        {label}
-                                    </button>
-                                ))}
-                            </div>
-                        </div>
-
-                        <button
-                            onClick={handleSell}
-                            disabled={loading || !sellAmount || !walletAddr}
-                            className="btn-primary w-full flex items-center justify-center gap-2 disabled:opacity-50"
-                        >
-                            {loading ? <Loader2 size={16} className="animate-spin" /> : null}
-                            {walletAddr ? 'Sell BEZ' : 'Connect wallet first'}
-                        </button>
+                    <div className="flex items-start gap-3 p-3 bg-slate-800/50 rounded-lg text-sm text-slate-300">
+                        <AlertCircle size={18} className="text-yellow-400 shrink-0 mt-0.5" />
+                        <p>
+                            La venta de BEZ a euros todavía no está disponible. Cuando se abra se anunciará aquí;
+                            mientras tanto no se crea ninguna orden de venta.
+                        </p>
                     </div>
                 </div>
             )}

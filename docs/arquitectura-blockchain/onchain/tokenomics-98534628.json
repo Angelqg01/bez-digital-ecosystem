@@ -1,0 +1,111 @@
+{
+  "tomadoEn": "2026-12-05T21:50:38.578Z",
+  "foto": {
+    "red": "polygon",
+    "chainId": 137,
+    "bloque": 98534628,
+    "token": "0xEcBa873B534C54DE2B62acDE232ADCa4369f11A8",
+    "oferta": "3000000000000000000000000000",
+    "owner": "0x3EfC42095E8503d41Ad8001328FC23388E00e8a3",
+    "saldos": {
+      "safe": "2899999999999999963485162832",
+      "hotWallet": "100000000000000000000000000",
+      "treasuryDao": "0"
+    },
+    "pool": {
+      "par": "0x4edc77DE01f2A2c87611c2F8e9249Be43dF745A9",
+      "reservaBez": "36514837168",
+      "reservaUsd": "1",
+      "decimalesUsd": 6
+    }
+  },
+  "supuestos": {
+    "precioUsd": 0.0075,
+    "ventasUsdMes": 10000,
+    "comisionBps": 250,
+    "quemaBps": 100,
+    "topeVentanaWei": "30000000000000000000000000"
+  },
+  "bloque": 98534628,
+  "concentracion": {
+    "filas": [
+      {
+        "rol": "safe",
+        "pct": 96.6666
+      },
+      {
+        "rol": "hotWallet",
+        "pct": 3.3333
+      },
+      {
+        "rol": "resto",
+        "pct": 0.00010000000000331966
+      },
+      {
+        "rol": "treasuryDao",
+        "pct": 0
+      }
+    ],
+    "mayor": {
+      "rol": "safe",
+      "pct": 96.6666
+    },
+    "hhi": 9356
+  },
+  "escenarios": [
+    {
+      "id": "E1",
+      "titulo": "La Hot Wallet vende todo su saldo en el pool actual",
+      "usdObtenido": 0,
+      "precioAntes": 27.386127874516607,
+      "precioDespues": 9.999999999999995e-15,
+      "caidaPct": 99.99999999999997,
+      "sinLiquidez": false,
+      "lectura": "Mide si el pool puede absorber la venta del mayor saldo operativo."
+    },
+    {
+      "id": "E2",
+      "titulo": "Liquidez para que vender 1.000.000 BEZ no mueva el precio más de un 10 %",
+      "bezEnPool": 18486832.980505124,
+      "usdEnPool": 138651.24735378844,
+      "totalUsd": 277302.4947075769,
+      "actualUsdEnPool": 0.000001,
+      "supuestos": {
+        "precioUsd": 0.0075
+      }
+    },
+    {
+      "id": "E3",
+      "titulo": "Una sola firma del Safe acuña una cantidad igual a la oferta",
+      "dilucionPct": 50,
+      "lectura": "BEZCoin.mint no tiene tope; con el Safe en 1 de 3 basta una clave."
+    },
+    {
+      "id": "E4",
+      "titulo": "Emisión máxima en 30 días con BEZEmissionController",
+      "dilucionPct": 0.99,
+      "estado": "ESTIMADO"
+    },
+    {
+      "id": "E5",
+      "titulo": "Meses que la Hot Wallet cubre la entrega de BEZ comprado con FIAT",
+      "meses": 75,
+      "supuestos": {
+        "precioUsd": 0.0075,
+        "ventasUsdMes": 10000
+      }
+    },
+    {
+      "id": "E6",
+      "titulo": "Quema anual si la comisión se ejecutase de verdad",
+      "quemaBezAnual": 160000,
+      "pctOferta": 0.005333333333333333,
+      "supuestos": {
+        "volumenUsdAnual": 120000,
+        "quemaBps": 100,
+        "precioUsd": 0.0075
+      },
+      "lectura": "Hoy no se quema nada: el reparto de la comisión es solo un cálculo (F2)."
+    }
+  ]
+}

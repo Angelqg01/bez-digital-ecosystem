@@ -111,8 +111,13 @@ describe('MCP de cara al cliente (/api/mcp)', () => {
             // v1 es de solo lectura a propósito: votar o proponer exige la firma
             // del votante, y un agente que vota «en nombre de» decide gobernanza
             // por su cuenta.
+            // Se comparan PALABRAS del nombre, no subcadenas: «bezpay» es una marca y
+            // «settlements» un sustantivo; lo prohibido es el verbo («pay», «settle»).
+            const PROHIBIDAS = new Set(['vote', 'propose', 'execute', 'send', 'transfer', 'settle', 'pay', 'create', 'delete', 'approve']);
             for (const t of TOOLS) {
-                expect(t.name).not.toMatch(/vote|propose|execute|send|transfer|settle|pay|create|delete/);
+                const palabras = t.name.split('_');
+                expect(palabras.filter((w) => PROHIBIDAS.has(w))).toEqual([]);
+                expect(t.name).not.toMatch(/vote|propose|execute|transfer|delete/);
             }
         });
 
@@ -450,5 +455,48 @@ describe('cupo mensual de acciones de IA en el MCP', () => {
     it('lo que el plan deniega no llega a reservar', async () => {
         await llamar('starter', 'bezhas_dex_pool');
         expect(mockCupoReservar).not.toHaveBeenCalled();
+    });
+});
+
+describe('auditoría de llamadas MCP (fase 3)', () => {
+    beforeEach(() => jest.clearAllMocks());
+    const auditadas = () => mockQuery.mock.calls.filter((c) => String(c[0]).includes('INSERT INTO mcp_tool_audit'));
+
+    it('una llamada servida queda auditada con el hash de los argumentos', async () => {
+        conApp(['token'], 'business');
+        await rpc('k', 'tools/call', { name: 'bezhas_token_price', arguments: {} });
+        await new Promise((r) => setImmediate(r));
+        const fila = auditadas().at(-1);
+        expect(fila).toBeDefined();
+        expect(fila[1].slice(0, 6)).toEqual(['app-1', 'api_key', 'bezhas_token_price', 'token', 0, 'ok']);
+        expect(fila[1][7]).toMatch(/^[0-9a-f]{64}$/);
+    });
+
+    it('ataque: pedir por su nombre una herramienta de otro scope se deniega y se audita', async () => {
+        conApp(['token'], 'business');
+        await rpc('k', 'tools/call', { name: 'bezhas_network_stats', arguments: {} });
+        await new Promise((r) => setImmediate(r));
+        // No listada → el SDK la rechaza antes del handler; si llegara, quedaría como denegada por SCOPE.
+        const filas = auditadas().filter((c) => c[1][2] === 'bezhas_network_stats');
+        for (const f of filas) expect(f[1][5]).toBe('denegado');
+    });
+});
+
+describe('MCP: errores de negocio de RWA', () => {
+    const rwaRent = require('../../services/rwaRent');
+    const rwaMarket = require('../../services/rwaMarket');
+    afterEach(() => jest.restoreAllMocks());
+
+    it.each([
+        ['venta', rwaMarket, 'leerOferta', 'RwaMarketError', 'bezhas_rwa_sale_listing', { listing_id: 1 }],
+        ['rentas', rwaRent, 'leerReparto', 'RwaRentError', 'bezhas_rwa_rent_distribution', { distribution_id: 1 }],
+    ])('el motivo de un error de %s llega al usuario', async (_n, servicio, funcion, name, tool, args) => {
+        jest.spyOn(servicio, funcion).mockRejectedValue(
+            Object.assign(new Error('El contrato aún no está desplegado.'), { name, code: 'NOT_DEPLOYED', status: 503 }));
+        conApp(['contracts']);
+        const res = await rpc('bez_live_x', 'tools/call', { name: tool, arguments: args });
+        const texto = cuerpo(res).result.content[0].text;
+        expect(texto).toContain('El contrato aún no está desplegado.');
+        expect(texto).toContain('NOT_DEPLOYED');
     });
 });

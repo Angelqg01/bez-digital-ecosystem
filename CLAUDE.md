@@ -30,8 +30,8 @@
 BeZhas es un ecosistema blockchain empresarial B2B con:
 
 - Plataforma SaaS de trading (bots IA, análisis técnico/fundamental, carteras)  
-- Blockchain L2 propia; BEZ-Coin desplegado sólo en Polygon (ERC-20). BNB Chain será un bridge (pendiente; hoy no hay contrato BEZ en BNB)  
-- Token nativo BEZ-Coin con utilidad real (gas fees, staking, DAO, pagos)  
+- Blockchain L2 propia; BEZ-Coin desplegado sólo en Polygon (ERC-20). Sin puentes por defecto (ADR-005, aceptado el 2026-12-05): no hay contrato BEZ en BNB ni en otra red  
+- Token BEZ-Coin (ERC-20 en Polygon, no es moneda nativa de ninguna red) para pagos, staking y gobernanza DAO. El gas se paga en POL y BeZhas lo patrocina al cliente (ERC-4337): BEZ no paga gas  
 - SDK B2B para sectores: logística, aduanas, RWA, pagos internacionales  
 - Capa de IA: OpenClaw (orquestador multi-LLM propio)  
 - Gestión empresarial automatizada (12 departamentos via n8n/IA)
@@ -51,61 +51,27 @@ BeZhas es un ecosistema blockchain empresarial B2B con:
 > marcase 3.849 ficheros como modificados por finales de línea y permisos.
 > No trabajar sobre el disco externo: se conserva sólo como copia de seguridad.
 
-/home/amaliacr/Documentos/BeZhas-Blockchain/
+Monorepo sin workspace raíz: cada módulo tiene su propio `pnpm-workspace.yaml`
+y lockfile y se instala por separado (`cd <módulo> && pnpm install`).
 
-│
+| Ruta | Qué es | Cómo se prueba |
+| :---- | :---- | :---- |
+| `smart-contracts/` | **Fuente de verdad on-chain.** Proyecto Foundry: `src/` (.sol), `script/` (despliegues), `deployments/<chainId>.json` (direcciones), `abi/` | `forge test -vvv` |
+| `api/` | Gateway y API principal (Express, Postgres, Redis). Punto de entrada `index.js`; migraciones en `db/migrations/`; tarifas y catálogos en `config/` | `pnpm test` |
+| `control-center/frontend/` | Web principal: Landing, panel y `/developers` (Next.js 16, React 19, Tailwind) | `pnpm test` · `pnpm build` |
+| `business-ops/` | OPERANT, agentes de gestión empresarial (:4000) | `pnpm test` · `pnpm run evals` |
+| `App-nativas/` | SubApps. `Bezhas-Hub/` (frontend Vite + React 18 y backend heredado), `BZ Capital`, `BZ PureScan`, `BZ CargoLink`, `bez-energy`, `bez-wallet`, `bezhas-pay-manager`… | por SubApp |
+| `agent-lib/` | Runtime de agentes: herramientas, comandos, permisos | `pnpm test` |
+| `sdk/` | `@bezhas/sdk`, SDK Web3 para clientes | `pnpm test` |
+| `tx-signer/` | Firmante aislado: verifica intención, política y aprobaciones EIP-712 antes de firmar | — |
+| `messaging-mcp/` · `obsidian-mcp/` · `ai-engine/` | Servidores MCP internos (Telegram y avisos, bóveda de notas, herramientas IA del SDK) | — |
+| `core/` · `openclaw/` · `aegis/` | Orquestador multi-LLM (OpenClaw), memoria en Redis, HITL y agentes por departamento | — |
+| `enterprise-node/` · `bezhas-edge-node/` · `edge-gateway/` | Nodo de la L2, nodo de integración y gateway de campo del VPP (Modbus/SunSpec) | — |
+| `deploy/gcp/` · `scripts/` | Despliegue en GCP (`config.env`, `secrets.list`, `deploy-subapps.sh`) y utilidades (`gcp-deploy.sh`, `sync-daemon.cjs`, `security/`) | — |
+| `docs/` | Documentación. **Vigente:** `developer/`, `runbooks/`, `security/`, `audit/`, `OPERANT_SUBAPP.md`. `archivo/` es histórico y no vigente (borradores de la L2 con OP Stack, notas de inversores): no citarlo; el RAG interno lo omite. Un documento que contradiga al código se mueve ahí con `git mv` | — |
+| `marketing/` · `SKILL/` · `plans/` · `reports/` | Material comercial, skills de agentes e informes; no es código de producto | — |
 
-├── BeZhas Blockchain\\              ← SOURCE OF TRUTH (contratos Solidity)
-
-│   ├── smart-contracts/src/        ← .sol files (Foundry project)
-
-│   ├── smart-contracts/abi/        ← ABIs compilados (forge build)
-
-│   ├── smart-contracts/deployments/← Addresses por chainId
-
-│   ├── smart-contracts/script/     ← Deploy scripts (Solidity)
-
-│   ├── core/                       ← Runtime JS modules (orchestrator, memory, etc.)
-
-│   └── index.js                    ← Bootstrap entry point
-
-│
-
-├── BeZhas Web\\bezhas-web3\\         ← Frontend React/Vite/Web3
-
-│   ├── src/
-
-│   │   ├── abis/                   ← ABIs sincronizados (NO editar manualmente)
-
-│   │   ├── contracts/              ← addresses.ts por red
-
-│   │   ├── hooks/                  ← Hooks Web3 (useBeZhasPayment, etc.)
-
-│   │   ├── components/             ← UI componentes
-
-│   │   └── config/chains.ts        ← Config redes
-
-│   └── sync.lock
-
-│
-
-├── OpenClaw\\                       ← Orquestador IA multi-LLM
-
-│   ├── src/
-
-│   │   ├── ConfigManager.js        ← Singleton 4-layer config \+ SHA-256
-
-│   │   ├── TokenManager.js         ← JWT auto-refresh in-memory
-
-│   │   ├── SkillRegistry.js        ← Hot-reload de skills
-
-│   │   └── providers/             ← Claude, Gemini, GPT-4o, DeepSeek, LLaMA
-
-│   └── docker-compose.yml
-
-│
-
-└── \[otros proyectos BeZhas\]
+`AGENTS.md` remite a este fichero: el contexto se mantiene sólo aquí.
 
 ---
 
@@ -114,7 +80,7 @@ BeZhas es un ecosistema blockchain empresarial B2B con:
 | Contrato | Red | Address |
 | :---- | :---- | :---- |
 | BEZ Token | **Polygon** | `0xEcBa873B534C54DE2B62acDE232ADCa4369f11A8` |
-| BEZ Token | **BNB Chain** | **No desplegado.** `0x8a1e…5b55` no tiene código (comprobado on-chain el 2026-09-18). BEZ-Coin sólo existe en Polygon; BNB Chain será un bridge (pendiente), no un despliegue nativo. |
+| BEZ Token | **BNB Chain** | **No desplegado.** `0x8a1e…5b55` no tiene código (comprobado on-chain el 2026-09-18). BEZ-Coin sólo existe en Polygon. No hay puente a BNB Chain: solo se abriría con un caso de negocio aprobado según ADR-005. |
 | Treasury DAO | BSC+Polygon | `0x89c23890c742d710265dD61be789C71dC8999b12` |
 | QualityEscrow/Safe | BSC+Polygon | `0x3EfC42095E8503d41Ad8001328FC23388E00e8a3` |
 | Hot Wallet | BSC+Polygon | `0x52Df82920CBAE522880dD7657e43d1A754eD044E` |
@@ -134,18 +100,24 @@ BeZhas es un ecosistema blockchain empresarial B2B con:
 | `BeZhasPayment` | Procesador de pagos nativo |
 | `BeZhasVesting` | Vesting de tokens |
 | `BeZhasLiquidity` | LP Manager DeFi |
+| `MarketplaceSettlement` | Cobro en BEZ del API Marketplace sin custodia (pull payment). Sin desplegar ni auditar (2026-11-05). |
+| `RWAPrimarySale` | Venta primaria de fracciones del RWAFactory, pagada en BEZ y sin custodia (`api/services/rwaMarket.js`; variable `RWA_PRIMARY_SALE_ADDRESS`). Auditoría y dictamen MiFID II dados por resueltos por Yoel el 2026-11-13. Sin desplegar. |
+| `RWARentDistributor` | Reparto de rentas de un activo del RWAFactory a los titulares de fracciones, por árbol de Merkle (cálculo en `api/services/rwaRentTree.js`, lectura de eventos y rutas `/rwa/rent/*` en `api/services/rwaRent.js`; variable `RWA_RENT_DISTRIBUTOR_ADDRESS`; pantallas en BZ Capital `/defi/rwa/rentas` y en el Hub, `/rwa`). Sin owner ni pausa. Mismo estado que la venta: auditoría y dictamen resueltos según Yoel (2026-11-13), sin desplegar. Despliegue de ambos: `smart-contracts/script/DeployRWAFinance.s.sol`. |
+| `BEZEmissionController` | Topes y retardo de emisión como `owner` de BEZCoin (ADR-003, opción C). Topes fijados el 2026-12-05 en el script de despliegue: 30 M BEZ por 30 días, 300 M acumulados, 72 h de retardo, 60 días para sacar la propiedad. Guardián: clave HSM en Cloud KMS (`keyRings/bezhas-emission/cryptoKeys/emission-guardian`, sin crear: `deploy/gcp/17-guardian-emision.sh clave`). Se ve y se controla en `/admin/profile` → Emisión BEZ (`api/routes/admin-emission.js`) y OPERANT avisa por `GET /api/emission/status`. Sin auditar ni desplegar. |
 
 ---
 
 ## 🌐 REDES SOPORTADAS
 
-BSC\_MAINNET:    { chainId: 56,    rpc: 'https://bsc-dataseed.binance.org' }
+| Red | chainId | Uso |
+| :---- | :---- | :---- |
+| Polygon | 137 | Producción: BEZ-Coin y RWAFactory. RPC `https://polygon-bor-rpc.publicnode.com` |
+| BeZhas L2 | 2708 | Red propia, **sin uso en producción**. Existen el código (`BEZCoinV2.sol`), la configuración (`bezhas_testnet` en `foundry.toml`) y `deployments/2708.json`, pero BEZ-Coin sólo opera en Polygon (confirmado el 2026-11-10). No presentarla como red principal ni hablar de `wBEZ` |
+| Polygon Amoy | 80002 | Testnet de Polygon. Mumbai (80001) está apagada: no usarla |
+| BNB Chain | 56 / 97 | Sin contrato BEZ ni puente (ADR-005) |
+| Anvil | 31337 | Desarrollo local |
 
-BSC\_TESTNET:    { chainId: 97,    rpc: 'https://data-seed-prebsc-1-s1.binance.org:8545' }
-
-POLYGON:        { chainId: 137,   rpc: 'https://polygon-bor-rpc.publicnode.com' }
-
-POLYGON\_MUMBAI: { chainId: 80001, rpc: 'https://rpc-mumbai.maticvigil.com' }
+Fuente de verdad: `api/config/chain-policy.js` y `smart-contracts/deployments/`. La api usa Polygon (137) en producción, también si falta `BEZHAS_CHAIN_ID`. Resumen citable: `docs/reference/ESTADO_REDES_Y_TOKEN.md`.
 
 ---
 
@@ -182,9 +154,11 @@ POLYGON\_MUMBAI: { chainId: 80001, rpc: 'https://rpc-mumbai.maticvigil.com' }
 - RAM: 128 GB  
 - OS: Windows 11 \+ WSL2 / Ubuntu
 
-> **Nota (2026-08-10):** la máquina de desarrollo actual es Fedora 44 y no tiene
-> driver NVIDIA cargado (`nvidia-smi` no responde), así que Ollama con GPU no
-> está operativo en ella. Si el servidor de la RTX 4090 pasa a Linux, usar
+> **Nota (2026-11-02):** la máquina de desarrollo (Fedora 44) tiene una RTX 5050
+> Laptop con el driver NVIDIA 615 cargado (`nvidia-smi` responde). Usarla para
+> render de vídeo y todo lo acelerable: `h264_nvenc` (el ffmpeg de Fedora no trae
+> libx264) y Chromium headless con ANGLE sobre EGL — ver
+> `marketing/video-como-funciona/pipeline/`. Si el servidor de la RTX 4090 pasa a Linux, usar
 > Ubuntu LTS: en Fedora el driver propietario y `nvidia-container-toolkit` con
 > Secure Boot dan bastante más guerra.
 
@@ -217,6 +191,9 @@ Siempre especificar campos explícitos:
 
 ### Componentes clave
 
+El motor es Python (`openclaw/orchestrator.py`, `router.py`, `openclaw_engine.py`); la
+librería de configuración JS vive en `integrations/sync-openclaw/lib/`:
+
 - `ConfigManager.js` — Singleton, 4-layer config, SHA-256 checksums  
 - `TokenManager.js` — JWT auto-refresh, **in-memory only** (nunca a disco)  
 - `SkillRegistry.js` — Hot-reload de skills sin reinicio  
@@ -224,57 +201,41 @@ Siempre especificar campos explícitos:
 
 ---
 
-## 🔄 SYNC DAEMON (bezhas\_blockchain ↔ bezhas\_web3)
+## 🔄 SINCRONIZACIÓN DE ABIs (`scripts/sync-daemon.cjs`)
 
-### Cuándo ejecutar sync
+Lee los artefactos de Foundry (`smart-contracts/out/`) y las direcciones de
+`smart-contracts/deployments/` y los propaga a:
 
-SIEMPRE después de: compilar contratos, modificar ABIs, nuevo deploy, cambio de address.
+- `api/services/contractService.js`
+- `sdk/src/abi/`
+- `control-center/frontend/lib/abi/`
+- `agent-lib/config/contracts.json`
 
-\# Sync manual único
+Ejecutarlo SIEMPRE después de compilar contratos, cambiar un ABI, desplegar o
+cambiar una dirección:
 
-node sync-daemon.js \--once
+```bash
+cd smart-contracts && forge build
+cd .. && pnpm sync:abi          # una pasada
+pnpm sync:abi:watch             # modo vigilancia
+```
 
-\# Modo desarrollo (watch)
-
-node sync-daemon.js \--watch
-
-\# Validar sin copiar
-
-node sync-daemon.js \--dry-run
-
-\# Estado actual
-
-node sync-daemon.js \--status
-
-### Reglas de sync (NUNCA violar)
-
-1. Nunca sobreescribir ABI si hash MD5 no cambió  
-2. Mantener `.bak` del archivo anterior antes de sobreescribir  
-3. Loggear todo en `bezhas_web3/sync.log`  
-4. Pausar hot-reload de Vite solo si cambia una address
-
-### Hooks Web3 requeridos en bezhas\_web3/src/hooks/
-
-Si alguno no existe, crearlo automáticamente:
-
-- `useBeZhasPayment.js`  
-- `useStaking.js`  
-- `useFarming.js`  
-- `useDAO.js`  
-- `useTokenBalance.js`  
-- `useApproval.js`  
-- `useContractEvent.js`  
-- `useMultiChain.js`
+Los ABIs de destino NO se editan a mano. El script sólo reescribe un fichero si
+su hash cambia y deja el anterior como `.bak`; el registro queda en
+`scripts/status/sync.log`.
 
 ---
 
-## 💎 FRONTEND — bezhas-web3
+## 💎 FRONTEND
 
-### Stack
+Hay dos frontends, no uno:
 
-- React \+ Vite  
-- Web3/ethers.js  
-- Tailwind CSS  
+- **`control-center/frontend/`** — web principal (Next.js 16, React 19, Tailwind, ethers 6 + viem). Hooks en `hooks/`, ABIs en `lib/abi/`.
+- **`App-nativas/Bezhas-Hub/frontend/`** — Hub (Vite, React 18, wagmi + viem, Tailwind).
+
+### Stack común
+
+- Tailwind CSS · ethers.js / viem  
 - Fuentes: **Syne** (headings) \+ **Space Mono** (monospace/código)
 
 ### Design system
@@ -285,10 +246,9 @@ Si alguno no existe, crearlo automáticamente:
 
 ### Componentes clave existentes
 
-- `bezhas-pay-system.jsx` — Procesador de pagos principal  
-- `bezhas-universal-payments.jsx` — Hub SEPA/SWIFT \+ fiat \+ DeFi  
-- `BeZhasPaymentGateway.jsx` — UI de pagos  
-- `useBeZhasPayment.js` — Hook principal  
+- `App-nativas/Bezhas-Hub/bezhas-pay-system.jsx` — Procesador de pagos principal  
+- `integrations/sync-payments/BeZhasPaymentGateway.jsx` — UI de pagos  
+- `integrations/sync-payments/useBeZhasPayment.js` — Hook principal  
 - Dashboards RWA: ShipTrack, CustomsClear, RWA Cargo, Port Finance, Maritime Insurance, Cold Chain, Real Estate suite  
 - Master Agent Dashboard (6 archivos modulares)
 
@@ -296,7 +256,8 @@ Si alguno no existe, crearlo automáticamente:
 
 - **SEPA/SWIFT:** ING España, IBAN `ES77 1465 0100 91 1766376210`  
 - **Fiat on-ramps:** MoonPay, Transak, Ramp Network  
-- **DeFi:** QuickSwap V3, Uniswap V3, LayerZero, Wormhole
+- **DeFi:** QuickSwap y Uniswap. Hoy el único pool BEZ/USDC (QuickSwap V2) solo tiene polvo: no hay liquidez real (fase 4)
+- **Puentes:** ninguno. `api/config/bridge-policy.js` está vacío; abrir uno exige caso de negocio, modelo de confianza auditado, límites, pausa en ≤ 60 min y salida (ADR-005). Sin ruta aprobada, la API de puentes responde 409
 
 ---
 
@@ -329,13 +290,14 @@ api-key del Gateway y BeZhas llama al puente interno `/bridge`.
 | Enterprise VIP | +1.199 €/mes | 10 | 9.000 | gobernada por DAO | continuo |
 
 Precio por tarea = (coste Claude + cómputo BeZhas) × 1,25 → 0,1969 € las
-*frontier* (Opus) y 0,1271 € las *mid* (Sonnet). 1 crédito = 0,001 €.
+*frontier* (Opus 4.8) y 0,0923 € las *mid* (Sonnet 5, $2/$10 por millón de tokens).
+1 crédito = 0,001 €.
 Al agotar la cuota se factura por créditos; sin customer de Stripe, 402.
 
 El precio del módulo va POR PLAN porque la cuota va por plan, y lleva
 `alwaysBilled`: nunca se comp con los slots gratis del bundle. Es el único
 módulo del catálogo con coste marginal grande — regalarlo en un plan con slots
-libres es servir hasta 1.186 €/mes de cómputo gratis.
+libres es servir hasta 1.019 €/mes de cómputo gratis.
 
 **Archivos clave:** `api/config/operant-services.js` (fuente de verdad del
 catálogo y la economía) · `api/routes/operant.js` · `api/services/operantUsage.js`
@@ -408,6 +370,14 @@ Disponibles para operaciones externas:
 
 ## 📋 COMANDOS FRECUENTES
 
+\# Comprobación local antes de desplegar en GCP (flujo vigente: deploy/gcp/README.md)
+
+./deploy/gcp/preflight.sh
+
+# Vigilancia de solo lectura de BEZ, Safe y paymaster (runbook docs/runbooks/PAUSA-Y-REVERSION.md)
+
+cd api && node scripts/vigia-cadena.js
+
 \# Compilar contratos (Foundry — NO Hardhat)
 
 cd smart-contracts
@@ -417,6 +387,10 @@ forge build --sizes
 \# Test contratos
 
 forge test -vvv
+
+\# Propagar ABIs y direcciones tras compilar o desplegar
+
+pnpm sync:abi
 
 \# Deploy local (Anvil)
 
@@ -444,14 +418,13 @@ cd control-center/frontend && pnpm install && pnpm dev
 
 Cuando se crea un nuevo contrato o función:
 
-- [ ] Contrato `.sol` en `bezhas_blockchain/contracts/`  
-- [ ] `pnpm hardhat compile` exitoso  
-- [ ] ABI sincronizado a `bezhas_web3/src/abis/`  
-- [ ] Address añadida a `bezhas_web3/src/contracts/addresses.ts`  
-- [ ] Hook creado en `bezhas_web3/src/hooks/`  
+- [ ] Contrato `.sol` en `smart-contracts/src/` con su test en `smart-contracts/test/`  
+- [ ] `forge build --sizes` y `forge test -vvv` en verde  
+- [ ] Dirección añadida a `smart-contracts/deployments/<chainId>.json`  
+- [ ] `pnpm sync:abi` ejecutado (ABI en `api`, `sdk`, `control-center/frontend/lib/abi`)  
+- [ ] Hook o cliente actualizado en el frontend que lo use  
 - [ ] Componente UI actualizado/creado  
 - [ ] Tests de integración actualizados  
-- [ ] `sync.log` refleja los cambios  
 - [ ] Addresses actualizadas en este CLAUDE.md (sección contratos)
 
 ---
@@ -475,7 +448,7 @@ Cuando se crea un nuevo contrato o función:
 - Staking: infraestructura que genera rendimientos (gasto → activo)  
 - Settlement real-time: liquidez inmediata  
 - Due Diligence inmutable: auditoría on-chain reduce costes M\&A  
-- Gas fees reducidos: el token paga operaciones
+- Gas patrocinado: BeZhas paga el gas en POL por el cliente (ERC-4337), que opera sin tener cripto
 
 ### Sectores objetivo B2B
 

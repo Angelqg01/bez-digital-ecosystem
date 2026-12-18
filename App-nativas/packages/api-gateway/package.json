@@ -20,7 +20,7 @@
     "morgan": "^1.10.0",
     "pg": "^8.11.5"
   },
-  "packageManager": "pnpm@11.0.0",
+  "packageManager": "pnpm@11.21.0",
   "engines": {
     "pnpm": ">=11"
   }

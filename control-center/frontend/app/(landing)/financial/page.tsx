@@ -200,7 +200,7 @@ export default function FinancialPage() {
           {/*  Yield & Emission Caps  */}
           <div className="col-span-12 glass-panel overflow-hidden rounded-xl">
             <div className="bg-surface-container-high px-8 py-4 border-b border-white/5">
-              <h4 className="text-sm font-bold italic tracking-widest uppercase">Rendimiento Sostenible por Perfil</h4>
+              <h4 className="text-sm font-bold italic tracking-widest uppercase">Parámetros previstos · sin activar</h4>
             </div>
             <div className="p-8 grid grid-cols-1 md:grid-cols-2 gap-8">
               <div className="space-y-4">
@@ -216,11 +216,11 @@ export default function FinancialPage() {
                   </div>
                   <div className="flex justify-between items-center p-3 bg-white/5 rounded-lg">
                     <span className="text-sm text-on-surface-variant">APR Base Validador</span>
-                    <span className="font-bold text-tertiary">~8.2%</span>
+                    <span className="font-bold text-on-surface-variant">No activo</span>
                   </div>
                   <div className="flex justify-between items-center p-3 bg-white/5 rounded-lg">
                     <span className="text-sm text-on-surface-variant">APR Máximo (Core Nexus)</span>
-                    <span className="font-bold text-tertiary">~12.4%</span>
+                    <span className="font-bold text-on-surface-variant">No activo</span>
                   </div>
                 </div>
               </div>
@@ -236,12 +236,12 @@ export default function FinancialPage() {
                     <span className="font-bold text-primary">25,000 BEZ</span>
                   </div>
                   <div className="flex justify-between items-center p-3 bg-white/5 rounded-lg">
-                    <span className="text-sm text-on-surface-variant">APY Pool Principal (BEZ-USDT)</span>
-                    <span className="font-bold text-tertiary">~14.2%</span>
+                    <span className="text-sm text-on-surface-variant">APY pool principal</span>
+                    <span className="font-bold text-on-surface-variant">No activo</span>
                   </div>
                   <div className="flex justify-between items-center p-3 bg-white/5 rounded-lg">
                     <span className="text-sm text-on-surface-variant">APY con Lock 365d (3x)</span>
-                    <span className="font-bold text-tertiary">~42.6%</span>
+                    <span className="font-bold text-on-surface-variant">No activo</span>
                   </div>
                 </div>
               </div>
@@ -253,7 +253,7 @@ export default function FinancialPage() {
           <div className="absolute inset-0 bg-primary/5"></div>
           <h2 className="text-4xl font-black italic tracking-tighter uppercase mb-6 relative z-10">Integrate Kinetic <span className="text-primary">Financials</span></h2>
           <p className="text-on-surface-variant max-w-xl mx-auto mb-10 relative z-10 leading-relaxed">
-            Deploy your logistics firm's capital with precision. Access deep liquidity, automated hedging, and instant global payouts.
+            Deploy your logistics firm's capital with precision. Pagos y liquidación sobre Polygon. Staking y farming no están activos: ningún rendimiento está garantizado.
           </p>
           <div className="flex flex-col sm:flex-row gap-4 justify-center relative z-10">
             <a href="/login" className="bg-primary text-white font-bold tracking-widest px-10 py-4 text-sm uppercase hover:shadow-[0_0_30px_rgba(13,51,242,0.4)] transition-all inline-flex items-center justify-center">

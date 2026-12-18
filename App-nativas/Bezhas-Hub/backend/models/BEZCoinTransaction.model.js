@@ -330,11 +330,10 @@ bezCoinTransactionSchema.methods.applyVIPDiscount = function (vipTier, discountP
 };
 
 // Hook pre-save para calcular fees totales
-bezCoinTransactionSchema.pre('save', function (next) {
+bezCoinTransactionSchema.pre('save', function () {
     if (this.isModified('fees')) {
         this.calculateTotalFees();
     }
-    next();
 });
 
 // Método estático para MoonPay webhook processing

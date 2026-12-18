@@ -256,11 +256,10 @@ vipSubscriptionSchema.methods.cancel = function (reason, cancelledBy = 'user') {
 };
 
 // Hook pre-save para calcular estadísticas
-vipSubscriptionSchema.pre('save', function (next) {
+vipSubscriptionSchema.pre('save', function () {
     if (this.isModified('savingsHistory')) {
         this.stats.totalSavings = this.calculateTotalSavings();
     }
-    next();
 });
 
 // Hook para expirar suscripciones

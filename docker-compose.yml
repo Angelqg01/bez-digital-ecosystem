@@ -23,17 +23,22 @@ services:
     image: redis:7.4-alpine
     container_name: bezhas-redis
     restart: unless-stopped
-    command: redis-server --maxmemory 2gb --maxmemory-policy allkeys-lru --appendonly yes
+    # Contraseña obligatoria (SEC-11): sin REDIS_PASSWORD en .env el stack no arranca, en vez de arrancar abierto.
+    command: redis-server --requirepass "${REDIS_PASSWORD:?define REDIS_PASSWORD en .env}" --maxmemory 2gb --maxmemory-policy allkeys-lru --appendonly yes
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?define REDIS_PASSWORD en .env}
     volumes:
       - redis-data:/data
     ports:
       # Mismo caso que el Postgres de arriba: el 6379 del anfitrión lo ocupa el
       # Redis del proyecto operant. Dentro de la red sigue siendo el 6379.
-      - "${REDIS_HOST_PORT:-6380}:6379"
+      # Sólo en 127.0.0.1 y con contraseña: publicado en 0.0.0.0 quedaba al alcance de cualquier
+      # equipo de la red.
+      - "127.0.0.1:${REDIS_HOST_PORT:-6380}:6379"
     networks:
       - bezhas-net
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -57,11 +62,8 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql/data
     ports:
-      # El 5432 del anfitrión ya lo ocupa el Postgres del proyecto bezhas-hub,
-      # y el arranque moría con "Bind for 0.0.0.0:5432 failed: port is already
-      # allocated". Dentro de la red sigue siendo el 5432 de siempre; esto solo
-      # cambia por dónde se entra desde fuera. Ajustable con POSTGRES_HOST_PORT.
-      - "${POSTGRES_HOST_PORT:-5433}:5432"
+      # Sólo en 127.0.0.1: publicado en 0.0.0.0 quedaba al alcance de cualquier equipo de la red.
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5433}:5432"
     networks:
       - bezhas-net
     healthcheck:
@@ -135,13 +137,17 @@ services:
       RATE_LIMIT_MAX:   ${RATE_LIMIT_MAX:-2000}
       # Frontends locales (landing de Next y Hub de Vite): la API corre en modo producción y sólo admite *.bezhas.com por
       # defecto, así que sin esto el navegador no puede llamarla en desarrollo (el preflight devuelve 500).
-      CORS_EXTRA_ORIGINS: ${CORS_EXTRA_ORIGINS:-http://localhost:3000,http://localhost:5173}
+      # Orígenes locales permitidos aunque la API corra en modo producción (en Docker): el frontend (3000), Vite (5173)
+      # y las SubApps con sus puertos de desarrollo: genesis 3004, wallet 3010, gas 3011, edge 3012, vision 3013,
+      # capital 3014, prestige 3015, cargolink 3016, pay/energy 3017, purescan 3018, sphere 3020. Sin ellos, los POST
+      # (login SIWE...) de una SubApp en desarrollo dan 403 por CORS.
+      CORS_EXTRA_ORIGINS: ${CORS_EXTRA_ORIGINS:-http://localhost:3000,http://localhost:5173,http://localhost:3004,http://localhost:3010,http://localhost:3011,http://localhost:3012,http://localhost:3013,http://localhost:3014,http://localhost:3015,http://localhost:3016,http://localhost:3017,http://localhost:3018,http://localhost:3020}
       # Pagos del chat (Stripe): a dónde vuelve el usuario. En desarrollo local es el Hub de Vite; en producción
       # se usa FRONTEND_URL / https://bezhas.com y un http://localhost allí se rechaza.
       CHAT_CHECKOUT_RETURN_BASE: ${CHAT_CHECKOUT_RETURN_BASE:-http://localhost:5173}
       ALLOW_LOCAL_CHECKOUT_RETURN: ${ALLOW_LOCAL_CHECKOUT_RETURN:-true}
       DATABASE_URL:     postgresql://bezhas:${POSTGRES_PASSWORD:?define POSTGRES_PASSWORD en .env}@postgres:5432/bezhas
-      REDIS_URL:        redis://redis:6379
+      REDIS_URL:        redis://:${REDIS_PASSWORD}@redis:6379
       JWT_SECRET:       ${JWT_SECRET}
       BEZHAS_API_KEY:   ${BEZHAS_API_KEY}
       # Firma de los access token OAuth 2.1 del MCP. Sin ellas el proceso cae a
@@ -165,6 +171,12 @@ services:
       # fallan al usarse — pero la API arranca igual, que antes no era el caso.
       STRIPE_SECRET_KEY:     ${STRIPE_SECRET_KEY:-}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      # BEZ-Pay, cuenta demo de desarrollo (Fase 6): proveedor de pagos simulado y su checkout en
+      # /api/bezpay/demo. Sólo en local: la API lo ignora en Cloud Run y con BEZPAY_ALLOW_LIVE.
+      # Crear o reiniciar la cuenta: scripts/dev/bezpay-demo.sh create | reset.
+      BEZPAY_DEMO_ENABLED:   ${BEZPAY_DEMO_ENABLED:-true}
+      BEZPAY_DEMO_API_URL:   ${BEZPAY_DEMO_API_URL:-http://localhost:3001}
+      BEZPAY_PUBLIC_URL:     ${BEZPAY_PUBLIC_URL:-http://localhost:3017}
       # HMAC del webhook bancario (/api/webhooks/bank). Sin él la ruta responde
       # 503: antes seguía adelante sin verificar y acuñaba BEZ con cualquier POST.
       BANK_WEBHOOK_SECRET:   ${BANK_WEBHOOK_SECRET:-}
@@ -429,6 +441,12 @@ services:
     build:
       context: ./control-center/frontend
       dockerfile: Dockerfile
+      # Next.js incrusta NEXT_PUBLIC_* al COMPILAR, no al arrancar. Sin esto la imagen
+      # salía con el valor por defecto del Dockerfile (https://api.bezhas.com/api) y el
+      # panel local hablaba con la API de producción. El despliegue a GCP no pasa por
+      # aquí: usa deploy/gcp/cloudbuild.yaml con su propio --build-arg.
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:3001/api}
     container_name: bezhas-control-center
     restart: unless-stopped
     depends_on:
@@ -442,7 +460,12 @@ services:
       NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-/api}
       # Sin nodo L2 propio desplegado en este alcance: apunta a un RPC público
       # de la red donde SÍ están los contratos (ver tabla de CLAUDE.md).
-      NEXT_PUBLIC_RPC_URL: ${NEXT_PUBLIC_RPC_URL:-https://bsc-dataseed.binance.org}
+      NEXT_PUBLIC_RPC_URL: ${NEXT_PUBLIC_RPC_URL:-https://polygon-bor-rpc.publicnode.com}
+      # Las rutas del servidor de Next (p. ej. /api/monitor) llaman a la API por la red
+      # interna de Docker: NEXT_PUBLIC_API_URL es relativo (/api) y no sirve desde el servidor.
+      API_INTERNAL_URL: ${API_INTERNAL_URL:-http://bezhas-api:3001/api}
+      # Solo en el servidor; la API lo exige para /api/monitor/overview (sin él, el War Room recibe 401).
+      MONITOR_ACCESS_TOKEN: ${MONITOR_ACCESS_TOKEN:-}
     ports:
       - "3000:3000"
     networks:
@@ -470,7 +493,7 @@ services:
       # server.js aborta sin ella ("FATAL: INTERNAL_API_KEY required") y la manda
       # como x-internal-key a la API: tiene que ser la misma que la de bezhas-api.
       INTERNAL_API_KEY:  ${OPERANT_ADMIN_KEY:?define OPERANT_ADMIN_KEY en .env}
-      REDIS_URL:         redis://redis:6379
+      REDIS_URL:         redis://:${REDIS_PASSWORD}@redis:6379
     ports:
       - "4001:4001"
     networks:

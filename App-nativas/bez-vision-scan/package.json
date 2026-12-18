@@ -12,7 +12,7 @@
     "dev:backend": "pnpm run start --workspace=backend",
     "dev": "pnpm run dev:frontend & pnpm run dev:backend"
   },
-  "packageManager": "pnpm@11.0.0",
+  "packageManager": "pnpm@11.21.0",
   "engines": {
     "pnpm": ">=11"
   }

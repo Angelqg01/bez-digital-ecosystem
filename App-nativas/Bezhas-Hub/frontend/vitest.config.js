@@ -7,6 +7,8 @@ export default defineConfig({
     test: {
         globals: true,
         environment: 'jsdom',
+        // Node 25+ expone un localStorage global propio que tapa el de jsdom.
+        poolOptions: { forks: { execArgv: ['--no-experimental-webstorage'] } },
         setupFiles: ['./src/tests/setup.js'],
         include: ['src/**/*.{test,spec}.{js,jsx,ts,tsx}'],
         exclude: ['node_modules', 'dist'],

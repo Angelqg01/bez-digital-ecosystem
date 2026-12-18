@@ -40,7 +40,7 @@ const FALLBACK_ABIS: Record<string, string[]> = {
         'function deposit(uint256 pid,uint256 amount,uint256 lockDays)',
         'function withdraw(uint256 pid,uint256 amount)',
         'function claim(uint256 pid)',
-        'function userInfo(uint256 pid,address user) view returns (uint128 amount,uint128 rewardDebt,uint64 lockEndTimestamp,uint64 multiplier)',
+        'function userInfo(uint256 pid,address user) view returns (uint128 amount,uint256 rewardDebt,uint64 lockEndTimestamp,uint64 multiplier,uint256 pendingRewards)',
         'function pendingBez(uint256 pid,address user) view returns (uint256)',
         'function poolInfo(uint256 pid) view returns (address lpToken,uint128 allocPoint,uint64 lastRewardBlock,uint64 isLP,uint256 accBezPerShare)',
     ],

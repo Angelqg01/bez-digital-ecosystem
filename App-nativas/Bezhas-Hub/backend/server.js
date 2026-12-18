@@ -969,13 +969,13 @@ app.use('/api/identity', require('./routes/identity.routes')); // BeZhas_ID úni
 app.use('/api/rwa', deprecatedSubappRoute('rwa_operations', SUBAPP_URLS.capital));
 app.use('/api/logistics', deprecatedSubappRoute('logistics_operations', SUBAPP_URLS.cargo));
 app.use('/api/webhooks', webhookRoutes);
-app.use('/api/automation', automationRoutes);
+// Sólo administradores: ejecuta flujos que envían correo y hacen peticiones desde el servidor.
+app.use('/api/automation', verifyCoreAdminToken, automationRoutes);
 app.use('/api/ai', aiChatRoutes);
 app.use('/api/ai-workspace', aiWorkspaceRoutes); // chat RAG seguro (requiere login)
 app.use('/api/admin/sdk', require('./routes/sdkAdmin.routes')); // SDK & AI Admin Management
 // app.use('/api/plugins', require('./routes/pluginRoutes')); // Removed due to Prisma dependency missing in Prod
 app.use('/api/mcp', require('./routes/mcp.routes')); // MCP Tools Integration
-app.use('/api/automation', require('./routes/automation.routes')); // Automation Engine & Workflows
 app.use('/api/contacts', contactRoutes);
 app.use('/api/marketplace', deprecatedSubappRoute('marketplace_operations', SUBAPP_URLS.capital));
 // NOTE: /api/diagnostic already mounted at L664 — removed duplicate
@@ -1078,8 +1078,6 @@ app.use('/api/upload', uploadRoutes); // IPFS Upload enabled
 app.use('/api/moonpay', deprecatedSubappRoute('moonpay_operations', SUBAPP_URLS.pay));
 
 // Automation Routes (AI-driven economy)
-// automationRoutes were declared above
-app.use('/api/automation', automationRoutes);
 
 // NEW: VIP System Routes
 const vipRoutes = require('./routes/vip.routes');

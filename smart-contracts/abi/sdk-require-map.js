@@ -1,6 +1,6 @@
 /**
  * Auto-generated ABI_ARTIFACTS map for sdk/contracts.js
- * Generated: 2026-05-11T18:41:55.315Z
+ * Generated: 2026-11-21T11:40:49.004Z
  * Contracts: 88
  * 
  * Copy this block into sdk/contracts.js to replace the existing ABI_ARTIFACTS

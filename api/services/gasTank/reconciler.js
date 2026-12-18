@@ -9,7 +9,8 @@
  *
  *   settleFromEvent(ev)            liquida una UserOperationEvent
  *   scan({provider, from, to})     lee los eventos de un rango de bloques y los liquida
- *   runOnce({provider})            avanza desde el cursor persistido (con confirmaciones)
+ *   runOnce({provider})            avanza desde el cursor persistido (con confirmaciones) y libera los
+ *                                  patrocinios que caducaron sin incluirse hasta el bloque ya liquidado
  */
 
 const { ethers } = require('ethers');
@@ -49,6 +50,8 @@ async function settleFromEvent({ entryPoint, chainId, sender, nonce, success, ac
     const out = await L.settle(key, gasCredits + feeCredits, {
         txHash, chainId, opType: success ? 'sponsoredUserOp' : 'sponsoredUserOpReverted',
         gasUsed: null, userRef: sender,
+        // Para conciliar con Stripe: coste real en wei y precio de POL con que se cobró.
+        gasCostWei: BigInt(actualGasCost).toString(), polEur, feeCredits,
     });
     return { key, gasCredits, feeCredits, ...out };
 }
@@ -90,17 +93,28 @@ async function runOnce({ provider, entryPoint, paymaster, chainId, name = 'gas-t
              ON CONFLICT (name) DO UPDATE SET last_block = EXCLUDED.last_block, updated_at = NOW()`,
             [name, chainId, to]);
     }
-    return { scanned: to - from + 1, from, to, results };
+    let released = 0;
+    if (!results.some((r) => r.error) && typeof provider.getBlock === 'function') {
+        const block = await provider.getBlock(to);
+        if (block) released = await (deps.ledger || ledger).releaseSignedBefore(Number(block.timestamp));
+    }
+    return { scanned: to - from + 1, from, to, results, released };
 }
 
 let timer = null;
 /** Arranca el conciliador si el patrocinio está configurado (GAS_TANK_ENTRYPOINT/PAYMASTER/CHAIN_ID). Devuelve false si no. */
 function start(intervalMs = 30_000, env = process.env) {
     if (timer || !env.GAS_TANK_ENTRYPOINT || !env.GAS_TANK_PAYMASTER || !env.GAS_TANK_CHAIN_ID) return false;
+    let startBlock;
+    try { startBlock = cfg.startBlock(env); } catch (e) {
+        // Sin bloque de inicio válido no se arranca: mejor reservas retenidas que eventos perdidos.
+        logger.error({ err: e.message }, '[gasTank] conciliador sin arrancar');
+        return false;
+    }
     const params = {
         entryPoint: ethers.getAddress(env.GAS_TANK_ENTRYPOINT), paymaster: ethers.getAddress(env.GAS_TANK_PAYMASTER),
         chainId: Number(env.GAS_TANK_CHAIN_ID),
-        startBlock: env.GAS_TANK_START_BLOCK ? Number(env.GAS_TANK_START_BLOCK) : null,
+        startBlock,
     };
     const tick = () => runOnce({ provider: require('../contractService').getProvider(), ...params })
         .catch((e) => logger.warn({ err: e.message }, '[gasTank] conciliador'));

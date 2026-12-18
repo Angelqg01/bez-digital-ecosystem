@@ -22,6 +22,7 @@ const rateLimit = require('express-rate-limit');
 
 const { authenticateApp, requireScope } = require('../middleware/gateway-auth');
 const erpConnections = require('../services/erpConnections');
+const erpAnchor = require('../services/erp/anchor');
 const { IDS, describirErp, canonical } = require('../services/erp');
 const { ErpHttpError } = require('../services/erp/httpGuard');
 const logger = require('../utils/logger');
@@ -61,8 +62,12 @@ function fallo(res, err, contexto) {
             ERP_SIN_DPA: 412, ERP_ESCRITURA_NO_AUTORIZADA: 403,
             ERP_INACTIVA: 409, ERP_PRUEBA_FALLIDA: 409,
             ERP_CREDENCIALES: 502, ERP_TIMEOUT: 504,
+            ERP_ANCLA_VALOR: 422,
         }[err.code] || 502;
         return res.status(estado).json({ error: err.message, code: err.code });
+    }
+    if (err?.code === 'ERP_TIPO_DESCONOCIDO' || err?.code === 'ERP_ANCLA_VALOR') {
+        return res.status(err.code === 'ERP_ANCLA_VALOR' ? 422 : 400).json({ error: err.message, code: err.code });
     }
     logger.error({ error: err.message, contexto }, 'Fallo en rutas ERP');
     return res.status(500).json({ error: 'No se pudo completar la operación con el ERP.' });
@@ -243,6 +248,32 @@ router.post('/connections/:id/documents/:tipo', async (req, res) => {
         if (!r) return res.status(404).json({ error: 'Conexión no encontrada.' });
         res.status(r.reintento ? 200 : 201).json({ success: true, resultado: r });
     } catch (err) { fallo(res, err, 'escribir documento'); }
+});
+
+/**
+ * POST /erp/connections/:id/anchor/:tipo/:docId — prueba de existencia del documento.
+ *
+ * Calcula la hoja sha256(0x00 ‖ sal ‖ documento canónico) y la deja para el próximo lote.
+ * En Polygon sólo se publica la raíz del lote. La respuesta incluye la sal: guárdala,
+ * hace falta para demostrar el documento ante un tercero. Idempotente por contenido:
+ * el mismo documento sin cambios devuelve el registro anterior (200).
+ */
+router.post('/connections/:id/anchor/:tipo/:docId', async (req, res) => {
+    try {
+        const r = await erpAnchor.registrar(req.registeredApp.id, req.params.id, req.params.tipo, req.params.docId);
+        if (!r) return res.status(404).json({ error: 'Conexión o documento no encontrado.' });
+        res.status(r.reutilizada ? 200 : 201).json({ success: true, anclaje: r });
+    } catch (err) { fallo(res, err, 'anclar documento'); }
+});
+
+/** GET /erp/anchor/leaves/:leafId — estado, prueba de inclusión y transacción de anclaje. */
+router.get('/anchor/leaves/:leafId', async (req, res) => {
+    try {
+        if (!/^[0-9a-f-]{36}$/i.test(req.params.leafId)) return res.status(400).json({ error: 'leafId no válido.' });
+        const r = await erpAnchor.pruebaDe(req.registeredApp.id, req.params.leafId);
+        if (!r) return res.status(404).json({ error: 'Hoja no encontrada.' });
+        res.json({ success: true, prueba: r });
+    } catch (err) { fallo(res, err, 'prueba de anclaje'); }
 });
 
 module.exports = router;

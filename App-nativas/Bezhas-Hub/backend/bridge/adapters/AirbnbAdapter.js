@@ -13,8 +13,8 @@ const axios = require('axios');
 const logger = require('../../utils/logger');
 
 // Models
-const BridgeSyncedItem = require('../../models/pg/BridgeSyncedItem');
-const BridgeOrder = require('../../models/BridgeOrder.model');
+const BridgeOrder = require('../../models/pg/BridgeOrder');
+const { guardarItemSincronizado } = require('./itemStore');
 
 class AirbnbAdapter extends BaseAdapter {
     constructor(config = {}) {
@@ -84,18 +84,7 @@ class AirbnbAdapter extends BaseAdapter {
             for (const listing of listings) {
                 const transformed = this.transformToBeZhasFormat(listing);
 
-                const syncedItem = await BridgeSyncedItem.findOneAndUpdate(
-                    { platform: 'airbnb', externalId: listing.id },
-                    {
-                        ...transformed,
-                        platform: 'airbnb',
-                        externalId: listing.id,
-                        beZhasId: `BEZ_airbnb_${listing.id}`,
-                        syncStatus: 'synced',
-                        lastSyncAt: new Date(),
-                    },
-                    { upsert: true, new: true }
-                );
+                const syncedItem = await guardarItemSincronizado('airbnb', listing.id, transformed);
 
                 savedItems.push(syncedItem);
             }
@@ -156,7 +145,7 @@ class AirbnbAdapter extends BaseAdapter {
     async handleReservationCreated(payload) {
         const { confirmation_code, listing, guest, start_date, end_date, total_price } = payload;
 
-        const order = await BridgeOrder.create({
+        const { order, created } = await BridgeOrder.createIfAbsent({
             beZhasOrderId: `BEZ_ORD_airbnb_${confirmation_code}`,
             externalOrderId: confirmation_code,
             platform: 'airbnb',
@@ -182,6 +171,8 @@ class AirbnbAdapter extends BaseAdapter {
             paymentStatus: 'pending',
         });
 
+        if (!created) return { processed: true, duplicate: true, orderId: order.beZhasOrderId };
+
         this.emit('order_created', { order });
         return { processed: true, orderId: order.beZhasOrderId };
     }
@@ -192,11 +183,10 @@ class AirbnbAdapter extends BaseAdapter {
     async handleReservationConfirmed(payload) {
         const { confirmation_code } = payload;
 
-        const order = await BridgeOrder.findOneAndUpdate(
-            { platform: 'airbnb', externalOrderId: confirmation_code },
-            { status: 'confirmed', paymentStatus: 'paid' },
-            { new: true }
-        );
+        // Atómico: sólo la PRIMERA confirmación pasa el pedido a pagado y emite el evento de pago (antes, repetir el webhook pagaba de nuevo).
+        const { order, transitioned } = await BridgeOrder.markPaidByExternal('airbnb', confirmation_code, 'confirmed');
+        if (!order) return { processed: false, reason: 'Order not found' };
+        if (!transitioned) return { processed: true, duplicate: true };
 
         this.emit('payment_received', {
             id: confirmation_code,
@@ -214,15 +204,11 @@ class AirbnbAdapter extends BaseAdapter {
     async handleReservationCancelled(payload) {
         const { confirmation_code, refund_amount } = payload;
 
-        await BridgeOrder.findOneAndUpdate(
-            { platform: 'airbnb', externalOrderId: confirmation_code },
-            {
-                status: 'cancelled',
-                paymentStatus: refund_amount > 0 ? 'refunded' : 'cancelled',
-                'refund.amount': refund_amount,
-                'refund.processedAt': new Date(),
-            }
-        );
+        await BridgeOrder.updateByExternal('airbnb', confirmation_code, {
+            status: 'cancelled',
+            paymentStatus: refund_amount > 0 ? 'refunded' : 'cancelled',
+            metadata: { refund: { amount: refund_amount, processedAt: new Date().toISOString() } },
+        });
 
         return { processed: true };
     }

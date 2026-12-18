@@ -1,6 +1,7 @@
 const request = require('supertest');
 const { mockQuery, mockContractService } = require('../helpers');
 const app = require('../../index');
+const { cadenaDeServicio } = require('../../config/chain-policy');
 
 describe('Routes: /api/contracts', () => {
     beforeEach(() => jest.clearAllMocks());
@@ -11,7 +12,8 @@ describe('Routes: /api/contracts', () => {
             const res = await request(app).get('/api/contracts');
             expect(res.status).toBe(200);
             expect(res.body.contracts).toEqual({ BEZCoinV2: '0x1111' });
-            expect(mockContractService.getAllAddresses).toHaveBeenCalledWith(parseInt(process.env.BEZHAS_CHAIN_ID || '31337', 10));
+            // La cadena por defecto la decide chain-policy (BEZHAS_CHAIN_ID, CHAIN_ID o el entorno), no el test.
+            expect(mockContractService.getAllAddresses).toHaveBeenCalledWith(cadenaDeServicio());
         });
 
         it('accepts custom chainId', async () => {

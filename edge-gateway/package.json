@@ -27,7 +27,7 @@
   "devDependencies": {
     "aedes": "^0.51.3"
   },
-  "packageManager": "pnpm@11.0.0",
+  "packageManager": "pnpm@11.21.0",
   "engines": {
     "pnpm": ">=11"
   }

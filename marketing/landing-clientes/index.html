@@ -1,0 +1,646 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BeZhas Q-Trust</title>
+<link rel="icon" type="image/png" href="logo-bezhas.png">
+<meta name="description" content="BeZhas Q-Trust: diagnóstico poscuántico disponible hoy para empresas, y hoja de ruta hacia sellado y cuentas poscuánticas.">
+<link rel="alternate" hreflang="es" href="index.html">
+<link rel="alternate" hreflang="en" href="index-en.html">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=Inter:wght@400;500;600&family=Space+Mono:wght@400;700&display=swap">
+<style>
+/* VOICE  comercial y cercano: un socio que explica antes de vender
+   IDEA   un contrato con dos sellos que envejecen: la firma clásica caduca, el sello Q-Trust sigue valiendo
+   PICTURE documento interactivo con selector de año 2026-2040 en el primer pantallazo
+   COLOUR fondo noche #0B1220, superficie #131F36, tinta #F4F1EA, turquesa #00D4AA (lo que protege), oro #FFD700 (acción), rosa #FF6B9D (riesgo)
+   TYPE   Syne para títulos, Inter para texto, Space Mono solo para cifras
+   LAYOUT escritorio: título arriba a la izquierda y documento a la derecha; móvil: título, documento, botones */
+:root{color-scheme:dark;--bg:#0B1220;--bg2:#101A2E;--card:#131F36;--line:#24344F;--ink:#F4F1EA;--soft:#B9C6D3;--mute:#8596AD;--teal:#00D4AA;--gold:#FFD700;--pink:#FF6B9D}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:76px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,Arial,sans-serif;overflow-x:clip}
+a{color:var(--teal)}
+h1,h2,h3{font-family:Syne,Arial,sans-serif;line-height:1.08;letter-spacing:-.02em;margin:0;text-wrap:balance}
+h1{font-size:clamp(34px,5vw,58px);font-weight:800}
+h2{font-size:clamp(28px,3.4vw,42px);font-weight:700;margin-bottom:14px}
+h3{font-size:20px;font-weight:700;margin-bottom:6px}
+p{margin:0 0 12px}
+.wrap{max-width:1200px;margin:0 auto}
+.band{padding:clamp(48px,6vw,96px) max(5vw,16px)}
+.alt{background:var(--bg2)}
+.lede{font-size:18px;color:var(--soft);max-width:62ch}
+.soft{color:var(--soft)}
+.mute{color:var(--mute);font-size:14px}
+.num{font-family:"Space Mono",monospace;font-weight:700}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:12px 22px;border-radius:999px;font-weight:600;text-decoration:none;border:1px solid transparent;cursor:pointer;font:600 16px Inter,Arial,sans-serif}
+.btn.main{background:var(--gold);color:#14130B}
+.btn.main:hover{background:#ffe24d}
+.btn.ghost{border-color:var(--line);color:var(--ink);background:transparent}
+.btn.ghost:hover{border-color:var(--teal)}
+.btn:focus-visible,button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid var(--teal);outline-offset:3px}
+.row{display:flex;flex-wrap:wrap;gap:12px}
+/* nav */
+nav{position:sticky;top:0;z-index:10;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+nav .wrap{display:flex;align-items:center;gap:20px;padding:12px max(5vw,16px);max-width:none}
+.brand{display:flex;align-items:center;gap:10px;color:var(--ink);text-decoration:none;font:800 20px Syne,Arial,sans-serif}
+.links{display:flex;gap:18px;margin-left:auto;flex-wrap:wrap}
+.links a{color:var(--soft);text-decoration:none;font-size:15px}
+.links a:hover{color:var(--ink)}
+nav .btn{min-height:40px;padding:8px 16px}
+/* hero */
+.hero{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:clamp(28px,4vw,64px);align-items:center}
+.hero .lede{margin:18px 0 26px}
+.trust{display:flex;flex-wrap:wrap;gap:8px 20px;margin-top:22px;color:var(--mute);font-size:14px}
+.doc{background:linear-gradient(160deg,#18263F,#111B2F);border:1px solid var(--line);border-radius:22px;padding:24px;box-shadow:0 24px 60px -30px #000}
+.paper{position:relative;background:#F4F1EA;color:#1B2433;border-radius:12px;padding:22px 22px 18px;overflow:hidden}
+.paper .t{font:700 15px Syne,Arial,sans-serif;margin-bottom:10px}
+.paper i{display:block;height:8px;border-radius:4px;background:#D9D4C7;margin:7px 0}
+.seals{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:16px}
+.seal{border-radius:12px;padding:12px;border:2px solid;font-size:13px;line-height:1.4;transition:border-color .4s,background .4s}
+.seal b{display:block;font:700 14px Syne,Arial,sans-serif;margin-bottom:4px}
+.seal svg{width:44px;height:44px;display:block;margin-bottom:6px}
+#sClassic{border-color:#7B8BA3;background:#E9E6DD}
+#sQ{border-color:#00A887;background:#DDF3EC}
+.yr{margin-top:20px}
+.yr label{display:flex;justify-content:space-between;font-size:14px;color:var(--soft)}
+.yr output{font:700 28px "Space Mono",monospace;color:var(--ink)}
+input[type=range]{width:100%;height:44px;background:transparent;appearance:none;-webkit-appearance:none}
+input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:linear-gradient(90deg,var(--teal),var(--gold) 30%,var(--pink) 64%,var(--pink))}
+input[type=range]::-moz-range-track{height:6px;border-radius:3px;background:linear-gradient(90deg,var(--teal),var(--gold) 30%,var(--pink) 64%,var(--pink))}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:26px;border-radius:50%;background:var(--ink);border:4px solid var(--bg);margin-top:-10px;box-shadow:0 0 0 2px var(--teal)}
+input[type=range]::-moz-range-thumb{width:20px;height:20px;border-radius:50%;background:var(--ink);border:4px solid var(--bg);box-shadow:0 0 0 2px var(--teal)}
+.ticks{display:flex;justify-content:space-between;font-size:12px;color:var(--mute);font-family:"Space Mono",monospace}
+#note{margin-top:10px;font-size:14px;color:var(--soft);min-height:3em}
+/* grids */
+.g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;margin-top:28px}
+.g4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-top:28px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:24px}
+.alt .card{background:var(--bg)}
+.card p{color:var(--soft);font-size:15px;margin:0}
+.ico{width:40px;height:40px;margin-bottom:14px}
+/* timeline */
+.tl{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin-top:32px;border-top:2px solid var(--line)}
+.tl div{padding:18px 16px 0 0;position:relative}
+.tl div::before{content:"";position:absolute;top:-8px;left:0;width:14px;height:14px;border-radius:50%;background:var(--teal)}
+.tl .y{font:700 34px "Space Mono",monospace;color:var(--teal);display:block}
+.tl p{color:var(--soft);font-size:15px}
+/* quiz */
+.quiz{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:28px;margin-top:28px;align-items:start}
+.q{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:14px 0;border-bottom:1px solid var(--line)}
+.q span{font-size:16px}
+.yn{display:flex;gap:6px;flex:none}
+.yn button{min-width:56px;min-height:44px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--soft);font:600 15px Inter,Arial,sans-serif;cursor:pointer}
+.yn button[aria-pressed=true]{background:var(--teal);color:#06261F;border-color:var(--teal)}
+.res{position:sticky;top:90px}
+.meter{height:14px;border-radius:7px;background:var(--line);overflow:hidden;margin:14px 0 6px}
+.meter div{height:100%;width:0;background:var(--teal);transition:width .5s,background .5s}
+#lvl{font:800 30px Syne,Arial,sans-serif}
+/* layers */
+.layers{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:28px;margin-top:28px;align-items:start}
+.stackl{display:flex;flex-direction:column;gap:8px}
+.stackl button{display:flex;align-items:center;gap:14px;text-align:left;min-height:52px;padding:10px 16px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:600 16px Inter,Arial,sans-serif;cursor:pointer;transition:border-color .2s,transform .2s}
+.stackl button .k{font:700 14px "Space Mono",monospace;color:var(--teal);width:28px}
+.stackl button[aria-selected=true]{border-color:var(--teal);transform:translateX(6px);background:#15283A}
+.detail{min-height:280px}
+.detail .tag{display:inline-block;font:700 13px "Space Mono",monospace;color:#06261F;background:var(--teal);border-radius:6px;padding:3px 8px;margin-bottom:12px}
+.detail dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:8px 16px;margin:16px 0 0}
+.detail dt{color:var(--mute);font-size:14px}
+.detail dd{margin:0}
+/* products */
+.tbl{overflow-x:auto;margin-top:28px;border:1px solid var(--line);border-radius:18px}
+table{width:100%;border-collapse:collapse;min-width:640px}
+th,td{text-align:left;padding:16px 18px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:14px;color:var(--mute);font-weight:600}
+tr:last-child td{border-bottom:0}
+td:first-child{font:700 17px Syne,Arial,sans-serif;white-space:nowrap}
+.buy{margin-top:20px;display:grid;gap:14px;border-color:var(--gold)}.buy p{margin:0}.buyrow{display:flex;flex-wrap:wrap;gap:12px}
+td.p{white-space:nowrap;font-family:"Space Mono",monospace;font-size:14px;color:var(--gold)}
+/* steps */
+.steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-top:28px;counter-reset:s}
+.steps .card{position:relative;padding-top:56px}
+.steps .card::before{counter-increment:s;content:counter(s);position:absolute;top:18px;left:24px;width:28px;height:28px;border-radius:50%;background:var(--gold);color:#14130B;font:700 15px "Space Mono",monospace;display:grid;place-items:center}
+/* status */
+.status{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 28px;margin-top:24px}
+.status div{display:flex;justify-content:space-between;gap:16px;padding:12px 0;border-bottom:1px solid var(--line)}
+.status em{font-style:normal;color:var(--teal);font-size:14px;white-space:nowrap}
+.status em.w{color:var(--gold)}
+@media(max-width:640px){.status div{flex-direction:column;gap:4px}.status em{white-space:normal}}
+/* deck */
+.deck{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(24px,4vw,56px);align-items:center}
+.slide{aspect-ratio:16/9;border-radius:16px;background:#0B1220;border:1px solid var(--line);padding:6%;display:flex;flex-direction:column;justify-content:center;position:relative;overflow:hidden}
+.slide small{font:700 11px "Space Mono",monospace;color:var(--teal);letter-spacing:.06em}
+.slide strong{font:800 clamp(28px,4.5vw,52px) Syne,Arial,sans-serif;margin:6px 0}
+.slide span{color:var(--soft);font-size:clamp(12px,1.4vw,16px);max-width:60%}
+.slide svg{position:absolute;right:-4%;top:10%;width:46%;height:80%}
+.deck ul{padding-left:20px;color:var(--soft)}
+.deck li{margin-bottom:6px}
+/* faq */
+.faq{max-width:860px;margin-top:24px}
+details{border-bottom:1px solid var(--line)}
+summary{cursor:pointer;list-style:none;padding:18px 40px 18px 0;font:700 18px Syne,Arial,sans-serif;position:relative}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"+";position:absolute;right:6px;top:14px;font:400 26px Inter,Arial,sans-serif;color:var(--teal)}
+details[open] summary::after{content:"−"}
+details p{color:var(--soft);padding-bottom:18px;margin:0;max-width:70ch}
+/* contact */
+.contact{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(24px,4vw,56px);align-items:start}
+.ch{display:flex;align-items:center;gap:16px;padding:18px 20px;border:1px solid var(--line);border-radius:16px;background:var(--card);margin-bottom:12px;text-decoration:none;color:var(--ink)}
+.ch:hover{border-color:var(--teal)}
+.ch svg{width:30px;height:30px;flex:none}
+.ch b{display:block;font:700 17px Syne,Arial,sans-serif}
+.ch span{color:var(--soft);font-size:15px;overflow-wrap:anywhere}
+#copied{color:var(--teal);font-size:14px;min-height:1.4em}
+.founders{margin:24px 0 8px}.buy.alt2{border-color:var(--line)}
+.cform{margin-top:28px;display:grid;gap:14px}.cform h3,.cform p{margin:0}
+.fgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.cform label{display:grid;gap:6px;font-size:14px;color:var(--soft)}
+.cform input,.cform select,.cform textarea{font:16px Inter,Arial,sans-serif;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px 14px;width:100%;box-sizing:border-box}
+.cform textarea{resize:vertical}
+@media(max-width:640px){.fgrid{grid-template-columns:minmax(0,1fr)}}
+footer{padding:32px max(5vw,16px);border-top:1px solid var(--line);color:var(--mute);font-size:13px}
+footer .wrap{display:grid;gap:10px}
+@media(max-width:980px){.g4,.steps{grid-template-columns:repeat(2,minmax(0,1fr))}.links{display:none}}
+@media(max-width:820px){.hero,.quiz,.layers,.deck,.contact{grid-template-columns:minmax(0,1fr)}.g3{grid-template-columns:minmax(0,1fr)}.res{position:static}.status{grid-template-columns:minmax(0,1fr)}.tl{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:20px}}
+@media(max-width:520px){.g4,.steps{grid-template-columns:minmax(0,1fr)}.seals{grid-template-columns:1fr}.q{flex-direction:column;align-items:flex-start}nav .btn{display:none}}
+@media(max-width:640px){table{min-width:0}thead{display:none}tr{display:grid;padding:14px 16px;border-bottom:1px solid var(--line)}tr:last-child{border-bottom:0}td{border:0;padding:3px 0}td:first-child{font-size:19px;margin-bottom:4px}td[data-l]:not(:first-child)::before{content:attr(data-l) ": ";color:var(--mute);font-size:13px}td.p{white-space:normal}}
+/* organización */
+.proof{border-bottom:1px solid var(--line);padding:0 max(5vw,16px)}
+.pgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+.pf{display:grid;gap:6px;padding:26px 24px;text-decoration:none;color:var(--ink);border-left:1px solid var(--line)}
+.pf:last-child{border-right:1px solid var(--line)}
+.pf:hover{background:var(--bg2)}
+.pf b{font-size:40px;line-height:1;color:var(--teal)}
+.pf span{color:var(--soft);font-size:15px}
+.pf em{font-style:normal;font-size:14px;color:var(--teal)}
+.isnot{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin-top:24px}
+.isnot ul{margin:8px 0 0;padding-left:20px;color:var(--soft)}.isnot li{margin-bottom:8px}
+h3.yes{color:var(--teal)}h3.no{color:var(--pink)}
+.legend{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 8px}
+.st{display:inline-block;font:700 12px "Space Mono",monospace;border-radius:999px;padding:4px 10px;border:1px solid;white-space:nowrap}
+.s1{color:#B9C6D3;border-color:#3A4C6B}.s2{color:#8FB8FF;border-color:#3D5E9C}.s3{color:var(--gold);border-color:#7A6A12}.s4{color:var(--pink);border-color:#7A3550}.s5{color:var(--teal);border-color:#0E6B58}
+.road{list-style:none;margin:18px 0 0;padding:0;border-left:2px solid var(--line)}
+.road li{display:grid;grid-template-columns:96px minmax(0,1fr) auto;gap:16px;align-items:start;padding:16px 0 16px 20px;border-bottom:1px solid var(--line);position:relative}
+.road li::before{content:"";position:absolute;left:-7px;top:22px;width:12px;height:12px;border-radius:50%;background:var(--bg);border:2px solid var(--teal)}
+.road .when{font:700 14px "Space Mono",monospace;color:var(--mute);padding-top:2px}
+.road b{font-family:Syne,Arial,sans-serif;font-size:18px}.road p{margin:4px 0 0;color:var(--soft)}
+#seguridad .g3+.g3{margin-top:20px}
+#seguridad .card a{display:inline-block;margin-top:6px}
+.tiers{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-top:26px}
+.tier{background:var(--bg);border:1px solid var(--line);border-radius:18px;padding:22px}
+.tier.hi{border-color:var(--gold)}
+.tier .amt{display:block;font-size:14px;color:var(--gold);margin-bottom:8px}
+.tier ul{margin:10px 0 0;padding-left:18px;color:var(--soft);font-size:15px}.tier li{margin-bottom:6px}
+.pay2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.pay2 .buy{margin-top:16px}
+
+.chk{display:flex!important;grid-template-columns:none;gap:10px!important;align-items:flex-start}.chk input{width:auto!important;margin-top:4px}
+.fcols{display:grid;grid-template-columns:1.4fr repeat(4,minmax(0,1fr));gap:24px;padding-bottom:24px;border-bottom:1px solid var(--line);margin-bottom:20px}
+.fcols b{display:block;color:var(--ink);font:700 15px Syne,Arial,sans-serif;margin-bottom:10px}
+.fcols a{display:block;color:var(--soft);text-decoration:none;margin-bottom:6px}.fcols a:hover{color:var(--teal)}
+.fcols p{margin:0}
+.fnote{display:grid;gap:10px}
+@media(max-width:980px){.tiers{grid-template-columns:repeat(2,minmax(0,1fr))}.fcols{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){.pgrid{grid-template-columns:minmax(0,1fr)}.pf{border-left:0;border-right:0!important;border-bottom:1px solid var(--line)}.isnot,.pay2{grid-template-columns:minmax(0,1fr)}.road li{grid-template-columns:minmax(0,1fr)}.road li .st{justify-self:start}}
+@media(max-width:520px){.tiers,.fcols{grid-template-columns:minmax(0,1fr)}}
+.lang{color:var(--soft);text-decoration:none;font:700 14px "Space Mono",monospace;border:1px solid var(--line);border-radius:8px;padding:6px 10px}.lang:hover{color:var(--ink);border-color:var(--teal)}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
+</style>
+</head>
+<body>
+
+<nav>
+<div class="wrap">
+<a class="brand" href="#inicio" aria-label="BeZhas, inicio"><img src="logo-bezhas.png" width="32" height="32" alt="">BeZhas</a>
+<div class="links"><a href="#qtrust">Q-Trust</a><a href="#productos">Productos</a><a href="#hoja">Hoja de ruta</a><a href="#seguridad">Seguridad</a><a href="#apoya">Apoya</a><a href="#faq">Preguntas</a></div>
+<a class="lang" href="index-en.html" hreflang="en" lang="en" aria-label="View in English">EN</a>
+<a class="btn main" href="#contacto">Hablemos</a>
+</div>
+</nav>
+
+<header class="band" id="inicio">
+<div class="wrap hero">
+<div>
+<h1>Lo que tu empresa firma hoy tiene que seguir valiendo en 2035</h1>
+<p class="lede">La computación cuántica pondrá en jaque la criptografía que protege contratos, facturas, datos y activos digitales. Con BeZhas Q-Trust preparas tu empresa a tiempo, sin cambiar de sistemas y sin tener que entender de criptografía.</p>
+<div class="row">
+<a class="btn main" href="mailto:yoelceo@bezhas.com?subject=Quiero%20una%20llamada%20de%2030%20minutos%20sobre%20Q-Trust">Reserva 30 minutos sin coste</a>
+<a class="btn ghost" href="#test">Mide tu exposición en 1 minuto</a>
+</div>
+<div class="trust"><span>FIPS 204 (ML-DSA) en la API, por activar; FIPS 203 y 205 en hoja de ruta</span><span>Gas patrocinado: sin necesidad de cripto</span><span>Equipo en Algeciras, España</span></div>
+</div>
+
+<div class="doc" aria-label="Simulación: un contrato firmado hoy con dos sellos, según el año">
+<div class="paper">
+<div class="t">Contrato de suministro · firmado en 2026</div>
+<i style="width:92%"></i><i style="width:78%"></i><i style="width:86%"></i><i style="width:60%"></i>
+<div class="seals">
+<div class="seal" id="sClassic"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="20" fill="none" stroke="currentColor" stroke-width="3"/><path id="crack" d="M14 12l8 10-5 6 9 9" fill="none" stroke="#C2185B" stroke-width="3" opacity="0"/></svg><b>Firma clásica</b><span id="tClassic"></span></div>
+<div class="seal" id="sQ"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="20" fill="none" stroke="#00A887" stroke-width="3"/><g fill="#00A887"><circle cx="16" cy="16" r="2.5"/><circle cx="24" cy="16" r="2.5"/><circle cx="32" cy="16" r="2.5"/><circle cx="16" cy="24" r="2.5"/><circle cx="24" cy="24" r="4"/><circle cx="32" cy="24" r="2.5"/><circle cx="16" cy="32" r="2.5"/><circle cx="24" cy="32" r="2.5"/><circle cx="32" cy="32" r="2.5"/></g></svg><b>Sello Q-Trust</b><span id="tQ"></span></div>
+</div>
+</div>
+<div class="yr">
+<label for="year"><span>Mueve el año y mira qué le pasa a cada firma</span><output id="yearOut" for="year">2026</output></label>
+<input type="range" id="year" min="2026" max="2040" value="2026" step="1">
+<div class="ticks"><span>2026</span><span>2030</span><span>2035</span><span>2040</span></div>
+<p id="note"></p>
+</div>
+</div>
+</div>
+</header>
+
+<section class="proof" aria-label="Datos que puedes comprobar">
+<div class="wrap pgrid">
+<a class="pf" href="https://csrc.nist.gov/projects/post-quantum-cryptography" target="_blank" rel="noopener"><b class="num">3</b><span>estándares NIST en que se basa el diseño: FIPS 204 (ML-DSA) está implementada en la API, por activar; FIPS 203 y 205 están en la hoja de ruta. Sin algoritmos propios.</span><em>Ver en nist.gov ↗</em></a>
+<a class="pf" href="https://polygonscan.com/token/0xEcBa873B534C54DE2B62acDE232ADCa4369f11A8" target="_blank" rel="noopener"><b class="num">137</b><span>es el identificador de Polygon, la red pública donde está nuestro contrato. Cualquiera puede auditarlo.</span><em>Ver el contrato en Polygonscan ↗</em></a>
+<a class="pf" href="#hoja"><b class="num">7</b><span>capas de protección, cada una con su estado real y su fecha objetivo, publicadas en esta página.</span><em>Ver la hoja de ruta ↓</em></a>
+</div>
+</section>
+
+<section class="band alt" id="problema">
+<div class="wrap">
+<h2>El problema no es si llegará, sino que tus datos ya están expuestos</h2>
+<p class="lede">No hace falta saber la fecha exacta en que existirá un ordenador cuántico capaz de romper la criptografía actual. Basta con tres hechos.</p>
+<div class="g3">
+<div class="card"><svg class="ico" viewBox="0 0 40 40" aria-hidden="true"><rect x="6" y="4" width="28" height="32" rx="4" fill="none" stroke="#00D4AA" stroke-width="2.5"/><path d="M12 14h16M12 20h16M12 26h9" stroke="#00D4AA" stroke-width="2.5"/></svg><h3>Cosechar ahora, descifrar después</h3><p>Lo que hoy viaja o se guarda cifrado puede copiarse y leerse dentro de unos años. Si un dato debe seguir siendo secreto en 2035, ya está en riesgo.</p></div>
+<div class="card"><svg class="ico" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="15" fill="none" stroke="#FFD700" stroke-width="2.5"/><path d="M20 11v10l6 4" stroke="#FFD700" stroke-width="2.5" fill="none"/></svg><h3>Una firma vive más que su algoritmo</h3><p>Escrituras, contratos, certificados y garantías tienen que poder comprobarse durante décadas. La firma con la que se hicieron, no.</p></div>
+<div class="card"><svg class="ico" viewBox="0 0 40 40" aria-hidden="true"><path d="M8 28l8-8 6 6 10-12" fill="none" stroke="#FF6B9D" stroke-width="2.5"/><circle cx="32" cy="14" r="3" fill="#FF6B9D"/></svg><h3>Las blockchains usan firmas clásicas</h3><p>Bitcoin, Ethereum y Polygon firman con ECDSA, que el algoritmo cuántico de Shor puede romper. Lo publicado en cadena no se puede retirar.</p></div>
+</div>
+<div class="tl" aria-label="Calendario de la transición poscuántica">
+<div><span class="y">2024</span><p>NIST publica los estándares poscuánticos FIPS 203, 204 y 205.</p></div>
+<div><span class="y">2026</span><p>La UE pide empezar la transición antes de que acabe el año.</p></div>
+<div><span class="y">2030</span><p>Plazo de la UE para infraestructuras críticas y de alto riesgo.</p></div>
+<div><span class="y">2035</span><p>Objetivo de la UE: transición completa donde sea viable.</p></div>
+</div>
+<p class="mute" style="margin-top:18px">Fuentes: NIST (agosto de 2024) y hoja de ruta coordinada de la UE para la criptografía poscuántica (junio de 2025).</p>
+</div>
+</section>
+
+<section class="band" id="test">
+<div class="wrap">
+<h2>¿Cuánta exposición cuántica tiene tu empresa?</h2>
+<p class="lede">Seis preguntas, un minuto. Nada sale de tu navegador: el resultado solo lo ves tú.</p>
+<div class="quiz">
+<div id="qs"></div>
+<div class="card res" aria-live="polite">
+<p class="mute" style="margin:0">Tu resultado</p>
+<div id="lvl">Responde las preguntas</div>
+<div class="meter"><div id="bar"></div></div>
+<p class="mute" id="cnt">0 de 6 respondidas</p>
+<p id="rec" class="soft" style="margin-top:12px">Cada «sí» suma exposición. Con tus respuestas te diremos por dónde empezar.</p>
+<a class="btn main" id="qcta" href="mailto:yoelceo@bezhas.com?subject=He%20hecho%20el%20test%20de%20exposici%C3%B3n%20cu%C3%A1ntica">Comentar mi resultado</a>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="qtrust">
+<div class="wrap">
+<h2>Q-Trust: las siete capas del diseño</h2>
+<p class="lede">El diseño combina criptografía clásica y poscuántica como principio: si una falla, la otra protege. El objetivo es que cambiar de algoritmo sea configuración, no una reescritura, y que cada garantía pueda comprobarse en cadena. Toca una capa para ver qué prevé hacer.</p>
+<div class="layers">
+<div class="stackl" role="tablist" aria-label="Capas de Q-Trust" id="lbtn"></div>
+<div class="card detail" role="tabpanel" id="ldet" aria-live="polite"></div>
+</div>
+</div>
+</section>
+
+<section class="band" id="productos">
+<div class="wrap">
+<h2>Seis productos: uno disponible y cinco en desarrollo</h2>
+<p class="lede">Hoy puedes contratar el diagnóstico Q-Readiness; el resto de productos está en desarrollo. Se pagará en euros y el gas de las operaciones en cadena lo asumiremos nosotros.</p>
+<div class="tbl">
+<table>
+<thead><tr><th>Producto</th><th>Qué resuelve</th><th>Para quién</th><th>Precio orientativo</th></tr></thead>
+<tbody>
+<tr><td>Q-Readiness</td><td>Auditoría de exposición cuántica, inventario de tu criptografía (CBOM) y plan de migración por fases.</td><td>Toda empresa que deba demostrar su plan</td><td class="p">6.000 · 12.000 · desde 25.000 €<br><a href="#contratar" style="color:var(--teal)">Contratar ya</a></td></tr>
+<tr><td>Q-Notary</td><td>En desarrollo: sella contratos y certificados con firma poscuántica y prueba en cadena que cualquiera puede verificar.</td><td>Legal, logística, inmobiliaria, calidad</td><td class="p">Precio previsto: 49 o 149 €/mes</td></tr>
+<tr><td>Q-Vault</td><td>En desarrollo: bóveda de documentos cifrada con ML-KEM, el estándar FIPS 203.</td><td>Salud, finanzas, RR. HH.</td><td class="p">Precio previsto: 99 · 290 · 490 €/mes</td></tr>
+<tr><td>Q-Identity</td><td>En desarrollo: credenciales verificables para personas, empresas y proveedores.</td><td>Cadenas de suministro, plataformas</td><td class="p">Precio previsto: 0,50–2 € por credencial</td></tr>
+<tr><td>Q-Agents</td><td>En desarrollo: firma cada acción de tus agentes de IA para que quede auditada.</td><td>Empresas que automatizan con IA</td><td class="p">Precio previsto: 0,005 € por acción</td></tr>
+<tr><td>Q-Accounts</td><td>En desarrollo: cuentas en cadena con un cofirmante poscuántico para fondos y activos tokenizados.</td><td>Tesorerías, activos reales tokenizados</td><td class="p">Precio previsto: 5 €/mes por cuenta</td></tr>
+</tbody>
+</table>
+</div>
+<div class="card buy" id="contratar">
+<div><h3>Contrata hoy el diagnóstico Q-Readiness</h3><p>Pago seguro con Stripe y factura a nombre de tu empresa con tu NIF-IVA. Tras el pago te escribimos en un día laborable para fijar la reunión de arranque. Si tu caso necesita más de 25.000 €, te preparamos un presupuesto.</p></div>
+<div class="buyrow">
+<a class="btn main" href="https://buy.stripe.com/cNi8wP1w40hUfA20A3ew80g" target="_blank" rel="noopener">Esencial · 6.000 €</a>
+<a class="btn main" href="https://buy.stripe.com/cNidR96Qoe8K9bE4Qjew80h" target="_blank" rel="noopener">Completo · 12.000 €</a>
+<a class="btn ghost" href="mailto:yoelceo@bezhas.com?subject=Presupuesto%20Q-Readiness%20a%20medida">A medida · presupuesto</a>
+</div>
+<p class="mute">Precios sin IVA; el IVA se calcula en el pago según el país y el NIF-IVA de tu empresa.</p>
+</div>
+<p class="mute" style="margin-top:12px">Precios orientativos para 2027, sin IVA. El sellado se cobrará además por uso: 20 a 100 créditos por documento (1 crédito = 0,001 €).</p>
+</div>
+</section>
+
+<section class="band" id="planes">
+<div class="wrap">
+<h2>Planes de suscripción de BeZhas</h2>
+<p class="lede">Además de Q-Trust, puedes contratar la plataforma BeZhas con pago mensual o anual. El plan anual incluye 2 meses gratis.</p>
+<div class="tiers">
+<div class="tier"><span class="amt num">0 € de cuota</span><h3>Starter</h3><ul><li>15 días gratis</li><li>Después recargas saldo y pagas lo que uses</li><li>Hub y Wallet incluidos</li></ul></div><div class="tier"><span class="amt num">99 €/mes o 990 €/año</span><h3>Creator Pro</h3><ul><li>1.500 acciones de IA al mes</li><li>25 % de gas subvencionado</li><li>Hub, Wallet y aplicaciones activables</li></ul><div class="buyrow" style="margin-top:14px;flex-wrap:wrap"><a class="btn main" href="https://buy.stripe.com/8x2aEXgqY2q29bEeqTew807" target="_blank" rel="noopener">Mensual</a><a class="btn ghost" href="https://buy.stripe.com/6oU9ATa2A6Gi0F83Mfew80a" target="_blank" rel="noopener">Anual</a></div></div><div class="tier hi"><span class="amt num">499 €/mes o 4.990 €/año</span><h3>Business</h3><ul><li>15.000 acciones de IA al mes</li><li>50 % de gas subvencionado</li><li>Conectores ERP: SAP, Dynamics, NetSuite, Odoo</li></ul><div class="buyrow" style="margin-top:14px;flex-wrap:wrap"><a class="btn main" href="https://buy.stripe.com/00w3cv7UsggSfA22Ibew80f" target="_blank" rel="noopener">Mensual</a><a class="btn ghost" href="https://buy.stripe.com/8x228r8YwfcO87A4Qjew80b" target="_blank" rel="noopener">Anual</a></div></div><div class="tier"><span class="amt num">2.499 €/mes o 24.990 €/año</span><h3>Enterprise VIP</h3><ul><li>Acciones de IA sin límite</li><li>100 % de gas subvencionado</li><li>Despliegue y conectores ERP a medida</li></ul><div class="buyrow" style="margin-top:14px;flex-wrap:wrap"><a class="btn main" href="https://buy.stripe.com/aFa4gzb6E4ya1Jc4Qjew809" target="_blank" rel="noopener">Mensual</a><a class="btn ghost" href="https://buy.stripe.com/fZufZhgqY8Oq73w2Ibew80c" target="_blank" rel="noopener">Anual</a></div></div>
+</div>
+<p class="mute" style="margin-top:12px">Precios sin IVA. Pago seguro con Stripe. Después de contratar, escríbenos a <a href="mailto:yoelceo@bezhas.com">yoelceo@bezhas.com</a> para activar el plan en tu cuenta.</p>
+</div>
+</section>
+
+<section class="band alt" id="sectores">
+<div class="wrap">
+<h2>Pensado para sectores donde una firma vale dinero</h2>
+<div class="g4">
+<div class="card"><h3>Logística y aduanas</h3><p>Objetivo: sellar documentos de transporte y trazabilidad de la mercancía con CargoLink (en desarrollo).</p></div>
+<div class="card"><h3>Activos reales</h3><p>Objetivo: inmuebles y equipos tokenizados, con reparto de rentas verificable (en desarrollo).</p></div>
+<div class="card"><h3>Energía</h3><p>Objetivo: telemetría anclada en cadena para centrales virtuales y certificados de origen (en desarrollo).</p></div>
+<div class="card"><h3>Industria y calidad</h3><p>Objetivo: certificados de calidad verificables con PureScan (en desarrollo).</p></div>
+<div class="card"><h3>Pagos y nóminas</h3><p>Objetivo: cobros con BEZ-Pay (en pruebas) y prueba en cadena de cada pago, siempre en euros.</p></div>
+<div class="card"><h3>Legal y notarial</h3><p>Objetivo: contratos y actas con un sello verificable durante décadas (en desarrollo).</p></div>
+<div class="card"><h3>Ciudades inteligentes</h3><p>Objetivo: datos de sensores sellados en origen para evitar alteraciones posteriores (en desarrollo).</p></div>
+<div class="card"><h3>Agentes de IA</h3><p>Objetivo: cada decisión de un agente, firmada y auditable con OPERANT (en desarrollo).</p></div>
+</div>
+</div>
+</section>
+
+<section class="band" id="como">
+<div class="wrap">
+<h2>Cómo trabajamos contigo</h2>
+<p class="lede">Sin compromisos largos ni proyectos eternos. Avanzamos paso a paso y en cada paso decides tú si seguimos.</p>
+<div class="steps">
+<div class="card"><h3>Una conversación</h3><p>30 minutos para entender tu negocio, qué firmas, qué guardas y con quién trabajas. Sin coste.</p></div>
+<div class="card"><h3>Diagnóstico Q-Readiness</h3><p>Inventariamos tu criptografía y medimos el riesgo real, sistema por sistema.</p></div>
+<div class="card"><h3>Plan por fases</h3><p>Empezamos por lo que más expone tu negocio y dejamos el resto para cuando toque.</p></div>
+<div class="card"><h3>Puesta en marcha progresiva</h3><p>Objetivo: activar la firma ML-DSA en la API y, conforme avancen en la hoja de ruta, los módulos que necesites sobre tus sistemas.</p></div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="estado">
+<div class="wrap">
+<h2>Qué es BeZhas, y qué no es</h2>
+<p class="lede">Una empresa que pide tu confianza en seguridad tiene que decir con claridad quién es. Esto es lo que somos y lo que no.</p>
+<div class="isnot">
+<div class="card"><h3 class="yes">Somos</h3><ul>
+<li>Una empresa tecnológica española, con sede en Algeciras, que desarrolla la plataforma BeZhas y la capa Q-Trust.</li>
+<li>Un proveedor que ofrece diagnóstico poscuántico hoy y desarrolla integraciones por API con criptografía estandarizada por NIST (ML-DSA implementada, por activar).</li>
+<li>Un equipo que publica qué funciona hoy, qué está en pruebas y qué es un objetivo.</li>
+</ul></div>
+<div class="card"><h3 class="no">No somos</h3><ul>
+<li>Una fundación, un banco ni un asesor financiero. No damos recomendaciones de inversión.</li>
+<li>Un vendedor de tokens. No necesitas BEZ-Coin para contratar y no prometemos que suba de valor.</li>
+<li>Una promesa de «seguridad absoluta». Ninguna criptografía es irrompible; diseñamos para poder cambiarla rápido.</li>
+</ul></div>
+</div>
+<h3 style="margin-top:40px">Lo que ya funciona en la plataforma</h3>
+<div class="status">
+<div><span>Siete aplicaciones: Hub, Pay, Wallet, Capital, PureScan, CargoLink y Energy</span><em>Desplegadas</em></div>
+<div><span>OPERANT, agentes de gestión empresarial</span><em>En producción</em></div>
+<div><span>API, servidor MCP y SDK para integrarse</span><em>En uso</em></div>
+<div><span>BEZ-Pay para comercios</span><em class="w">En pruebas</em></div>
+<div><span>Firma poscuántica ML-DSA en la API</span><em class="w">Implementada, por activar</em></div>
+<div><span>Contratos nuevos de gas, RWA y mercado</span><em class="w">Pendientes de auditoría</em></div>
+</div>
+</div>
+</section>
+
+<section class="band" id="hoja">
+<div class="wrap">
+<h2>Hoja de ruta de Q-Trust</h2>
+<p class="lede">Cada hito lleva su estado. Las fechas son objetivos de planificación, no compromisos garantizados: si algo cambia, lo actualizamos aquí.</p>
+<div class="legend"><span class="st s1">Investigación</span><span class="st s2">Especificación</span><span class="st s3">Desarrollo</span><span class="st s4">Pruebas</span><span class="st s5">Producción</span></div>
+<ol class="road">
+<li><span class="when">Hoy</span><div><b>Firma ML-DSA-65 (FIPS 204) en la API</b><p>Implementada, por activar (prevista con la semilla en un HSM).</p></div><span class="st s3">Desarrollo</span></li>
+<li><span class="when">T1 2027</span><div><b>Inventario criptográfico (CBOM) y política v1</b><p>Qué algoritmos, claves y certificados usa cada aplicación, publicado por versión.</p></div><span class="st s2">Especificación</span></li>
+<li><span class="when">T2 2027</span><div><b>Q1 · TLS híbrido X25519 + ML-KEM-768</b><p>En todo el perímetro y entre servicios internos.</p></div><span class="st s2">Especificación</span></li>
+<li><span class="when">T3 2027</span><div><b>Q5 · Q-Notary v1 y Q3 · bóveda con ML-KEM</b><p>Sellado por lotes con SLH-DSA y ML-DSA; cifrado por envoltura de los datos guardados.</p></div><span class="st s2">Especificación</span></li>
+<li><span class="when">T4 2027</span><div><b>Q6 · cuentas con cofirmante poscuántico, en testnet</b><p>Primer simulacro de rotación de algoritmos y auditoría externa de las capas Q1 a Q5.</p></div><span class="st s1">Investigación</span></li>
+<li><span class="when">2028</span><div><b>Credenciales verificables y verificación poscuántica en cadena</b><p>Prototipo con medición pública del coste: las firmas poscuánticas son más grandes y lo explicamos.</p></div><span class="st s1">Investigación</span></li>
+</ol>
+</div>
+</section>
+
+<section class="band alt" id="seguridad">
+<div class="wrap">
+<h2>Seguridad y transparencia</h2>
+<p class="lede">La confianza no se pide, se demuestra. Estas son nuestras reglas de trabajo.</p>
+<div class="g3">
+<div class="card"><h3>Criptografía estándar e híbrida</h3><p>Como principio de diseño, usamos solo algoritmos estandarizados por NIST (hoy ML-DSA / FIPS 204 en la API, por activar; FIPS 203 y 205 en hoja de ruta) y prevemos combinarlos siempre con los clásicos durante la transición. Diferenciamos el algoritmo, el estándar y la implementación, que es lo que se audita.</p></div>
+<div class="card"><h3>Agilidad criptográfica</h3><p>Cada firma lleva el algoritmo y la versión, para poder cambiarlo en toda la plataforma sin rehacer los sistemas. El objetivo es hacerlo en menos de 7 días.</p></div>
+<div class="card"><h3>Divulgación responsable</h3><p>Si encuentras una vulnerabilidad, escríbenos antes de publicarla. No emprenderemos acciones contra quien informe de buena fe. El programa de recompensas llegará con la auditoría externa.</p><a href="mailto:yoelceo@bezhas.com?subject=%5BSeguridad%5D%20Informe%20de%20vulnerabilidad">Informar de una vulnerabilidad</a></div>
+</div>
+<div class="g3">
+<div class="card"><h3>Auditorías con nombre</h3><p>No decimos «auditado» sin enlazar el informe, el alcance y la fecha. La auditoría externa de las capas Q1 a Q5 es un objetivo de finales de 2027; cuando exista, estará aquí.</p></div>
+<div class="card"><h3>Uso de las aportaciones</h3><p>Lo que recibimos de socios fundadores se dedica a constituir la organización Q-Trust y a desarrollar Q-Trust: registro de la entidad, investigación y especificaciones, auditoría externa e infraestructura. Cada aportación lleva su factura y publicaremos un resumen anual de lo recaudado y de su uso.</p></div>
+<div class="card"><h3>Tus datos</h3><p>Esta página no usa cookies de seguimiento. Los pagos los procesa Stripe y no vemos tu tarjeta. Tienes todos tus derechos en el <a href="legal.html">aviso legal y de privacidad</a>.</p></div>
+</div>
+</div>
+</section>
+
+<section class="band" id="presentacion">
+<div class="wrap deck">
+<div class="slide" aria-label="Portada de la presentación de BeZhas">
+<svg viewBox="0 0 700 700" aria-hidden="true"><g fill="#2A3B58"><circle cx="150" cy="150" r="5"/><circle cx="250" cy="150" r="5"/><circle cx="350" cy="150" r="5"/><circle cx="450" cy="150" r="5"/><circle cx="550" cy="150" r="5"/><circle cx="150" cy="250" r="5"/><circle cx="250" cy="250" r="5"/><circle cx="350" cy="250" r="5"/><circle cx="550" cy="250" r="5"/><circle cx="150" cy="350" r="5"/><circle cx="250" cy="350" r="5"/><circle cx="450" cy="350" r="5"/><circle cx="550" cy="350" r="5"/><circle cx="150" cy="450" r="5"/><circle cx="250" cy="450" r="5"/><circle cx="350" cy="450" r="5"/><circle cx="450" cy="450" r="5"/><circle cx="550" cy="450" r="5"/><circle cx="150" cy="550" r="5"/><circle cx="250" cy="550" r="5"/><circle cx="350" cy="550" r="5"/><circle cx="450" cy="550" r="5"/><circle cx="550" cy="550" r="5"/></g><path d="M350 350L450 150M350 350L550 250" stroke="#00D4AA" stroke-width="6"/><path d="M350 350L450 250" stroke="#FFD700" stroke-width="6" stroke-dasharray="14 10"/><circle cx="350" cy="350" r="13" fill="#00D4AA"/><circle cx="450" cy="250" r="11" fill="#FFD700"/></svg>
+<small>PRESENTACIÓN · DICIEMBRE 2026</small>
+<strong>BeZhas</strong>
+<span>Confianza poscuántica para la economía real: diagnóstico disponible, una capa criptográfica híbrida en desarrollo, una API y un mercado B2B sobre Polygon.</span>
+</div>
+<div>
+<h2>La presentación completa, para quien quiera profundizar</h2>
+<p class="soft">Veinte diapositivas, en español y en inglés, con:</p>
+<ul>
+<li>El problema y el calendario regulatorio europeo</li>
+<li>La arquitectura Q-Trust capa a capa</li>
+<li>Productos, precios, sectores y competencia</li>
+<li>Hoja de ruta 2027–2029, finanzas, riesgos y equipo</li>
+</ul>
+<p class="soft">Si representas a un fondo o eres inversor profesional, pídenos también el dossier de inversión. Lo compartimos de forma privada, tras firmar un acuerdo de confidencialidad.</p>
+<div class="row"><a class="btn main" href="mailto:yoelceo@bezhas.com?subject=Solicito%20la%20presentaci%C3%B3n%20de%20BeZhas">Pedir la presentación</a><a class="btn ghost" href="mailto:yoelceo@bezhas.com?subject=Solicito%20el%20dossier%20para%20inversores%20de%20BeZhas">Soy inversor</a></div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="apoya">
+<div class="wrap">
+<h2>Crowdfunding: creemos la organización Q-Trust</h2>
+<p class="lede">Queremos que la seguridad poscuántica tenga una organización propia, con reglas claras y trabajo que cualquiera pueda comprobar. Aporta el importe que elijas: según lo que aportes recibes créditos de uso y reconocimiento, no promesas financieras.</p>
+<p class="lede"><b>Nuestro plan de I+D:</b> un primer objetivo de 10 millones de euros y 100 millones acumulados hasta 2030, para investigación, seguridad de la IA, criptografía poscuántica e innovación. Son objetivos, no fondos comprometidos.</p>
+<h3 style="margin-top:28px">En qué se usará tu aportación</h3>
+<div class="tiers">
+<div class="tier"><h3>Constitución</h3><p>Constitución y registro de la entidad: notaría, registro y asesoría legal.</p></div>
+<div class="tier"><h3>Auditoría</h3><p>Una auditoría de seguridad independiente, con el informe publicado.</p></div>
+<div class="tier"><h3>Especificaciones</h3><p>Especificaciones abiertas y documentación que cualquiera puede revisar.</p></div>
+<div class="tier"><h3>Infraestructura</h3><p>Los servidores y servicios necesarios para mantenerlo en marcha.</p></div>
+</div>
+<h3 style="margin-top:28px">Tu premio según la aportación</h3>
+<div class="tiers">
+<div class="tier"><span class="amt num">desde 10 €</span><h3>Simpatizante</h3><ul><li>Créditos de uso de Q-Trust por todo lo aportado</li><li>Tu nombre en el muro de fundadores, si lo deseas</li><li>Boletín trimestral con el avance de la hoja de ruta</li></ul></div>
+<div class="tier"><span class="amt num">desde 250 €</span><h3>Fundador</h3><ul><li>Todo lo anterior</li><li>Acceso anticipado a cada capa de Q-Trust</li><li>Voz en las encuestas que deciden qué construimos primero</li></ul></div>
+<div class="tier hi"><span class="amt num">desde 1.000 €</span><h3>Fundador destacado</h3><ul><li>Todo lo anterior</li><li>Una sesión de 30 minutos con el equipo para revisar tu caso</li><li>El nombre de tu empresa destacado en el muro</li></ul></div>
+<div class="tier"><span class="amt num">desde 5.000 €</span><h3>Socio fundador</h3><ul><li>Todo lo anterior</li><li>Un taller de preparación poscuántica para tu equipo</li><li>Tu logotipo en la página de fundadores</li></ul></div>
+</div>
+<div class="pay2">
+<div class="card buy">
+<div><h3>Con tarjeta y otros métodos</h3><p>Pago seguro con Stripe, de 10 € a 10.000 €. Tú eliges el importe, que ya incluye el IVA, y recibes factura a nombre de tu empresa.</p></div>
+<div class="buyrow"><a class="btn main" href="https://buy.stripe.com/8x2fZh8Ywe8KgE64Qjew80i" target="_blank" rel="noopener">Hacer mi aportación</a></div>
+</div>
+<div class="card buy alt2">
+<div><h3>Por transferencia bancaria</h3><p>Para cualquier importe y para más de 10.000 €. No publicamos la cuenta: pídenos los datos por correo a <a href="mailto:yoelceo@bezhas.com">yoelceo@bezhas.com</a> y te los enviamos. Indica en el concepto «Q-Trust fundador» y el nombre de tu empresa, y mándanos el justificante para emitir la factura. Por encima de 10.000 € te pediremos identificar a la empresa, como exige la ley de prevención del blanqueo.</p></div>
+<div class="buyrow"><a class="btn ghost" id="bankBtn" href="mailto:yoelceo@bezhas.com?subject=Aportaci%C3%B3n%20de%20socio%20fundador%20por%20transferencia&amp;body=Importe%20que%20quiero%20aportar%3A%0AEmpresa%20y%20NIF%3A%0APa%C3%ADs%3A%0ANombre%20para%20el%20muro%20(o%20an%C3%B3nimo)%3A">Pedir los datos por correo</a></div>
+</div>
+</div>
+<p class="mute" style="margin-top:14px"><b>Gracias.</b> La organización Q-Trust está en fase de constitución en Dubái y cada aportación ayuda a completarla antes; hasta entonces cobra y factura BeZhas.</p>
+<p class="mute" style="margin-top:14px"><b>No es una inversión.</b> Apoyar Q-Trust no te da acciones, participación en beneficios, intereses, dividendos ni BEZ-Coin, ni más derechos de reembolso que los que marca la ley. Los beneficios se entregan cuando cada servicio esté disponible. Si buscas invertir en BeZhas, pide el dossier para inversores en la sección de presentación.</p>
+</div>
+</section>
+
+<section class="band alt" id="faq">
+<div class="wrap">
+<h2>Lo que suelen preguntarnos</h2>
+<div class="faq">
+<details open><summary>¿Tengo que entender de criptografía o de blockchain?</summary><p>No. Ese es nuestro trabajo. Tú nos dices qué documentos, datos y pagos son importantes para tu negocio y nosotros te explicamos, en lenguaje claro, qué conviene proteger primero y cómo planificarlo.</p></details>
+<details><summary>¿Necesito comprar criptomonedas?</summary><p>No. Pagas en euros, como cualquier servicio. Cuando los módulos en cadena estén disponibles, el gas necesario lo pagaremos nosotros por ti, en POL, con un sistema de patrocinio (ERC-4337).</p></details>
+<details><summary>¿Tengo que cambiar mis sistemas o mi blockchain?</summary><p>No. El objetivo de Q-Trust es integrarse por API con lo que ya usas (hoy con la firma ML-DSA implementada y por activar). En cadena trabajamos sobre Polygon, sin pedirte que migres a una red nueva.</p></details>
+<details><summary>Si nadie sabe cuándo llegará el ordenador cuántico, ¿por qué ahora?</summary><p>Porque migrar lleva años, porque lo que cifras hoy puede leerse mañana y porque la UE ya ha puesto plazos: empezar en 2026 y tener lo crítico migrado en 2030. Además, el diagnóstico te sirve hoy para auditorías, licitaciones y clientes que ya lo están pidiendo.</p></details>
+<details><summary>¿Es irrompible?</summary><p>Ninguna criptografía lo es, y desconfía de quien te lo prometa. El diseño se basa en los algoritmos que NIST ha estandarizado para resistir los ataques cuánticos conocidos, con el principio de combinarlos con los clásicos y poder cambiarlos rápido si un día hace falta.</p></details>
+<details><summary>¿Qué papel tiene el token BEZ-Coin?</summary><p>BEZ-Coin es un token de utilidad de la plataforma, en Polygon. No lo necesitas para contratar Q-Trust, no es una inversión y no te prometemos que suba de valor.</p></details>
+<details><summary>¿Y si solo quiero probar?</summary><p>Empieza por la conversación de 30 minutos. Si tiene sentido, el siguiente paso es un diagnóstico acotado, con precio cerrado antes de empezar.</p></details>
+</div>
+</div>
+</section>
+
+<section class="band" id="contacto">
+<div class="wrap contact">
+<div>
+<h2>Hablemos de tu caso, sin compromiso</h2>
+<p class="lede">Cuéntanos a qué se dedica tu empresa y qué te preocupa. Te respondemos personalmente, normalmente en un día laborable, con una propuesta concreta o con un «esto todavía no te hace falta» si es lo honesto.</p>
+<p class="mute">El fundador, Yoel, atiende directamente las primeras conversaciones.</p>
+</div>
+<div>
+<a class="ch" href="mailto:yoelceo@bezhas.com?subject=Quiero%20hablar%20con%20BeZhas"><svg viewBox="0 0 30 30" aria-hidden="true"><rect x="3" y="6" width="24" height="18" rx="3" fill="none" stroke="#FFD700" stroke-width="2"/><path d="M4 8l11 8 11-8" fill="none" stroke="#FFD700" stroke-width="2"/></svg><div><b>Correo</b><span>yoelceo@bezhas.com</span></div></a>
+<a class="ch" href="https://t.me/BeZhas"><svg viewBox="0 0 30 30" aria-hidden="true"><path d="M4 14l21-8-4 18-6-5-3 4-1-6 9-8-11 7z" fill="none" stroke="#00D4AA" stroke-width="2" stroke-linejoin="round"/></svg><div><b>Telegram</b><span>@BeZhas</span></div></a>
+<a class="ch" href="https://www.linkedin.com/company/bezhas/"><svg viewBox="0 0 30 30" aria-hidden="true"><rect x="3" y="3" width="24" height="24" rx="4" fill="none" stroke="#FF6B9D" stroke-width="2"/><path d="M9 13v8M9 9v.5M14 21v-8M14 16c0-2 1.5-3 3-3s3 1 3 3v5" fill="none" stroke="#FF6B9D" stroke-width="2" stroke-linecap="round"/></svg><div><b>LinkedIn</b><span>linkedin.com/company/bezhas</span></div></a>
+<div id="extraCh"></div>
+<button class="btn ghost" id="copy" type="button">Copiar el correo</button>
+<p id="copied" aria-live="polite"></p>
+</div>
+</div>
+<div class="wrap">
+<form class="card cform" id="cform">
+<h3>O cuéntanos tu caso aquí</h3>
+<p class="mute">Al enviar se abre tu programa de correo con el mensaje ya escrito. No guardamos nada en esta página.</p>
+<div class="fgrid">
+<label>Nombre<input name="nombre" required autocomplete="name"></label>
+<label>Empresa<input name="empresa" required autocomplete="organization"></label>
+<label>Correo<input name="correo" type="email" required autocomplete="email"></label>
+<label>Sector<select name="sector"><option>Logística y aduanas</option><option>Legal y notarías</option><option>Salud</option><option>Finanzas y seguros</option><option>Inmobiliaria</option><option>Energía</option><option>Industria</option><option>Administración pública</option><option>Otro</option></select></label>
+</div>
+<label>¿Qué te preocupa o qué necesitas?<textarea name="mensaje" rows="4" required></textarea></label>
+<label class="chk"><input type="checkbox" name="privacidad" required> He leído el <a href="legal.html">aviso legal y de privacidad</a> y acepto que BeZhas use estos datos para responderme.</label>
+<label class="chk"><input type="checkbox" name="boletin"> Además, quiero recibir el boletín trimestral de Q-Trust (opcional).</label>
+<div class="row"><button class="btn main" type="submit">Enviar</button></div>
+</form>
+</div>
+</section>
+
+<footer>
+<div class="wrap fcols">
+<div><b>BeZhas Q-Trust</b><p>Confianza poscuántica para empresas, con estándares abiertos y una migración ordenada.</p></div>
+<div><b>Producto</b><a href="#qtrust">Cómo funciona</a><a href="#productos">Productos y precios</a><a href="#hoja">Hoja de ruta</a><a href="#sectores">Sectores</a></div>
+<div><b>Organización</b><a href="#estado">Qué es y qué no es</a><a href="#seguridad">Seguridad y transparencia</a><a href="#apoya">Apoya Q-Trust</a><a href="#presentacion">Presentación e inversores</a></div>
+<div><b>Contacto</b><a href="mailto:yoelceo@bezhas.com">yoelceo@bezhas.com</a><a href="https://t.me/BeZhas">Telegram @BeZhas</a><a href="https://www.linkedin.com/company/bezhas/">LinkedIn</a><a href="mailto:yoelceo@bezhas.com?subject=%5BSeguridad%5D%20Informe%20de%20vulnerabilidad">Informar de una vulnerabilidad</a></div>
+<div><b>Legal</b><a href="legal.html#aviso">Aviso importante</a><a href="legal.html">Aviso legal</a><a href="legal.html#datos">Privacidad</a><a href="legal.html#cookies">Cookies</a><a href="index-en.html" hreflang="en" lang="en">English version</a></div>
+</div>
+<div class="wrap fnote">
+<span>© <span id="yy">2026</span> BeZhas · Algeciras, España</span>
+<span>Esta página es informativa y comercial. No es una oferta de valores ni una invitación a invertir. Los precios son orientativos salvo los que se pagan con un enlace de pago. Las fechas de la hoja de ruta son objetivos, no compromisos. BEZ-Coin es un token de utilidad ERC-20 en Polygon; no se ofrece como inversión ni se promete su revalorización.</span>
+</div>
+</footer>
+
+<script>
+{
+const MAIL='yoelceo@bezhas.com';
+/* año en el documento */
+const yr=document.getElementById('year'),out=document.getElementById('yearOut'),tC=document.getElementById('tClassic'),tQ=document.getElementById('tQ'),sC=document.getElementById('sClassic'),crack=document.getElementById('crack'),note=document.getElementById('note');
+const paint=()=>{
+  const y=+yr.value;out.textContent=y;
+  let c,n,col,bg,op;
+  if(y<2030){c='Válida hoy, pero lo cifrado ya puede copiarse para leerlo más adelante.';n='Simulación de diseño: compara una firma clásica actual con el sello Q-Trust en desarrollo.';col='#7B8BA3';bg='#E9E6DD';op=(y-2026)*.12}
+  else if(y<2035){c='Fuera del plazo que la UE fija para sistemas críticos: tus clientes y auditores pedirán otra cosa.';n='2030: la UE espera que las infraestructuras críticas ya hayan migrado.';col='#E0A800';bg='#F6ECCB';op=.6}
+  else{c='Ya no se considera una protección suficiente. Si existe un ordenador cuántico capaz, la firma puede falsificarse.';n='2035: la UE espera la transición completa. Lo firmado sin preparar queda en entredicho.';col='#C2185B';bg='#F6DCE6';op=1}
+  tC.textContent=c;sC.style.borderColor=col;sC.style.background=bg;crack.setAttribute('opacity',op);
+  tQ.textContent=y<2035?'Objetivo de diseño (en desarrollo): algoritmos clásicos y poscuánticos a la vez.':'Objetivo de diseño (en desarrollo): algoritmos NIST y re-anclaje periódico del sello.';
+  note.textContent=n+' Fechas según la hoja de ruta de la UE; nadie sabe aún el año exacto del primer ordenador cuántico capaz.';
+};
+yr.addEventListener('input',paint);paint();
+
+/* test */
+const Q=['¿Firmas contratos, facturas o certificados que deben valer más de 5 años?','¿Guardas datos cifrados de clientes, salud, nóminas o finanzas?','¿Tienes pagos, activos o registros en una blockchain?','¿Vendes a la Administración, banca, energía o infraestructuras críticas?','¿Te falta un inventario de los algoritmos que usan tus sistemas?','¿Usas agentes de IA o automatizaciones que actúan en tu nombre?'];
+const ans=Array(Q.length).fill(null);
+const qs=document.getElementById('qs');
+qs.innerHTML=Q.map((t,i)=>`<div class="q"><span id="ql${i}">${t}</span><div class="yn" role="group" aria-labelledby="ql${i}"><button type="button" data-i="${i}" data-v="1" aria-pressed="false">Sí</button><button type="button" data-i="${i}" data-v="0" aria-pressed="false">No</button></div></div>`).join('');
+const lvl=document.getElementById('lvl'),bar=document.getElementById('bar'),cnt=document.getElementById('cnt'),rec=document.getElementById('rec'),qcta=document.getElementById('qcta');
+const score=()=>{
+  const done=ans.filter(a=>a!==null).length,yes=ans.filter(a=>a===1).length;
+  cnt.textContent=done+' de '+Q.length+' respondidas';
+  bar.style.width=(yes/Q.length*100)+'%';
+  if(!done){return}
+  let L,R,C;
+  if(yes<=1){L='Exposición baja';R='Buena noticia: hoy tu riesgo es pequeño. Te bastará con un diagnóstico básico para tenerlo documentado ante clientes y auditores.';C='#00D4AA'}
+  else if(yes<=3){L='Exposición media';R='Tienes datos o firmas que deben durar años. Te recomendamos empezar por el diagnóstico Q-Readiness y planificar la transición hacia el sellado con Q-Notary (en desarrollo).';C='#FFD700'}
+  else{L='Exposición alta';R='Tu negocio depende de firmas y datos de larga vida. Conviene un diagnóstico completo y un plan por fases cuanto antes: es justo lo que hacemos.';C='#FF6B9D'}
+  lvl.textContent=L;lvl.style.color=C;bar.style.background=C;rec.textContent=R;
+  qcta.href='mailto:'+MAIL+'?subject='+encodeURIComponent('Test de exposición cuántica: '+L+' ('+yes+' de '+Q.length+')');
+};
+qs.addEventListener('click',e=>{const b=e.target.closest('button[data-i]');if(!b)return;const i=+b.dataset.i;ans[i]=+b.dataset.v;b.parentElement.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b?'true':'false'));score()});
+
+/* capas */
+const L=[
+ ['Q1','Transporte','Las conexiones entre tus sistemas, nuestra API y los nodos.','Previsto: TLS híbrido (X25519 + ML-KEM-768).','Que nadie pueda grabar hoy tu tráfico para leerlo mañana.'],
+ ['Q2','API y avisos','Cada petición y cada aviso automático que intercambiamos.','Firma ML-DSA-65 (FIPS 204), implementada en la API y por activar.','Saber que cada orden viene de quien dice venir.'],
+ ['Q3','Datos guardados','Documentos y registros en reposo.','Previsto: sobre de claves ML-KEM (FIPS 203).','Que una copia robada de tus archivos no sirva de nada.'],
+ ['Q4','Identidad','Personas, empresas, proveedores y agentes de IA.','Previsto: credenciales verificables firmadas con ML-DSA.','Comprobar quién es quién sin llamar a nadie.'],
+ ['Q5','Sellado a largo plazo','Contratos, actas y certificados que deben valer décadas.','Previsto: SLH-DSA (FIPS 205) por lotes, con re-anclaje periódico.','Una prueba que sigue valiendo aunque cambien los algoritmos.'],
+ ['Q6','Cuentas en cadena','Fondos y activos tokenizados.','Previsto: cofirmante poscuántico en testnet y cuentas nativas cuando la red las admita.','Que nadie mueva tus activos con una clave robada por un ordenador cuántico.'],
+ ['Q7','Gobierno','Inventario y respuesta a incidentes.','Previsto: inventario CBOM, rotación de algoritmos en menos de 7 días y vigilancia del avance cuántico.','Reaccionar en días, no en años, si algo cambia.']
+];
+const lb=document.getElementById('lbtn'),ld=document.getElementById('ldet');
+lb.innerHTML=L.map((l,i)=>`<button type="button" role="tab" id="lt${i}" aria-controls="ldet" aria-selected="${i===0}" data-i="${i}"><span class="k">${l[0]}</span>${l[1]}</button>`).join('');
+const show=i=>{const l=L[i];ld.innerHTML=`<span class="tag">${l[0]}</span><h3>${l[1]}</h3><p class="soft">${l[4]}</p><dl><dt>Qué protege</dt><dd>${l[2]}</dd><dt>Cómo</dt><dd>${l[3]}</dd></dl>`;ld.setAttribute('aria-labelledby','lt'+i);lb.querySelectorAll('button').forEach((b,j)=>b.setAttribute('aria-selected',j===i?'true':'false'))};
+lb.addEventListener('click',e=>{const b=e.target.closest('button');if(b)show(+b.dataset.i)});
+lb.addEventListener('keydown',e=>{const bs=[...lb.querySelectorAll('button')],k=bs.indexOf(document.activeElement);if(k<0)return;let n=null;if(e.key==='ArrowDown'||e.key==='ArrowRight')n=(k+1)%bs.length;if(e.key==='ArrowUp'||e.key==='ArrowLeft')n=(k-1+bs.length)%bs.length;if(n!==null){e.preventDefault();bs[n].focus();show(n)}});
+show(0);
+
+/* etiquetas de la tabla en móvil */
+const heads=[...document.querySelectorAll('#productos th')].map(h=>h.textContent);
+document.querySelectorAll('#productos tbody tr').forEach(r=>[...r.cells].forEach((c,i)=>c.dataset.l=heads[i]||''));
+
+/* copiar correo */
+const cp=document.getElementById('copy'),cd=document.getElementById('copied');
+cp.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(MAIL);cd.textContent='Correo copiado: '+MAIL}catch(e){cd.textContent='No se pudo copiar. Escríbenos a '+MAIL}});
+document.getElementById('yy').textContent=new Date().getFullYear();
+
+/* canales opcionales: rellena estos dos valores y aparecen sus botones en Contacto */
+const CONTACT={
+  agenda:'',    /* enlace de reservas, p. ej. Google Calendar (citas), Calendly o Cal.com */
+  whatsapp:''   /* número con prefijo y sin espacios ni +, p. ej. 34600000000 */
+};
+const ex=document.getElementById('extraCh');
+const ch=(href,color,title,sub,path)=>{const a=document.createElement('a');a.className='ch';a.href=href;a.target='_blank';a.rel='noopener';a.innerHTML='<svg viewBox="0 0 30 30" aria-hidden="true"><path d="'+path+'" fill="none" stroke="'+color+'" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><div><b></b><span></span></div>';a.querySelector('b').textContent=title;a.querySelector('span').textContent=sub;ex.appendChild(a)};
+if(CONTACT.agenda)ch(CONTACT.agenda,'#00D4AA','Reservar la llamada','30 minutos, sin compromiso','M5 7h20v18H5zM5 12h20M10 4v5M20 4v5');
+if(CONTACT.whatsapp)ch('https://wa.me/'+CONTACT.whatsapp,'#FFD700','WhatsApp','Escríbenos o llámanos','M6 24l1.5-4.5A10 10 0 1 1 11 23z');
+
+
+/* formulario: abre el correo con el mensaje escrito */
+document.getElementById('cform').addEventListener('submit',e=>{
+  e.preventDefault();
+  const f=new FormData(e.target),g=k=>(f.get(k)||'').toString().trim();
+  const subject='Caso de '+g('empresa')+' ('+g('sector')+')';
+  const body='Nombre: '+g('nombre')+'\nEmpresa: '+g('empresa')+'\nCorreo: '+g('correo')+'\nSector: '+g('sector')+'\nBoletín: '+(f.get('boletin')?'sí':'no')+'\n\n'+g('mensaje');
+  location.href='mailto:'+MAIL+'?subject='+encodeURIComponent(subject)+'&body='+encodeURIComponent(body);
+});
+}
+</script>
+</body>
+</html>

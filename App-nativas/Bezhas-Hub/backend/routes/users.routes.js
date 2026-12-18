@@ -1,342 +1,161 @@
 const express = require('express');
 const router = express.Router();
-const { User } = require('../models/mockModels');
-const { requireAuth, requireOwnership } = require('../middleware/auth.middleware');
+const User = require('../models/pg/User');
+const UserActivity = require('../models/pg/UserActivity');
+const { requireAuth, authenticateFromJwt } = require('../middleware/auth.middleware');
 const { userProfileSchema } = require('../lib/validations/user.validation');
+const logger = require('../utils/logger');
 
-// Base de datos en memoria para perfiles y actividad
-const userProfiles = new Map();
-const userActivity = new Map();
+/**
+ * Perfil y actividad de usuario. Persistencia: PostgreSQL (`users`, `user_stats`, `user_activity`; migración 032).
+ *
+ * Antes los perfiles vivían en una base en memoria (`mockModels`) y la actividad en `Map` de proceso que no se vaciaban nunca; y,
+ * sobre todo, NINGUNA ruta pedía sesión:
+ *  - `PUT /profile/:address` dejaba que cualquiera cambiase el nombre, el email o el avatar de cualquier wallet;
+ *  - `GET /profile/:address` devolvía el email de cualquiera y CREABA un usuario por cada dirección consultada;
+ *  - las rutas de seguimiento y de lectura de actividad no comprobaban de quién eran los datos.
+ * Ahora: el perfil público no lleva email ni rol (el dueño sí los ve), editar y todo lo de actividad exigen un JWT firmado y que la
+ * dirección sea la de la sesión, y consultar un perfil no crea nada.
+ */
 
-// Obtener perfil de usuario por dirección de wallet
+const WALLET = /^0x[0-9a-fA-F]{40}$/;
+
+const esDueno = (user, address) => !!user?.walletAddress && String(user.walletAddress).toLowerCase() === String(address).toLowerCase();
+
+function perfilPublico(row, stats) {
+    return {
+        _id: row.id,
+        address: row.wallet_address,
+        username: row.username,
+        firstName: row.first_name,
+        lastName: row.last_name,
+        bio: row.bio,
+        avatarUrl: row.profile_image,
+        coverUrl: row.cover_image,
+        interests: row.interests || [],
+        isVerified: row.is_email_verified === true,
+        createdAt: row.created_at,
+        stats
+    };
+}
+
+/** Datos que sólo ve el dueño de la cuenta. */
+function camposPrivados(row) {
+    return { email: row.email, role: Array.isArray(row.roles) && row.roles.includes('ADMIN') ? 'ADMIN' : 'USER', roles: row.roles, subscription: row.subscription };
+}
+
+/** Exige que la dirección de la ruta o del cuerpo sea la de la sesión. Va después de `requireAuth`. */
+function soloMiDireccion(extraer) {
+    return (req, res, next) => {
+        const address = extraer(req);
+        if (!address || !WALLET.test(String(address))) {
+            return res.status(400).json({ success: false, error: 'Dirección de wallet no válida' });
+        }
+        if (!esDueno(req.user, address)) {
+            return res.status(403).json({ success: false, error: 'Sólo puedes consultar o modificar los datos de tu propia cuenta' });
+        }
+        next();
+    };
+}
+
+function errorInterno(res, err, mensaje) {
+    if (err && err.code === 'VALIDATION') return res.status(400).json({ success: false, error: err.message });
+    logger.error({ err }, `users: ${mensaje}`);
+    return res.status(500).json({ success: false, error: mensaje });
+}
+
+// Obtener perfil de usuario por dirección de wallet (público; el dueño ve además sus datos privados)
 router.get('/profile/:address', async (req, res) => {
     try {
         const { address } = req.params;
+        if (!WALLET.test(address)) return res.status(400).json({ success: false, error: 'Dirección de wallet no válida' });
 
-        // Buscar usuario en el modelo
-        let user = await User.findOne({ walletAddress: address.toLowerCase() });
+        const row = await User.findProfileByWallet(address);
+        if (!row) return res.status(404).json({ success: false, error: 'Perfil no encontrado' }); // ya no se crea un usuario por consultar
 
-        if (!user) {
-            // Crear usuario predeterminado si no existe
-            user = new User({
-                walletAddress: address.toLowerCase(),
-                username: `User${address.slice(2, 8)}`,
-                bio: '',
-                avatarUrl: `https://api.dicebear.com/7.x/avataaars/svg?seed=${address}`,
-                stats: {
-                    totalVisits: 0,
-                    sectionsViewed: 0,
-                    totalTimeSpent: 0,
-                    totalInteractions: 0,
-                    lastVisit: null
-                }
-            });
-            await user.save();
-        }
+        const stats = await UserActivity.statsOnly(row.id);
+        const profile = perfilPublico(row, stats);
 
-        // Construir respuesta con estadísticas
-        const profile = {
-            _id: user._id,
-            address: user.walletAddress,
-            username: user.username,
-            firstName: user.firstName,
-            lastName: user.lastName,
-            bio: user.bio,
-            email: user.email,
-            avatarUrl: user.avatarUrl,
-            coverUrl: user.coverUrl,
-            interests: user.interests,
-            role: user.role,
-            subscription: user.subscription,
-            isVerified: user.isVerified,
-            createdAt: user.createdAt,
-            stats: user.stats || {
-                totalVisits: 0,
-                sectionsViewed: 0,
-                totalTimeSpent: 0,
-                totalInteractions: 0,
-                lastVisit: null
-            }
-        };
+        const sesion = await authenticateFromJwt(req).catch(() => null);
+        if (sesion && esDueno(sesion, address)) Object.assign(profile, camposPrivados(row));
 
-        res.json({
-            success: true,
-            profile
-        });
+        res.json({ success: true, profile });
     } catch (error) {
-        console.error('Error getting user profile:', error);
-        res.status(500).json({
-            success: false,
-            error: 'Error al obtener el perfil del usuario'
-        });
+        errorInterno(res, error, 'Error al obtener el perfil del usuario');
     }
 });
 
-// Actualizar perfil de usuario
-router.put('/profile/:address', async (req, res) => {
+// Actualizar perfil de usuario: sólo el dueño
+router.put('/profile/:address', requireAuth, soloMiDireccion((req) => req.params.address), async (req, res) => {
     try {
-        const { address } = req.params;
-        const updates = req.body;
-
-        // Validate input with Zod
-        const validation = userProfileSchema.safeParse(updates);
-
+        const validation = userProfileSchema.safeParse(req.body || {});
         if (!validation.success) {
-            return res.status(400).json({
-                success: false,
-                error: 'Invalid profile data',
-                details: validation.error.errors
-            });
+            return res.status(400).json({ success: false, error: 'Invalid profile data', details: validation.error.errors });
         }
 
-        // Find user
-        let user = await User.findOne({ walletAddress: address.toLowerCase() });
-
-        if (!user) {
-            return res.status(404).json({
-                success: false,
-                error: 'Perfil no encontrado'
-            });
-        }
-
-        // Update only allowed fields
-        const allowedUpdates = ['username', 'firstName', 'lastName', 'bio', 'email', 'avatarUrl', 'coverUrl', 'interests'];
-        allowedUpdates.forEach(field => {
-            if (validation.data[field] !== undefined) {
-                user[field] = validation.data[field];
-            }
-        });
-
-        user.updatedAt = new Date().toISOString();
-        await user.save();
-
-        const profile = {
-            _id: user._id,
-            address: user.walletAddress,
-            username: user.username,
-            firstName: user.firstName,
-            lastName: user.lastName,
-            bio: user.bio,
-            email: user.email,
-            avatarUrl: user.avatarUrl,
-            coverUrl: user.coverUrl,
-            interests: user.interests,
-            updatedAt: user.updatedAt
-        };
+        const updated = await User.updateProfile(req.user.id || req.user._id, validation.data);
+        if (!updated) return res.status(404).json({ success: false, error: 'Perfil no encontrado' });
 
         res.json({
             success: true,
-            profile
+            profile: { ...perfilPublico(updated, await UserActivity.statsOnly(updated.id)), ...camposPrivados(updated), updatedAt: updated.updated_at }
         });
     } catch (error) {
-        console.error('Error updating user profile:', error);
-        res.status(500).json({
-            success: false,
-            error: 'Error al actualizar el perfil'
-        });
+        if (error.code === 'CONFLICT') return res.status(409).json({ success: false, error: error.message, field: error.field });
+        errorInterno(res, error, 'Error al actualizar el perfil');
     }
 });
 
 // Registrar visita a la página
-router.post('/track-visit', async (req, res) => {
+router.post('/track-visit', requireAuth, soloMiDireccion((req) => req.body?.address), async (req, res) => {
     try {
-        const { address, page } = req.body;
-
-        if (!address) {
-            return res.status(400).json({
-                success: false,
-                error: 'Dirección de wallet requerida'
-            });
-        }
-
-        // Actualizar estadísticas del perfil
-        let profile = userProfiles.get(address.toLowerCase());
-        if (profile) {
-            profile.stats.totalVisits += 1;
-            profile.stats.lastVisit = new Date().toISOString();
-            userProfiles.set(address.toLowerCase(), profile);
-        }
-
-        // Registrar actividad
-        const activityKey = `${address.toLowerCase()}_${Date.now()}`;
-        userActivity.set(activityKey, {
-            address: address.toLowerCase(),
-            type: 'page_visit',
-            page: page || 'about',
-            timestamp: new Date().toISOString()
-        });
-
-        res.json({
-            success: true,
-            message: 'Visita registrada correctamente'
-        });
+        await UserActivity.record(req.user.id || req.user._id, 'visit', { page: req.body.page });
+        res.json({ success: true, message: 'Visita registrada correctamente' });
     } catch (error) {
-        console.error('Error tracking visit:', error);
-        res.status(500).json({
-            success: false,
-            error: 'Error al registrar la visita'
-        });
+        errorInterno(res, error, 'Error al registrar la visita');
     }
 });
 
 // Sincronizar actividad del usuario
-router.post('/sync-activity', async (req, res) => {
+router.post('/sync-activity', requireAuth, soloMiDireccion((req) => req.body?.address), async (req, res) => {
     try {
-        const { address, sectionsViewed, timeSpent, interactions } = req.body;
-
-        if (!address) {
-            return res.status(400).json({
-                success: false,
-                error: 'Dirección de wallet requerida'
-            });
-        }
-
-        // Actualizar estadísticas del perfil
-        let profile = userProfiles.get(address.toLowerCase());
-        if (profile) {
-            profile.stats.sectionsViewed = Math.max(
-                profile.stats.sectionsViewed,
-                sectionsViewed || 0
-            );
-            profile.stats.totalTimeSpent += timeSpent || 0;
-            profile.stats.totalInteractions += interactions || 0;
-            userProfiles.set(address.toLowerCase(), profile);
-        }
-
-        // Registrar sincronización
-        const activityKey = `${address.toLowerCase()}_sync_${Date.now()}`;
-        userActivity.set(activityKey, {
-            address: address.toLowerCase(),
-            type: 'activity_sync',
-            data: { sectionsViewed, timeSpent, interactions },
-            timestamp: new Date().toISOString()
-        });
-
-        res.json({
-            success: true,
-            message: 'Actividad sincronizada correctamente',
-            profile
-        });
+        const { sectionsViewed, timeSpent, interactions } = req.body;
+        const stats = await UserActivity.record(req.user.id || req.user._id, 'sync', { sectionsViewed, timeSpent, interactions });
+        res.json({ success: true, message: 'Actividad sincronizada correctamente', profile: { address: req.user.walletAddress, stats } });
     } catch (error) {
-        console.error('Error syncing activity:', error);
-        res.status(500).json({
-            success: false,
-            error: 'Error al sincronizar actividad'
-        });
+        errorInterno(res, error, 'Error al sincronizar actividad');
     }
 });
 
 // Registrar interacción específica
-router.post('/track-interaction', async (req, res) => {
+router.post('/track-interaction', requireAuth, soloMiDireccion((req) => req.body?.address), async (req, res) => {
     try {
-        const { address, action, sectionId, metadata } = req.body;
-
-        if (!address || !action) {
-            return res.status(400).json({
-                success: false,
-                error: 'Dirección y acción son requeridas'
-            });
-        }
-
-        // Actualizar contador de interacciones
-        let profile = userProfiles.get(address.toLowerCase());
-        if (profile) {
-            profile.stats.totalInteractions += 1;
-            userProfiles.set(address.toLowerCase(), profile);
-        }
-
-        // Registrar la interacción
-        const activityKey = `${address.toLowerCase()}_interaction_${Date.now()}`;
-        userActivity.set(activityKey, {
-            address: address.toLowerCase(),
-            type: 'interaction',
-            action,
-            sectionId,
-            metadata,
-            timestamp: new Date().toISOString()
-        });
-
-        res.json({
-            success: true,
-            message: 'Interacción registrada correctamente'
-        });
+        const { action, sectionId, metadata } = req.body;
+        if (!action) return res.status(400).json({ success: false, error: 'Dirección y acción son requeridas' });
+        await UserActivity.record(req.user.id || req.user._id, 'interaction', { action, sectionId, metadata });
+        res.json({ success: true, message: 'Interacción registrada correctamente' });
     } catch (error) {
-        console.error('Error tracking interaction:', error);
-        res.status(500).json({
-            success: false,
-            error: 'Error al registrar la interacción'
-        });
+        errorInterno(res, error, 'Error al registrar la interacción');
     }
 });
 
-// Obtener historial de actividad del usuario
-router.get('/activity/:address', async (req, res) => {
+// Obtener historial de actividad del usuario: sólo el dueño
+router.get('/activity/:address', requireAuth, soloMiDireccion((req) => req.params.address), async (req, res) => {
     try {
-        const { address } = req.params;
         const { limit = 50, type } = req.query;
-
-        // Filtrar actividades del usuario
-        const activities = Array.from(userActivity.entries())
-            .filter(([_, activity]) => activity.address === address.toLowerCase())
-            .filter(([_, activity]) => !type || activity.type === type)
-            .map(([key, activity]) => ({ id: key, ...activity }))
-            .sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp))
-            .slice(0, parseInt(limit));
-
-        res.json({
-            success: true,
-            activities,
-            total: activities.length
-        });
+        const activities = await UserActivity.list(req.user.id || req.user._id, { limit, type });
+        res.json({ success: true, activities, total: activities.length });
     } catch (error) {
-        console.error('Error getting user activity:', error);
-        res.status(500).json({
-            success: false,
-            error: 'Error al obtener el historial de actividad'
-        });
+        errorInterno(res, error, 'Error al obtener el historial de actividad');
     }
 });
 
-// Obtener estadísticas agregadas
-router.get('/stats/:address', async (req, res) => {
+// Obtener estadísticas agregadas: sólo el dueño
+router.get('/stats/:address', requireAuth, soloMiDireccion((req) => req.params.address), async (req, res) => {
     try {
-        const { address } = req.params;
-
-        const profile = userProfiles.get(address.toLowerCase());
-
-        if (!profile) {
-            return res.status(404).json({
-                success: false,
-                error: 'Perfil no encontrado'
-            });
-        }
-
-        // Calcular estadísticas adicionales
-        const activities = Array.from(userActivity.entries())
-            .filter(([_, activity]) => activity.address === address.toLowerCase());
-
-        const stats = {
-            ...profile.stats,
-            totalActivities: activities.length,
-            activityByType: activities.reduce((acc, [_, activity]) => {
-                acc[activity.type] = (acc[activity.type] || 0) + 1;
-                return acc;
-            }, {}),
-            avgTimePerVisit: profile.stats.totalVisits > 0
-                ? Math.round(profile.stats.totalTimeSpent / profile.stats.totalVisits)
-                : 0
-        };
-
-        res.json({
-            success: true,
-            stats
-        });
+        res.json({ success: true, stats: await UserActivity.getStats(req.user.id || req.user._id) });
     } catch (error) {
-        console.error('Error getting user stats:', error);
-        res.status(500).json({
-            success: false,
-            error: 'Error al obtener las estadísticas'
-        });
+        errorInterno(res, error, 'Error al obtener las estadísticas');
     }
 });
 

@@ -1,7 +1,7 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/pg/User');
-const { UserRole } = require('../models/mockModels');
-const mongoose = require('mongoose');
+const crypto = require('crypto');
+const { UserRole, tieneRol } = require('../config/userRoles');
 const { JWT_SECRET } = require('../config/authSecrets');
 
 // Load Super Admin Wallets from environment
@@ -85,9 +85,10 @@ function buildDevBypassUser(req) {
   if (req.log && req.log.warn) req.log.warn(message);
   else console.warn(message);
 
+  const id = crypto.randomUUID(); // un UUID: users.id en Postgres (antes un ObjectId de Mongo, que Postgres rechaza)
   return {
-    // Un ObjectId válido para que las consultas de mongoose no lancen CastError.
-    _id: new mongoose.Types.ObjectId(),
+    _id: id,
+    id,
     walletAddress: '0xDeAdBeEf00000000000000000000000000000001',
     username: 'dev_admin',
     roles: ['ADMIN', 'USER'],
@@ -134,6 +135,10 @@ const protect = async (req, res, next) => {
     const user = await authenticateFromJwt(req);
     if (!user) {
       return res.status(401).json({ error: 'Not authorized, token failed or missing' });
+    }
+    // Una cuenta baneada no entra por ninguna vía (antes sólo lo comprobaba requireAuth: con `protect` seguía entrando).
+    if (user.isBanned && !isSuperAdmin(user.walletAddress)) {
+      return res.status(403).json({ error: 'Forbidden: Account has been banned' });
     }
     req.user = user;
     next();
@@ -213,8 +218,8 @@ async function requireAdmin(req, res, next) {
       });
     }
 
-    // Check if user has admin or developer role
-    if (req.user.role !== UserRole.ADMIN && req.user.role !== UserRole.DEVELOPER) {
+    // Sólo ADMIN. DEVELOPER es un desarrollador de la API (claves, webhooks), no un administrador: antes pasaba por administrador.
+    if (!tieneRol(req.user, UserRole.ADMIN)) {
       return res.status(403).json({
         success: false,
         error: 'Forbidden: Admin privileges required'
@@ -243,9 +248,7 @@ async function requireModerator(req, res, next) {
       });
     }
 
-    const allowedRoles = [UserRole.MODERATOR, UserRole.ADMIN, UserRole.DEVELOPER];
-
-    if (!allowedRoles.includes(req.user.role)) {
+    if (!tieneRol(req.user, UserRole.MODERATOR) && !tieneRol(req.user, UserRole.ADMIN)) {
       return res.status(403).json({
         success: false,
         error: 'Forbidden: Moderator privileges required'
@@ -275,9 +278,9 @@ function requireOwnership(req, res, next) {
     });
   }
 
-  // Allow if user is admin or owns the resource
-  if (req.user.role === UserRole.ADMIN ||
-    req.user.walletAddress.toLowerCase() === resourceWalletAddress.toLowerCase()) {
+  // Allow if user is admin or owns the resource (una cuenta sin wallet, p. ej. sólo email, ya no rompe con un TypeError)
+  if (tieneRol(req.user, UserRole.ADMIN) ||
+    (req.user.walletAddress && String(req.user.walletAddress).toLowerCase() === resourceWalletAddress.toLowerCase())) {
     return next();
   }
 

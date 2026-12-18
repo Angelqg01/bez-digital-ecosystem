@@ -174,6 +174,16 @@ Cinco decisiones que se toman **una vez** y ahorran todos los sustos:
 | `bezhas_checkout_prepare` | **cobro con BEZ-Pay**: abre una orden (tarjeta, SEPA o BEZ) y devuelve el enlace de pago. No cobra: paga el cliente. Creator Pro+ | `wallet` |
 | `bezhas_checkout_status` | estado de un cobro abierto por tu propia clave | `wallet` |
 | `bezhas_tokenize_prepare` | **tokenización de un activo real** en Polygon: devuelve aprobar + `tokenizeAsset` sin firmar. Lo firma tu wallet. `fabrica`: `activos` (por defecto) o `industrial` (clientes de Factory industrial). Creator Pro+ | `contracts` |
+| `bezhas_rwa_asset` | **ficha pública de un activo tokenizado**: categoría, fracciones, valoración, precio en BEZ, rendimiento declarado y si exige KYC. Creator Pro+ | `contracts` |
+| `bezhas_rwa_sale_listing` | **oferta de venta primaria** de fracciones: precio, disponibles y si sigue abierta. Responde `SALE_NOT_DEPLOYED` hasta que el contrato esté desplegado y configurado. Creator Pro+ | `contracts` |
+| `bezhas_rwa_sale_list_prepare` | **abrir la venta primaria** (sólo el creador del activo): aprobar + `list` sin firmar. Las fracciones no salen de su wallet hasta la compra. Creator Pro+ | `contracts` |
+| `bezhas_rwa_sale_buy_prepare` | **comprar fracciones** pagando en BEZ: aprobar + `buy` sin firmar; el BEZ va directo al emisor. Inmuebles, hoteles, barcos y helicópteros exigen KYC (lo comprueba el contrato). Creator Pro+ | `contracts` |
+| `bezhas_rwa_rent_distribution` | **estado de un reparto de rentas** de un activo: token, importe, sin reclamar, bloque de corte, plazo y justificante. Responde `DISTRIBUTOR_NOT_DEPLOYED` hasta que el contrato esté desplegado y configurado. Creator Pro+ | `contracts` |
+| `bezhas_rwa_rent_distributions` | **repartos de rentas de un activo**, del más reciente al más antiguo (hasta 50). Sólo datos públicos del contrato, nada sobre ninguna wallet. Creator Pro+ | `contracts` |
+| `bezhas_rwa_rent_distribute_prepare` | **repartir rentas** a los titulares de fracciones (sólo el creador): calcula quién cobra qué desde Polygon y devuelve aprobar + `createDistribution` sin firmar, con el justificante. Las fracciones del emisor no cobran. Creator Pro+ | `contracts` |
+| `bezhas_rwa_rent_claim_prepare` | **cobrar la parte de un reparto** (un titular): recalcula y verifica la raíz y devuelve `claim` sin firmar; el dinero va a esa wallet. Inmuebles, hoteles, barcos y helicópteros exigen KYC (lo comprueba el contrato). Creator Pro+ | `contracts` |
+| `bezhas_bez_swap_quote` | **cotizar compra o venta de BEZ** en el pool del DEX configurado. Mientras BEZ no tenga pool responde `DEX_NOT_CONFIGURED` y remite a BEZ-Pay. Creator Pro+ | `contracts` |
+| `bezhas_bez_swap_prepare` | **comprar o vender BEZ** en el DEX sin custodia: aprobar + swap sin firmar, con mínimo a recibir. Creator Pro+ | `contracts` |
 | `bezhas_erp_connections` · `bezhas_erp_documents` · `bezhas_erp_document` | **lectura de tu ERP** (SAP, Odoo, Dynamics, NetSuite): conexiones, búsqueda y lectura de documentos. Business+ | `contracts` |
 
 **Previstas en v2 (escritura, siempre con aprobación humana):**
@@ -322,6 +332,12 @@ final no tiene forma de comprobar nada.
 
 **Lo que queda anclado.** El resultado del análisis, en el momento del análisis.
 Un lote no puede recertificarse a posteriori.
+
+**Disponible en el código (sin desplegar): certificados de análisis de lote.**
+`bezhas_certificate_message` da el texto que firma el laboratorio, `bezhas_certificate_register` guarda
+la huella firmada y `bezhas_certificate_verify` dice quién la firmó y si está anclada. BeZhas no recibe
+el fichero, no acredita laboratorios ni valida el análisis. Requiere la migración 092 y que
+`api/scripts/erp-anchor.js` se ejecute periódicamente.
 
 **Plan mínimo:** Creator Pro para consulta, Business para escritura.
 **Fase:** v3. *Encaja directamente con el Reglamento de Ecodiseño (ESPR) y su

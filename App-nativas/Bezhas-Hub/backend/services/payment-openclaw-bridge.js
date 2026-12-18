@@ -10,11 +10,11 @@
  * Flujo:
  *  1. Cliente compra/suscribe → BezPay procesa el pago
  *  2. AEGIS valida la transacción
- *  3. OpenCLaw genera credenciales en MongoDB (OpenClawClient)
+ *  3. OpenCLaw genera credenciales en PostgreSQL (OpenClawClient, cifradas)
  *  4. OpenCLaw entrega al cliente via chat/email/API callback
  *  5. AEGIS monitorea el uso continuamente
  *
- * Persistencia: MongoDB (OpenClawClient Model)
+ * Persistencia: PostgreSQL (models/pg/OpenClawClient, migración 029)
  * Configuración: Dinámica via GlobalSettings
  */
 
@@ -24,7 +24,7 @@ const crypto = require('crypto');
 const logger = require('../utils/logger');
 const EventEmitter = require('events');
 const settingsHelper = require('../utils/settingsHelper');
-const OpenClawClient = require('../models/OpenClawClient.model');
+const OpenClawClient = require('../models/pg/OpenClawClient');
 const AuditLog = require('../models/pg/AuditLog');
 const feedbackLoopService = require('./feedback-loop.service');
 
@@ -126,6 +126,7 @@ class OpenClawAgent {
 
     const clientId = `bzh_client_${crypto.randomBytes(16).toString('hex')}`;
     const credentials = new Map();
+    const expiresAt = _calcExpiry(plan, config);
 
     // Generar credenciales por plataforma
     for (const platform of platforms) {
@@ -134,28 +135,21 @@ class OpenClawAgent {
         webhookSecret: `whsec_cli_${crypto.randomBytes(32).toString('hex')}`,
         clientId,
         rateLimits: planConfig,
-        expiresAt: _calcExpiry(plan, config),
+        expiresAt,
         createdAt: new Date().toISOString(),
       });
     }
 
-    // 2. Guardar en MongoDB
-    const client = await OpenClawClient.findOneAndUpdate(
-        { walletAddress: walletAddress.toLowerCase() },
-        {
-            clientId,
-            walletAddress: walletAddress.toLowerCase(),
-            plan,
-            platforms,
-            credentials,
-            txHash,
-            status: 'active',
-            provisionedAt: new Date(),
-            expiresAt: _calcExpiry(plan, config),
-            usage: { requestsToday: 0, webhooksToday: 0 }
-        },
-        { upsert: true, new: true }
-    );
+    // 2. Guardar en PostgreSQL (credenciales cifradas; una fila por wallet)
+    const client = await OpenClawClient.provision({
+        walletAddress,
+        clientId,
+        plan,
+        platforms,
+        credentials,
+        txHash,
+        expiresAt
+    });
 
     // 3. Auditoría global
     await AuditLog.log({
@@ -185,13 +179,8 @@ class OpenClawAgent {
    * Revocar acceso de un cliente
    */
   static async revokeClient(walletAddress, reason = 'manual_revoke') {
-    const client = await OpenClawClient.findOne({ walletAddress: walletAddress.toLowerCase() });
+    const client = await OpenClawClient.revoke(walletAddress, reason);
     if (!client) return null;
-
-    client.status = 'revoked';
-    client.revokedAt = new Date();
-    client.revokeReason = reason;
-    await client.save();
 
     await AuditLog.log({
         performedBy: 'OpenClawSystem',
@@ -220,24 +209,19 @@ class OpenClawAgent {
    * Rotar credenciales de un cliente
    */
   static async rotateCredentials(walletAddress) {
-    const client = await OpenClawClient.findOne({ 
-        walletAddress: walletAddress.toLowerCase(), 
-        status: 'active' 
+    // La transformación corre con la fila bloqueada: dos rotaciones simultáneas no se pisan.
+    const client = await OpenClawClient.rotateCredentials(walletAddress, (creds) => {
+      for (const [platform, old] of creds.entries()) {
+        creds.set(platform, {
+          ...old,
+          apiKey: `bzh_cli_${platform}_${crypto.randomBytes(24).toString('hex')}`,
+          webhookSecret: `whsec_cli_${crypto.randomBytes(32).toString('hex')}`,
+          rotatedAt: new Date().toISOString(),
+        });
+      }
+      return creds;
     });
     if (!client) return null;
-
-    const creds = client.credentials;
-    for (const [platform, old] of creds.entries()) {
-      creds.set(platform, {
-        ...old,
-        apiKey: `bzh_cli_${platform}_${crypto.randomBytes(24).toString('hex')}`,
-        webhookSecret: `whsec_cli_${crypto.randomBytes(32).toString('hex')}`,
-        rotatedAt: new Date().toISOString(),
-      });
-    }
-
-    client.credentials = creds;
-    await client.save();
 
     logger.info({ walletAddress }, '🔄 [OpenCLaw] Credentials rotated in DB');
     return client;
@@ -247,7 +231,7 @@ class OpenClawAgent {
    * Obtener credenciales activas de un cliente (desde DB)
    */
   static async getClientCredentials(walletAddress) {
-    return await OpenClawClient.findOne({ walletAddress: walletAddress.toLowerCase() });
+    return await OpenClawClient.findByWallet(walletAddress);
   }
 
   /**
@@ -273,7 +257,7 @@ class OpenClawAgent {
    * Chat con el agente OpenCLaw (proxy a LLM)
    */
   static async chat({ walletAddress, message, context = {} }) {
-    const client = await OpenClawClient.findOne({ walletAddress: walletAddress.toLowerCase() });
+    const client = await OpenClawClient.findByWallet(walletAddress);
 
     // Construir contexto para el LLM
     const systemPrompt = _buildOpenClawSystemPrompt(client);
@@ -414,11 +398,7 @@ async function onSubscriptionCreated({ walletAddress, planId, txHash, bezAmount 
  * Verificar y revocar credenciales expiradas (Persistido)
  */
 async function checkExpiredCredentials() {
-  const now = new Date();
-  const expiredClients = await OpenClawClient.find({ 
-      status: 'active', 
-      expiresAt: { $lt: now } 
-  });
+  const expiredClients = await OpenClawClient.listExpiredActive(new Date());
 
   for (const client of expiredClients) {
     await OpenClawAgent.revokeClient(client.walletAddress, 'expired');
@@ -433,10 +413,7 @@ async function checkExpiredCredentials() {
 // ─── WEBHOOK DELIVERY ────────────────────────────────────────────────────────
 
 async function deliverWebhook(walletAddress, event, data) {
-  const client = await OpenClawClient.findOne({ 
-      walletAddress: walletAddress.toLowerCase(), 
-      status: 'active' 
-  });
+  const client = await OpenClawClient.findActiveByWallet(walletAddress);
   if (!client) return false;
 
   const platform = data.platform;
@@ -540,5 +517,5 @@ module.exports = {
   OpenClawAgent,
   AegisValidator,
   bridgeEvents,
-  _getProvisionedClients: async () => await OpenClawClient.find({}),
+  _getProvisionedClients: async () => await OpenClawClient.list(),
 };

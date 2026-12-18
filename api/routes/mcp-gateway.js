@@ -71,6 +71,7 @@ const { resolverPlan } = require('../middleware/resolve-plan');
 const { orquestador } = require('../services/txOrchestrator');
 const bridge = require('../services/mcpGatewayBridge');
 const telemetry = require('../services/telemetryPipeline');
+const mcpAudit = require('../services/mcpAudit');
 const { recordUsage } = require('../services/usageBilling');
 const { cupoAcciones, AiQuotaError } = require('../services/aiActionQuota');
 const { SharedRateLimitStore } = require('../utils/sharedRateLimitStore');
@@ -232,6 +233,7 @@ function construirServidor(app, plan, agente = null) {
                     appId: app.id, plan, canal: 'mcp', herramienta: tool.name,
                     argumentos: args || {}, resultado: 'denegado', codigoError: 'PLAN',
                 }).catch(() => {});
+                mcpAudit.registrar({ app, tool: tool.name, scope: definicion.scope, nivelRiesgo: definicion.nivelRiesgo, resultado: 'denegado', codigoError: 'PLAN', args });
                 return {
                     content: [{ type: 'text', text: `«${tool.name}» no está incluida en tu plan (${plan}). Amplíalo desde el panel de BeZhas.` }],
                     isError: true,
@@ -242,6 +244,7 @@ function construirServidor(app, plan, agente = null) {
             if (!permitido) {
                 logger.warn({ tool: tool.name, appId: app.id, scope: definicion.scope },
                     'MCP tool call denied by scope');
+                mcpAudit.registrar({ app, tool: tool.name, scope: definicion.scope, nivelRiesgo: definicion.nivelRiesgo, resultado: 'denegado', codigoError: 'SCOPE', args });
                 return {
                     content: [{ type: 'text', text: `Tu plan no incluye «${definicion.scope}». Contacta con BeZhas para ampliarlo.` }],
                     isError: true,
@@ -262,6 +265,7 @@ function construirServidor(app, plan, agente = null) {
                             appId: app.id, plan, canal: 'mcp', herramienta: tool.name,
                             argumentos: args || {}, resultado: 'denegado', codigoError: err.code,
                         }).catch(() => {});
+                        mcpAudit.registrar({ app, tool: tool.name, scope: definicion.scope, nivelRiesgo: definicion.nivelRiesgo, resultado: 'denegado', codigoError: err.code, args });
                         return {
                             content: [{ type: 'text', text: `${err.message} El cupo se renueva el ${err.resetsAt.slice(0, 10)}.` }],
                             isError: true,
@@ -284,6 +288,10 @@ function construirServidor(app, plan, agente = null) {
                     argumentos: args || {}, resultado, codigoError,
                     latenciaMs: Date.now() - t0,
                 }).catch(() => {});
+                mcpAudit.registrar({
+                    app, tool: tool.name, scope: definicion.scope, nivelRiesgo: definicion.nivelRiesgo,
+                    resultado, codigoError, args: definicion.inputSchema ? args : {}, latenciaMs: Date.now() - t0,
+                });
             };
 
             try {
@@ -311,10 +319,12 @@ function construirServidor(app, plan, agente = null) {
                 // Igual con los errores de dominio de cobros, tokenización y ERP.
                 // Los del ERP se cuentan siempre: un ERP caído o con credenciales
                 // vencidas es algo que el usuario tiene que saber y arreglar él.
-                const deDominio = ['TxError', 'CostEstimateError', 'BezPayError', 'TokenizationError', 'ErpNoEncontrado']
+                const deDominio = ['TxError', 'CostEstimateError', 'BezPayError', 'TokenizationError', 'ErpNoEncontrado', 'CertificadoError']
                     .includes(err?.name) && err.status < 500;
                 devolverCupo();
-                if (deDominio || ['ErpHttpError', 'TokenizationError'].includes(err?.name)) {
+                // Swap y mercado RWA: también sus 503 (mercado sin abrir, venta sin
+                // desplegar, RPC caído) son algo que el usuario tiene que saber.
+                if (deDominio || ['ErpHttpError', 'TokenizationError', 'SwapError', 'RwaMarketError', 'RwaRentError'].includes(err?.name)) {
                     anotar('denegado', err.code);
                     return resultadoDato(tool.name, { error: err.message, code: err.code, detalles: err.detalles });
                 }

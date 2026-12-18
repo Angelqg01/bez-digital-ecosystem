@@ -169,7 +169,7 @@ Con Business, la empresa integra su ERP vía Universal Bridge API, automatiza el
 - ✅ **50% subsidio en gas fees** — BeZhas paga la mitad de cada tx
 - ✅ **Staking ×2.0 → 25% APY efectivo**
 - ✅ **Real Yield LP Rewards** (+8% APY extra)
-- ✅ **Universal Bridge API** — Integración nativa con ERP/CRM (SAP, Odoo, Salesforce)
+- ✅ **Universal Bridge API** — Integración nativa con ERP y gestión de clientes (SAP, Odoo, Salesforce)
 - ✅ Gestión automática pagos ERC-3643 (dividendos programados)
 - ✅ DeFi Copilot: dashboard financiero en tiempo real
 - ✅ Quality Oracle inmediata (validación en 12h)
@@ -349,7 +349,7 @@ Cada plan desbloquea módulos del ecosistema BeZhas. Aquí el catálogo completo
 ### 🔌 Módulo Integración — Conectividad Empresarial
 | Servicio | Descripción | Plan Mínimo |
 |---|---|---|
-| **Universal Bridge API** | Conector nativo con ERP/CRM (SAP, Odoo, Salesforce, HubSpot) | Business |
+| **Universal Bridge API** | Conector nativo con ERP y gestión de clientes (SAP, Odoo, Salesforce, HubSpot) | Business |
 | **Webhook Engine** | Eventos en tiempo real hacia sistemas externos | Business |
 | **White-Label SDK** | BeZhas como producto propio de tu empresa | Enterprise |
 | **MCP Dedicated Node** | Servidor MCP privado con datos aislados | Enterprise |

@@ -25,6 +25,7 @@ const cfg = require('../config/gas-tank');
 const ledger = require('../services/gasTank/ledger');
 const paymasterService = require('../services/gasTank/paymasterService');
 const policyAdmin = require('../services/gasTank/policyAdmin');
+const fiatReconciliation = require('../services/gasTank/fiatReconciliation');
 
 const router = Router();
 
@@ -70,6 +71,23 @@ router.get('/:orgId/gas-tank/activity', authenticateToken, requireOrgRole(...ANY
     if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array() });
     const items = await ledger.activity(req.params.orgId, { limit: req.query.limit, before: req.query.before || null });
     res.json({ success: true, items });
+});
+
+// Conciliación: euros cobrados por Stripe frente al gas patrocinado y lo que dice el libro.
+const RECONCILERS = ['owner', 'admin', 'financial', 'auditor'];
+router.get('/:orgId/gas-tank/reconciliation', authenticateToken, requireOrgRole(...RECONCILERS), [
+    q('desde').optional().isISO8601(),
+    q('hasta').optional().isISO8601(),
+], async (req, res) => {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array() });
+    try {
+        const informe = await fiatReconciliation.informe({ desde: req.query.desde, hasta: req.query.hasta, orgId: req.params.orgId });
+        res.json({ success: true, informe });
+    } catch (err) {
+        if (err.code === 'RANGO') return res.status(400).json({ error: err.message });
+        return res.status(500).json({ error: 'No se pudo calcular la conciliación.' });
+    }
 });
 
 router.post('/:orgId/gas-tank/recharge/checkout', authenticateToken, requireOrgRole(...RECHARGERS), [

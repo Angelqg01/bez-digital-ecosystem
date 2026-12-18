@@ -55,7 +55,24 @@ function opsRemaining(balanceCredits, avgCostCredits) {
     return avgCostCredits > 0 ? Math.floor(balanceCredits / avgCostCredits) : 0;
 }
 
+/**
+ * Bloque desde el que el conciliador lee eventos del EntryPoint: el de despliegue del paymaster.
+ * Sin él, el primer arranque empezaría en el bloque actual y perdería lo cobrado antes. En producción es
+ * obligatorio: sin bloque de inicio no se concilia ni se firma (cierre por defecto). Devuelve null fuera
+ * de producción si no está.
+ */
+function startBlock(env = process.env) {
+    const raw = env.GAS_TANK_START_BLOCK;
+    if (raw === undefined || raw === '') {
+        if (env.NODE_ENV === 'production') throw new Error('Falta GAS_TANK_START_BLOCK: en producción el conciliador necesita el bloque de despliegue del paymaster');
+        return null;
+    }
+    if (!/^[1-9][0-9]*$/.test(String(raw))) throw new Error('GAS_TANK_START_BLOCK debe ser un número de bloque entero positivo');
+    return Number(raw);
+}
+
 module.exports = {
+    startBlock,
     EUR_PER_CREDIT,
     MIN_RECHARGE_EUR,
     MAX_RECHARGE_EUR,

@@ -17,7 +17,7 @@ import {
   Download,
   Settings
 } from 'lucide-react'
-import { getTelemetry, getAlerts, getWalletStats, getWalletHistory, getOmie, getGridIndicators } from '../api'
+import { getTelemetry, getAlerts, getWalletStats, getWalletHistory, getMarket, getMarketZones, getGridIndicators } from '../api'
 import { fmtPower, fmtGridMw, fmtEur, fmtPct } from '../utils/units'
 import MarketPanel from '../components/MarketPanel'
 import SourceBadge from '../components/SourceBadge'
@@ -29,6 +29,8 @@ const Dashboard = () => {
   const [alerts, setAlerts] = React.useState([])
   const [history, setHistory] = React.useState([])
   const [omie, setOmie] = React.useState(null)
+  const [zones, setZones] = React.useState(['ES'])
+  const [zone, setZone] = React.useState(() => localStorage.getItem('bez-energy-zone') || 'ES')
   const [grid, setGrid] = React.useState(null)
 
   // Datos que cambian despacio (cartera, alertas, mercado): cada 60 s. La telemetría, cada 5 s.
@@ -39,13 +41,25 @@ const Dashboard = () => {
       getWalletStats().then((w) => alive && setWallet(w))
       getAlerts().then((a) => alive && setAlerts(a || [])).catch(() => {})
       getWalletHistory(5).then((h) => alive && setHistory(h))
-      getOmie().then((o) => alive && setOmie(o))
       getGridIndicators().then((g) => alive && setGrid(g))
     }
     load()
     const t = setInterval(load, 60000)
     return () => { alive = false; clearInterval(t) }
   }, [])
+
+  // El mercado va aparte: cambiar de zona no recarga cartera ni alertas.
+  React.useEffect(() => {
+    let alive = true
+    setOmie(null)
+    localStorage.setItem('bez-energy-zone', zone)
+    const load = () => getMarket(zone).then((o) => alive && setOmie(o))
+    load()
+    const t = setInterval(load, 60000)
+    return () => { alive = false; clearInterval(t) }
+  }, [zone])
+
+  React.useEffect(() => { getMarketZones().then(setZones) }, [])
 
   React.useEffect(() => {
     const fetch = async () => {
@@ -247,7 +261,7 @@ const Dashboard = () => {
       </section>
 
       {/* Mercado y red (datos reales: OMIE + REE) */}
-      <MarketPanel omie={omie} grid={grid} />
+      <MarketPanel omie={omie} grid={grid} zone={zone} zones={zones} onZoneChange={setZone} />
 
       {/* Secondary Metrics */}
       <section style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 24 }}>

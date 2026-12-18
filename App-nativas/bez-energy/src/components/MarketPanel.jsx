@@ -16,7 +16,7 @@ export function hourlyPrices(curve = []) {
 
 const REC = { CHARGE_BATTERY: 'CARGAR', DISCHARGE_SELL: 'VENDER / DESCARGAR', HOLD: 'MANTENER' }
 
-export default function MarketPanel({ omie, grid }) {
+export default function MarketPanel({ omie, grid, zone = 'ES', zones = ['ES'], onZoneChange }) {
   const hours = omie ? hourlyPrices(omie.curve) : []
   // Mín/máx/media sobre los períodos publicados (no sobre las medias horarias, que suavizan los extremos).
   const valid = omie ? (omie.curve || []).map((c) => c.price_es).filter(Number.isFinite) : []
@@ -30,9 +30,15 @@ export default function MarketPanel({ omie, grid }) {
     <section className="card" data-testid="market-panel" style={{ padding: 24, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 28 }}>
       <div>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
-          <h3 style={{ fontSize: 18, fontWeight: 700 }}>Mercado OMIE (mercado diario)</h3>
+          <h3 style={{ fontSize: 18, fontWeight: 700 }}>Mercado diario</h3>
+          {zones.length > 1 && (
+            <select aria-label="Zona de mercado" value={zone} onChange={(e) => onZoneChange(e.target.value)}
+              style={{ background: 'var(--bez-surface-3)', color: 'inherit', border: '1px solid rgba(255,255,255,0.15)', borderRadius: 6, padding: '4px 8px', fontSize: 12 }}>
+              {zones.map((z) => <option key={z} value={z}>{z}</option>)}
+            </select>
+          )}
           <span style={{ fontSize: 10, fontWeight: 700, color: omie && !omie.simulated ? 'var(--bez-secondary)' : '#f59e0b', fontFamily: 'monospace' }}>
-            {omie ? (omie.simulated ? 'SIMULADO' : 'PRECIOS PUBLICADOS · OMIE') : 'SIN DATOS'}
+            {omie ? (omie.simulated ? 'SIMULADO' : `PRECIOS PUBLICADOS · ${zone === 'ES' ? 'OMIE' : 'ENTSO-E'}`) : 'SIN DATOS'}
           </span>
         </div>
         {omie ? (

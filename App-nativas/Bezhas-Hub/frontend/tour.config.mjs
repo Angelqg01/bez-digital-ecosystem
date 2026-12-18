@@ -85,7 +85,7 @@ export default {
     {
       label: 'API · Sectores de uso', kicker: 'Integración · Developer Console',
       title: 'Una API, todos los sectores de tu operación',
-      body: 'La API del Hub conecta Logística, Aduanas, RWA/Inmobiliario, Fintech/Pagos, Energía·VPP, Industria y Legal/Compliance con tu ERP, CRM o WooCommerce — vía SDK, webhooks o el Plugin WordPress.',
+      body: 'La API del Hub conecta Logística, Aduanas, RWA/Inmobiliario, Fintech/Pagos, Energía·VPP, Industria y Legal/Compliance con tu ERP, tu gestión de clientes o WooCommerce — vía SDK, webhooks o el Plugin WordPress.',
       tags: [['c', 'Logística · Aduanas'], ['g', 'RWA · Fintech'], ['p', 'Energía · Compliance']],
       visual: `
         <div class="phone">

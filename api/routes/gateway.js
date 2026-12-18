@@ -22,9 +22,11 @@ const { Router } = require('express');
 const { precioUsd, bezPublicado } = require('../config/bez-price');
 const { chainCall } = require('../utils/chainCall');
 const rateLimit = require('express-rate-limit');
-const { body, param, validationResult } = require('express-validator');
+const { body, param, query: query_, validationResult } = require('express-validator');
 const { requireScope, authenticateSSOToken } = require('../middleware/gateway-auth');
-const { requireAddressAccess, exigirTitularidadEnCuerpo } = require('../middleware/address-access');
+const { requireAddressAccess, exigirTitularidadEnCuerpo, puedeAcceder } = require('../middleware/address-access');
+const bridgePolicy = require('../config/bridge-policy');
+const { ethers } = require('ethers');
 const { cadenaOResponder400, cadenaPorDefecto } = require('../config/chain-policy');
 const killSwitch = require('../services/killSwitch');
 const { resolverPlan } = require('../middleware/resolve-plan');
@@ -35,9 +37,10 @@ const { cupoAcciones } = require('../services/aiActionQuota');
 const ssoService = require('../services/ssoService');
 const walletService = require('../services/walletService');
 const contractService = require('../services/contractService');
-const { query } = require('../db/pool');
+const { query, getClient } = require('../db/pool');
 const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
+const { validarDestinoPublico } = require('../utils/safeFetch');
 const { INTERNAL_API_KEY } = require('../config/secrets');
 
 /** Comparación en tiempo constante para secretos compartidos. */
@@ -54,7 +57,9 @@ const { calculateFeeBreakdown } = require('../config/tokenomics');
 const { PLANS, CORE_SUBAPPS, ACTIVATABLE_SUBAPPS, calculateSubscription } = require('../config/plans');
 const { settlePayment, refundPayment } = require('../services/paymentSettlement');
 const complianceGate = require('../services/complianceGate');
+const diditAdapter = require('../services/kyc/diditAdapter');
 const bezPayOrders = require('../services/bezPayOrders');
+const { getEurUsdRate } = require('../services/fxService');
 const paymentWebhooks = require('../services/paymentWebhooks');
 const logger = require('pino')({ level: 'info', name: 'gateway' });
 
@@ -650,26 +655,70 @@ router.get('/bridge/transfers/:address', autenticarConPlan, requireScope('bridge
     }
 });
 
+// Política de puentes (config/bridge-policy.js, ADR-005): sin ruta aprobada no se
+// anota nada. Antes se guardaba el traspaso como «iniciado» sin que existiera puente.
+function sinPuente(res) {
+    return res.status(409).json({
+        error: 'No hay ningún puente aprobado para esa ruta. BEZ opera solo en Polygon (137).',
+        code: 'BRIDGE_NO_APROBADO',
+    });
+}
+
 router.post('/bridge/initiate', autenticarConPlan, requireScope('bridge'), [
     body('sender').isEthereumAddress(),
     body('recipient').isEthereumAddress(),
     body('fromChainId').isInt(),
     body('toChainId').isInt(),
     body('tokenAddress').isEthereumAddress(),
-    body('amount').isFloat({ min: 0.0001 }),
+    body('amount').isString().matches(/^[0-9]+(\.[0-9]{1,18})?$/),
 ], async (req, res) => {
     if (!validate(req, res)) return;
 
     try {
         const { sender, recipient, fromChainId, toChainId, tokenAddress, amount } = req.body;
-        const { rows } = await query(
-            `INSERT INTO bridge_transfers (from_chain_id, to_chain_id, sender, recipient, token_address, amount, status)
-             VALUES ($1, $2, $3, $4, $5, $6, 'initiated')
-             RETURNING *`,
-            [fromChainId, toChainId, sender.toLowerCase(), recipient.toLowerCase(), tokenAddress.toLowerCase(), amount]
-        );
+        const ruta = bridgePolicy.rutaAprobada(fromChainId, toChainId, tokenAddress);
+        if (!ruta) return sinPuente(res);
+        if (!(await exigirTitularidadEnCuerpo(req, res, sender))) return;
 
-        logger.info({ sender, fromChainId, toChainId, amount }, 'Bridge transfer initiated via gateway');
+        const unidades = ethers.parseUnits(amount, 18);
+        if (unidades <= 0n) return res.status(400).json({ error: 'Importe no válido' });
+        if (unidades > BigInt(ruta.limites.maxPorTransferencia)) {
+            return res.status(422).json({ error: 'Supera el máximo por transferencia del puente', code: 'BRIDGE_LIMITE_TRANSFERENCIA' });
+        }
+        // Candado por ruta hasta el COMMIT: sumar las 24 h y anotar es atómico; dos
+        // peticiones simultáneas no pueden saltarse el límite diario.
+        const client = await getClient();
+        let rows;
+        try {
+            await client.query('BEGIN');
+            await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`bridge:${ruta.id}`]);
+            const { rows: [dia] } = await client.query(
+                `SELECT COALESCE(SUM(amount), 0)::text AS total FROM bridge_transfers
+                  WHERE from_chain_id = $1 AND to_chain_id = $2 AND token_address = $3
+                    AND status <> 'failed' AND created_at > NOW() - INTERVAL '24 hours'`,
+                [fromChainId, toChainId, tokenAddress.toLowerCase()]
+            );
+            const [ent, dec = ''] = String(dia.total).split('.');
+            const usado = ethers.parseUnits(`${ent || '0'}.${(dec + '0').slice(0, 18)}`, 18);
+            if (usado + unidades > BigInt(ruta.limites.maxPor24h)) {
+                await client.query('ROLLBACK');
+                return res.status(422).json({ error: 'El puente ha alcanzado su límite de 24 h', code: 'BRIDGE_LIMITE_DIARIO' });
+            }
+            ({ rows } = await client.query(
+                `INSERT INTO bridge_transfers (from_chain_id, to_chain_id, sender, recipient, token_address, amount, status)
+                 VALUES ($1, $2, $3, $4, $5, $6, 'initiated')
+                 RETURNING *`,
+                [fromChainId, toChainId, sender.toLowerCase(), recipient.toLowerCase(), tokenAddress.toLowerCase(), amount]
+            ));
+            await client.query('COMMIT');
+        } catch (err) {
+            await client.query('ROLLBACK').catch(() => {});
+            throw err;
+        } finally {
+            client.release();
+        }
+
+        logger.info({ fromChainId, toChainId, ruta: ruta.id }, 'Bridge transfer initiated via gateway');
         res.json({ success: true, transfer: rows[0] });
     } catch (error) {
         res.status(500).json({ error: 'Bridge initiation failed' });
@@ -683,7 +732,14 @@ router.get('/bridge/status/:transferId', autenticarConPlan, requireScope('bridge
             [req.params.transferId]
         );
         if (rows.length === 0) return res.status(404).json({ error: 'Transfer not found' });
-        res.json({ success: true, transfer: rows[0] });
+        // Antes cualquier credencial con scope `bridge` leía el traspaso de cualquiera.
+        const t = rows[0];
+        const deRemitente = await puedeAcceder(req, t.sender);
+        const deDestino = deRemitente.permitido ? deRemitente : await puedeAcceder(req, t.recipient);
+        if (!deDestino.permitido && req.registeredApp?.addressAccessMode !== 'legacy') {
+            return res.status(403).json({ error: 'No tienes acceso a ese traspaso.', code: 'ADDRESS_ACCESS_DENIED' });
+        }
+        res.json({ success: true, transfer: t });
     } catch (error) {
         res.status(500).json({ error: 'Failed to get bridge status' });
     }
@@ -701,6 +757,8 @@ router.get('/bridge/fees', autenticarConPlan, requireScope('bridge'), async (req
         if (!fromChainId || !toChainId || amount <= 0) {
             return res.status(400).json({ error: 'Missing from, to, or amount query params' });
         }
+        // Sin puente aprobado no hay tarifa que estimar: antes se devolvía una cifra inventada.
+        if (!bridgePolicy.rutaAprobada(fromChainId, toChainId, req.query.tokenAddress)) return sinPuente(res);
 
         // Fee model: 0.1% bridge fee + gas estimates per chain
         const bridgeFeePct = 0.001;
@@ -1102,13 +1160,17 @@ router.get('/apps/list', autenticarConPlan, requireScope('admin'), async (req, r
 
 router.post('/payments/buy', autenticarConPlan, requireScope('wallet'), [
     body('walletAddress').optional().isEthereumAddress(),
-    body('amountUSD').isFloat({ min: 1 }),
+    // Importe en USD, o en EUR para transferencias SEPA (la cuenta de cobro es en EUR). Uno de los dos.
+    body('amountUSD').optional().isFloat({ min: 1 }),
+    body('amountEUR').optional().isFloat({ min: 1 }),
+    body().custom((b) => (b.amountUSD != null) !== (b.amountEUR != null))
+        .withMessage('Indica amountUSD o amountEUR (solo uno)'),
     body('paymentMethod').isIn(bezPayOrders.METODOS),
     body('stripeUseCase').optional().isString().isLength({ min: 2, max: 80 }),
     body('email').optional().isEmail(),
 ], async (req, res) => {
     if (!validate(req, res)) return;
-    const { amountUSD, paymentMethod, stripeUseCase, email } = req.body;
+    const { amountUSD, amountEUR, paymentMethod, stripeUseCase, email } = req.body;
     if (bloqueadoPorEmergencia(req, res, 'fiat_to_crypto')) return;
 
     // Idempotencia al estilo Stripe: misma clave → la orden original, nunca un
@@ -1127,14 +1189,15 @@ router.post('/payments/buy', autenticarConPlan, requireScope('wallet'), [
         // herramienta MCP bezhas_checkout_prepare.
         const orden = await bezPayOrders.crearOrden({
             appId: req.registeredApp?.id || null,
-            walletAddress, amountUSD, paymentMethod, stripeUseCase, email, idempotencyKey,
+            walletAddress, amountUSD, amountEUR: amountEUR ?? null, paymentMethod, stripeUseCase, email, idempotencyKey,
         });
         if (!orden.idempotent) {
-            logger.info({ walletAddress, amountUSD, paymentMethod, stripeUseCase: orden.stripeUseCase }, 'BEZ purchase initiated');
+            logger.info({ walletAddress, amountUSD: orden.amountUSD, amountEUR: orden.amountEUR, paymentMethod, stripeUseCase: orden.stripeUseCase }, 'BEZ purchase initiated');
         }
         res.json(orden);
     } catch (error) {
-        if (error instanceof bezPayOrders.BezPayError && error.status < 500) {
+        // 503 (sin tipo de cambio) también se explica: es temporal y el cliente puede reintentar.
+        if (error instanceof bezPayOrders.BezPayError && (error.status < 500 || error.status === 503)) {
             return res.status(error.status).json({ error: error.message, code: error.code, ...(error.detalles || {}) });
         }
         logger.error(error, 'Payment buy failed');
@@ -1157,12 +1220,36 @@ router.get('/payments/:id(\\d+)', autenticarConPlan, requireScope('wallet'), [
             appId: req.registeredApp?.id || null,
             esAdmin: Boolean(req.registeredApp?.scopes?.includes('admin')),
             walletUsuario: req.user?.address || null,
+            userId: req.user?.userId ?? null,
         });
         if (!payment) return res.status(404).json({ error: 'Payment order not found' });
         res.json({ success: true, payment });
     } catch (error) {
         logger.error(error, 'Payment fetch failed');
         res.status(500).json({ error: 'Failed to fetch payment' });
+    }
+});
+
+/**
+ * GET /payments/mine — pedidos de compra de BEZ de la persona con sesión (JWT), en todas sus wallets.
+ * Sólo con sesión de persona: una api-key sola no tiene «mis pedidos» (para eso está /payments/history/:address).
+ */
+router.get('/payments/mine', autenticarConPlan, requireScope('wallet'), [
+    query_('status').optional().isIn(bezPayOrders.ESTADOS_ORDEN),
+    query_('limit').optional().isInt({ min: 1, max: 100 }),
+    query_('before').optional().isInt({ min: 1 }),
+], async (req, res) => {
+    if (!validate(req, res)) return;
+    if (!req.user?.userId) return res.status(401).json({ error: 'Inicia sesión para ver tus pedidos', code: 'USER_SESSION_REQUIRED' });
+    try {
+        const out = await bezPayOrders.listarOrdenesDeUsuario({
+            userId: req.user.userId, status: req.query.status || null, limit: req.query.limit, before: req.query.before || null,
+        });
+        res.set('Cache-Control', 'no-store');
+        res.json({ success: true, ...out });
+    } catch (error) {
+        logger.error(error, 'My payments fetch failed');
+        res.status(500).json({ error: 'Failed to fetch payments' });
     }
 });
 
@@ -1182,6 +1269,18 @@ router.get('/payments/bank-transfer-details', autenticarConPlan, requireScope('w
     });
 });
 
+/** Cambio EUR→USD de referencia (BCE) con el que se cotizan las órdenes SEPA en EUR. */
+router.get('/payments/fx', autenticarConPlan, requireScope('wallet'), async (_req, res) => {
+    try {
+        const respaldo = parseFloat(process.env.EUR_USD_RATE);
+        const fx = await getEurUsdRate({ fallback: Number.isFinite(respaldo) ? respaldo : undefined });
+        res.json({ success: true, base: 'EUR', quote: 'USD', rate: fx.rate, source: fx.source, asOf: fx.asOf });
+    } catch (error) {
+        logger.warn(error, 'EUR/USD rate unavailable');
+        res.status(503).json({ error: 'EUR/USD rate unavailable', code: 'FX_UNAVAILABLE' });
+    }
+});
+
 router.get('/payments/tokenomics', autenticarConPlan, requireScope('wallet'), (req, res) => {
     const amountUSD = req.query.amountUSD ? parseFloat(req.query.amountUSD) : 100;
     const priceUSD = req.query.priceUSD ? parseFloat(req.query.priceUSD) : precioUsd();
@@ -1197,28 +1296,18 @@ router.get('/payments/tokenomics', autenticarConPlan, requireScope('wallet'), (r
     });
 });
 
-router.post('/payments/sell', autenticarConPlan, requireScope('wallet'), [
-    body('walletAddress').isEthereumAddress(),
-    body('amountBEZ').isFloat({ min: 0.1 }),
-    body('receiveMethod').isIn(['card', 'bank', 'crypto']),
-], async (req, res) => {
-    if (!validate(req, res)) return;
-    const { walletAddress, amountBEZ, receiveMethod } = req.body;
-    if (bloqueadoPorEmergencia(req, res, 'crypto_to_fiat')) return;
-    // Vender BEZ de una wallet ajena es suplantación, no una consulta.
-    if (!(await exigirTitularidadEnCuerpo(req, res, walletAddress))) return;
-    try {
-        const result = await query(
-            `INSERT INTO payment_transactions (wallet_address, amount_bez, payment_method, type, status)
-             VALUES ($1, $2, $3, 'sell', 'pending') RETURNING id, status, created_at`,
-            [walletAddress, amountBEZ, receiveMethod]
-        );
-        logger.info({ walletAddress, amountBEZ, receiveMethod }, 'BEZ sell initiated');
-        res.json({ success: true, paymentId: result.rows[0].id, status: 'pending' });
-    } catch (error) {
-        logger.error(error, 'Payment sell failed');
-        res.status(500).json({ error: 'Payment processing failed' });
-    }
+/**
+ * POST /payments/sell — NO DISPONIBLE.
+ * Vender BEZ a fiat (off-ramp) convierte a BeZhas en proveedor de servicios de criptoactivos (MiCA).
+ * Hasta tener la respuesta legal no se abre: antes se creaba una fila `pending` que nadie procesaba.
+ * Plan: docs/developer/PLAN_DESARROLLO_SUBAPPS_PAY_ENERGY_GAS_GENESIS.md y BEZ_PAY_PLAN_IMPLEMENTACION.md (Fase 0).
+ */
+router.post('/payments/sell', autenticarConPlan, requireScope('wallet'), (req, res) => {
+    res.status(501).json({
+        success: false,
+        code: 'not_available',
+        error: 'La venta de BEZ a fiat todavía no está disponible.',
+    });
 });
 
 router.post('/payments/send', autenticarConPlan, requireScope('wallet'), [
@@ -1355,7 +1444,7 @@ const freshnessWindowS = () => {
 // `pending` con liquidez 0: es el estado real, y el consumidor ya sabe pintarlo
 // ("Pendiente de pool") sin inventarse una cotizacion que no existe.
 const BEZ_MARKETS = [
-    { chainId: 137, pool: 'QuickSwap V3', address: '0xEcBa873B534C54DE2B62acDE232ADCa4369f11A8' },
+    { chainId: 137, pool: 'QuickSwap V2', address: '0xEcBa873B534C54DE2B62acDE232ADCa4369f11A8' },
 ];
 
 const MARKET_STATUSES = new Set(['active', 'paused', 'pending']);
@@ -1539,6 +1628,36 @@ router.post('/payments/:id(\\d+)/refund', requirePaymentSettlementKey, [
 // ═══════════════════════════════════════════════════════════
 
 /** GET /kyc/status/:address — level + remaining headroom for a wallet. */
+/**
+ * GET /kyc/status/me — nivel KYC y límite de la wallet a la que irían los BEZ de una compra con sesión.
+ * Pay lo enseña ANTES de pagar. Sin wallet todavía, nivel 0 con el límite sin estrenar.
+ */
+router.get('/kyc/status/me', autenticarConPlan, requireScope('wallet'), async (req, res) => {
+    if (!req.user?.userId) return res.status(401).json({ error: 'Inicia sesión', code: 'USER_SESSION_REQUIRED' });
+    try {
+        const walletAddress = await bezPayOrders.walletDeCompra(req.user.userId);
+        const kyc = walletAddress
+            ? await complianceGate.getKycLevel(walletAddress)
+            : { level: 0, provider: null, verifiedAt: null };
+        const limitUSD = complianceGate.TIER_LIMITS_USD[kyc.level];
+        const usedUSD = !walletAddress || limitUSD === Infinity ? 0 : await complianceGate.getRollingVolumeUSD(walletAddress);
+        res.set('Cache-Control', 'no-store');
+        res.json({
+            success: true,
+            walletAddress,
+            level: kyc.level,
+            provider: kyc.provider,
+            verifiedAt: kyc.verifiedAt,
+            limitUSD: limitUSD === Infinity ? null : limitUSD,
+            usedUSD,
+            remainingUSD: limitUSD === Infinity ? null : Math.max(limitUSD - usedUSD, 0),
+        });
+    } catch (error) {
+        logger.error(error, 'KYC self status fetch failed');
+        res.status(500).json({ error: 'Failed to fetch KYC status' });
+    }
+});
+
 router.get('/kyc/status/:address', autenticarConPlan, requireScope('wallet'), requireAddressAccess(), [
     param('address').isEthereumAddress(),
 ], async (req, res) => {
@@ -1589,6 +1708,33 @@ router.post('/kyc/status', requirePaymentSettlementKey, [
     }
 });
 
+/**
+ * POST /kyc/session — crea una sesión de verificación en Didit para la wallet
+ * y devuelve la URL donde el usuario completa el KYC. El resultado llega por
+ * el webhook /api/webhooks/kyc/didit, nunca por la respuesta de esta llamada.
+ */
+router.post('/kyc/session', autenticarConPlan, requireScope('wallet'), [
+    body('walletAddress').isEthereumAddress(),
+], async (req, res) => {
+    if (!validate(req, res)) return;
+    const { walletAddress } = req.body;
+    if (!(await exigirTitularidadEnCuerpo(req, res, walletAddress))) return;
+
+    const workflowId = process.env.DIDIT_WORKFLOW_ID || '';
+    const callbackUrl = process.env.DIDIT_CALLBACK_URL || '';
+    if (!process.env.DIDIT_API_KEY || !workflowId || !callbackUrl) {
+        return res.status(503).json({ error: 'KYC provider not configured' });
+    }
+
+    try {
+        const session = await diditAdapter.createSession({ walletAddress, workflowId, callbackUrl });
+        res.json({ success: true, sessionId: session.sessionId, url: session.url });
+    } catch (error) {
+        logger.error({ error: error.message }, 'Didit session creation failed');
+        res.status(502).json({ error: 'KYC session could not be created' });
+    }
+});
+
 // ═══════════════════════════════════════════════════════════
 //  HOSTED CHECKOUT — public, token-scoped order status
 //  The bearer token (returned once at buy as hostedCheckoutUrl) is the only
@@ -1620,6 +1766,8 @@ router.get('/checkout/:token([0-9a-f]{32})', async (req, res) => {
                 paymentId: order.id,
                 status: order.status,
                 amountUSD: parseFloat(order.amount_usd || '0'),
+                // Órdenes SEPA en EUR: el importe exacto que hay que transferir.
+                amountEUR: meta.fiat?.currency === 'EUR' ? meta.fiat.grossAmount : undefined,
                 method: order.payment_method,
                 provider: meta.provider || order.payment_method,
                 onchain: meta.provider === 'onchain'
@@ -1960,10 +2108,15 @@ const requireAppForWebhooks = (req, res, next) => {
  * The signing secret is returned ONCE; store it to verify deliveries.
  */
 router.post('/webhooks/register', autenticarSinCupo, requireAppForWebhooks, [
-    body('url').isURL({ protocols: ['https', 'http'], require_protocol: true }),
+    body('url').isURL({ protocols: ['https'], require_protocol: true }),
     body('events').optional().isArray({ min: 1, max: 10 }),
 ], async (req, res) => {
     if (!validate(req, res)) return;
+    try {
+        await validarDestinoPublico(req.body.url);
+    } catch (err) {
+        return res.status(400).json({ error: err.message, code: err.code || 'DESTINATION_NOT_ALLOWED' });
+    }
     const events = (req.body.events || ['payment.settled']).map(String);
     const secret = paymentWebhooks.generateSecret();
     try {
@@ -1978,8 +2131,11 @@ router.post('/webhooks/register', autenticarSinCupo, requireAppForWebhooks, [
             success: true,
             webhook: rows[0],
             secret, // shown only on registration — never retrievable again
-            signatureHeader: 'X-BeZhas-Signature',
-            signatureFormat: 'sha256=<hex(hmacSha256(secret, rawBody))>',
+            signatureHeader: 'X-BeZhas-Signature-V2',
+            signatureFormat: 'v1=<hex(hmacSha256(secret, `${X-BeZhas-Timestamp}.${rawBody}`))>',
+            timestampHeader: 'X-BeZhas-Timestamp',
+            toleranceSeconds: 300,
+            legacySignatureHeader: 'X-BeZhas-Signature',
         });
     } catch (error) {
         logger.error(error, 'Webhook registration failed');
@@ -2205,6 +2361,47 @@ router.post('/subscription/starter/subscribe', autenticarSinCupo, requireRegiste
         }
         logger.error(error, 'Starter subscribe failed');
         res.status(500).json({ error: 'Failed to subscribe to Starter plan' });
+    }
+});
+
+/**
+ * GET /subscription/credits — Saldo prepago de la API (plan Starter): saldo,
+ * paquetes de recarga, modelos disponibles y últimos movimientos.
+ */
+router.get('/subscription/credits', autenticarSinCupo, requireRegisteredApp, async (req, res) => {
+    try {
+        const apiCredits = require('../services/apiCredits');
+        res.json({ success: true, plan: req.plan, ...(await apiCredits.resumen(req.registeredApp.id)) });
+    } catch (error) {
+        logger.error(error, 'Credits fetch failed');
+        res.status(500).json({ error: 'No se pudo leer el saldo', code: 'CREDITS_UNAVAILABLE' });
+    }
+});
+
+/**
+ * POST /subscription/credits/checkout — Recarga de saldo. Devuelve la URL de
+ * Stripe Checkout; el saldo se abona cuando el webhook confirma el cobro.
+ * Cuerpo: { packageId } (saldo_10 | saldo_25 | saldo_50 | saldo_100) o { amountEur }.
+ */
+router.post('/subscription/credits/checkout', autenticarSinCupo, requireRegisteredApp, [
+    body('packageId').optional().isString(),
+    body('amountEur').optional().isFloat({ gt: 0 }),
+    body('email').optional().isEmail(),
+], async (req, res) => {
+    if (!validate(req, res)) return;
+    const apiCredits = require('../services/apiCredits');
+    try {
+        const out = await apiCredits.crearCheckout({
+            appId: req.registeredApp.id,
+            packageId: req.body.packageId,
+            amountEur: req.body.amountEur,
+            email: req.body.email,
+        });
+        res.json({ success: true, url: out.url, eur: out.eur, credits: out.credits });
+    } catch (error) {
+        if (error instanceof apiCredits.CreditError) return res.status(error.status).json({ error: error.message, code: error.code });
+        logger.error(error, 'Credits checkout failed');
+        res.status(502).json({ error: 'No se pudo iniciar el pago', code: 'CHECKOUT_FAILED' });
     }
 });
 

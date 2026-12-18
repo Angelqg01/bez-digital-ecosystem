@@ -30,7 +30,7 @@ describe('energyFeedService — OMIE marginalpdbc parser', () => {
 
   it('builds the /market/omie response from parsed rows', () => {
     const rows = feed.parseMarginalPdbc(SAMPLE);
-    const now = new Date('2026-06-06T02:30:00'); // local hour 2 → OMIE hour 3
+    const now = new Date('2026-06-06T02:30:00+02:00'); // Madrid hour 2 → OMIE hour 3
     const r = feed.buildOmieResponse(rows, now);
     expect(r.price_eur_mwh).toBe(28.0);                 // hour 3 ES price
     expect(r.source).toBe('OMIE marginalpdbc');
@@ -41,7 +41,7 @@ describe('energyFeedService — OMIE marginalpdbc parser', () => {
 
   it('flags deeply negative prices (< -5) as a critical-charge signal', () => {
     const rows = [{ hour: 1, price_pt: -8, price_es: -8, date: { year: 2026, month: 6, day: 6 } }];
-    const now = new Date('2026-06-06T00:30:00'); // local hour 0 → OMIE hour 1
+    const now = new Date('2026-06-06T00:30:00+02:00'); // Madrid hour 0 → OMIE hour 1
     const r = feed.buildOmieResponse(rows, now);
     expect(r.price_eur_mwh).toBe(-8);
     expect(r.signal_strength).toBe('CRITICAL_CHARGE');
@@ -53,7 +53,7 @@ describe('energyFeedService — OMIE marginalpdbc parser', () => {
     const rows = Array.from({ length: 96 }, (_, i) => ({
       hour: i + 1, price_pt: i + 1, price_es: i + 1, date: { year: 2026, month: 6, day: 6 },
     }));
-    const now = new Date('2026-06-06T10:20:00'); // 10h * 4 + floor(20/15)=1 + 1 = period 42
+    const now = new Date('2026-06-06T10:20:00+02:00'); // 10h * 4 + floor(20/15)=1 + 1 = period 42
     const r = feed.buildOmieResponse(rows, now);
     expect(r.price_eur_mwh).toBe(42);
     expect(r.predictions.in_1h.price).toBe(46); // +4 periods = +1 hour

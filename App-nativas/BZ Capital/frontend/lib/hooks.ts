@@ -413,15 +413,6 @@ export async function buyBEZ(params: { walletAddress: string; amountUSD: number;
     return data;
 }
 
-export async function sellBEZ(params: { walletAddress: string; amountBEZ: number; receiveMethod: string }) {
-    const data = await apiFetch('/api/payments/sell', {
-        method: 'POST',
-        body: JSON.stringify(params),
-    });
-    mutate((key: string) => typeof key === 'string' && key.includes('/payments/history/'), undefined, { revalidate: true });
-    return data;
-}
-
 export async function sendPayment(params: { sender: string; recipient: string; amount: number; note?: string }) {
     const data = await apiFetch('/api/payments/send', {
         method: 'POST',

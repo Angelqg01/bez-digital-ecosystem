@@ -24,7 +24,8 @@ const path = require('path');
 const crypto = require('crypto');
 
 // Skills are stored next to the main SKILL directory at the project root
-const SKILL_DIR = path.resolve(__dirname, '../../SKILL/interactions');
+// SKILL_INTERACTIONS_DIR permite que las pruebas no escriban dentro del repositorio.
+const SKILL_DIR = process.env.SKILL_INTERACTIONS_DIR || path.resolve(__dirname, '../../SKILL/interactions');
 
 // Ensure the directory exists
 function ensureDir() {

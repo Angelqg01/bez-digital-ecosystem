@@ -242,7 +242,7 @@ describe('herramientas operativas del MCP', () => {
             // Solo cuentan las tablas de negocio: el registro de auditoría de
             // la petición se escribe siempre.
             const deNegocio = mockQuery.mock.calls.map(([sql]) => String(sql))
-                .filter((sql) => /INSERT|UPDATE|DELETE/i.test(sql) && !/ai_logs|agent_telemetry/.test(sql));
+                .filter((sql) => /INSERT|UPDATE|DELETE/i.test(sql) && !/ai_logs|agent_telemetry|mcp_tool_audit/.test(sql));
             expect(deNegocio).toEqual([]);
             expect(getTool('bezhas_tokenize_prepare').nivelRiesgo).toBe(0);
         });

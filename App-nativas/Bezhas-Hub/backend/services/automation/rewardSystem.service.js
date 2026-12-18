@@ -9,7 +9,7 @@ require('dotenv').config({ path: path.resolve(__dirname, '../../../.env') });
 
 // Models
 const User = require('../../models/pg/User');
-const Post = require('../../models/post.model');
+const Post = require('../../models/pg/Post');
 const VIPSubscription = require('../../models/VIPSubscription.model');
 
 // Services
@@ -22,7 +22,7 @@ const BEZ_TO_EUR_RATE = 0.50; // Placeholder rate, should come from Oracle
 
 class RewardAutomationService {
     constructor() {
-        this.provider = new ethers.JsonRpcProvider(process.env.AMOY_RPC_URL || 'https://rpc-amoy.polygon.technology');
+        this.provider = new ethers.JsonRpcProvider(process.env.AMOY_RPC_URL || 'https://polygon-amoy-bor-rpc.publicnode.com');
 
         // Initialize Hot Wallet if key exists
         if (process.env.HOT_WALLET_PRIVATE_KEY) {
@@ -167,7 +167,7 @@ class RewardAutomationService {
         let posts = [];
         try {
             // Mock filter logic, depends on actual DB implementation
-            posts = await Post.find({ author: userId });
+            posts = await Post.byAuthor(userId, { limit: 500, includeHidden: true });
             posts = posts.filter(p => new Date(p.createdAt) > oneWeekAgo);
         } catch (e) {
             posts = [];

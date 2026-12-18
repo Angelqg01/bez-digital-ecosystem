@@ -164,6 +164,7 @@ function normalizeWalletStats(raw) {
     balance: parseFloat(raw.balance_bzhs ?? raw.balance ?? 0),
     yieldPercentage: raw.yield_percentage ?? raw.yieldPercentage ?? '0',
     reputation: raw.reputation_score ?? raw.reputation ?? 0,
+    payment: raw.payment ?? null,
     selfSufficiency: raw.self_sufficiency_pct,
     staking: raw.staking,
     energyCredits: raw.energy_credits,
@@ -246,6 +247,24 @@ export const getWalletStats = async () => {
 /** Precio OMIE real (curva del día) o null si el backend no responde. */
 export const getOmie = async () => {
   try { return await apiGet('/market/omie'); } catch (error) { console.warn('[energy] OMIE unavailable:', error.message); return null; }
+};
+
+/** Zonas de mercado disponibles. Sin conector europeo configurado, sólo España. */
+export const getMarketZones = async () => {
+  try {
+    const d = await apiGet('/market/zones');
+    return d.configured ? d.zones : ['ES'];
+  } catch { return ['ES']; }
+};
+
+/** Precio diario de una zona: OMIE para España, ENTSO-E para el resto. null si no hay datos. */
+export const getMarket = async (zone = 'ES') => {
+  if (zone === 'ES') return getOmie();
+  try {
+    const d = await apiGet(`/market/day-ahead?zone=${encodeURIComponent(zone)}`, SLOW_TIMEOUT_MS);
+    if (d.currency !== 'EUR') return null;
+    return { ...d, curve: d.periods.map((p) => ({ price_es: p.price_mwh })) };
+  } catch (error) { console.warn('[energy] day-ahead unavailable:', error.message); return null; }
 };
 
 /** Demanda y mix de generación de la red española (REE) o null. */

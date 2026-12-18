@@ -239,19 +239,14 @@ describe('Gateway Routes', () => {
     });
 
     describe('GET /api/gateway/v1/bridge/fees', () => {
-        it('returns fee estimation for valid params', async () => {
+        it('sin puente aprobado responde 409 y no inventa una tarifa', async () => {
             const res = await request(app)
                 .get('/api/gateway/v1/bridge/fees')
                 .query({ fromChainId: 2708, toChainId: 1, amount: '100', tokenAddress: '0x0000000000000000000000000000000000000000' })
                 .set('Authorization', `Bearer ${token}`);
-            expect(res.status).toBe(200);
-            expect(res.body).toHaveProperty('fees');
-            expect(res.body.fees).toHaveProperty('bridgeFee');
-            expect(res.body.fees).toHaveProperty('gasFeeOrigin');
-            expect(res.body.fees).toHaveProperty('gasFeeDestination');
-            expect(res.body.fees).toHaveProperty('totalFeeUSD');
-            expect(res.body.fees).toHaveProperty('estimatedTimeMinutes');
-            expect(res.body.fees).toHaveProperty('route');
+            expect(res.status).toBe(409);
+            expect(res.body.code).toBe('BRIDGE_NO_APROBADO');
+            expect(res.body).not.toHaveProperty('fees');
         });
 
         it('rejects when amount missing', async () => {

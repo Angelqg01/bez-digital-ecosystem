@@ -1,0 +1,304 @@
+[
+ {
+  "id": "hook",
+  "chapter": "BeZhas",
+  "type": "kinetic",
+  "say": "¿Y si tu IA tokenizara un edificio, cobrara una API y pagara nóminas, sin tocar un contrato? Eso es BeZhas.",
+  "items": [
+   {
+    "w": "tokenizara",
+    "text": "TOKENIZA.",
+    "font": "'Bebas Neue',sans-serif",
+    "weight": 400,
+    "size": 250,
+    "color": "#00D4AA",
+    "ls": ".02em",
+    "from": "zoom"
+   },
+   {
+    "w": "cobrara",
+    "text": "Cobra.",
+    "font": "'Playfair Display',serif",
+    "weight": 800,
+    "italic": true,
+    "size": 210,
+    "color": "#FF6B9D",
+    "from": "right"
+   },
+   {
+    "w": "pagara",
+    "text": "PAGA.",
+    "font": "'Space Mono',monospace",
+    "weight": 700,
+    "size": 170,
+    "color": "#FFD700",
+    "from": "up"
+   },
+   {
+    "w": "sin que",
+    "text": "Sin tocar<br>un contrato",
+    "font": "Inter,sans-serif",
+    "weight": 900,
+    "size": 110,
+    "color": "#e9eef5",
+    "from": "left"
+   },
+   {
+    "w": "eso es",
+    "text": "BeZhas",
+    "font": "Syne,sans-serif",
+    "weight": 800,
+    "size": 165,
+    "color": "#00D4AA",
+    "stroke": true,
+    "sub": "blockchain empresarial + IA",
+    "from": "zoom"
+   }
+  ]
+ },
+ {
+  "id": "conectar",
+  "chapter": "Paso 1 · Conectar",
+  "type": "terminal",
+  "chip": "PASO 1 · CONECTAR EL MCP",
+  "title": "bash — bezhas",
+  "minh": 560,
+  "say": "Paso uno. Una sola línea en tu terminal: claude mcp add, la URL de mcp punto bezhas punto com, y tu clave. Conectado: treinta y ocho herramientas para tu IA, listas para usar.",
+  "lines": [
+   {
+    "k": "cmd",
+    "x": "claude mcp add --transport http bezhas https://mcp.bezhas.com/mcp --header \"x-api-key: <TU_CLAVE>\"",
+    "w": "claude mcp add"
+   },
+   {
+    "k": "out",
+    "x": "Added HTTP MCP server bezhas",
+    "w": "la url"
+   },
+   {
+    "k": "cmd",
+    "x": "claude mcp list",
+    "w": "tu clave"
+   },
+   {
+    "k": "ok",
+    "x": "bezhas: https://mcp.bezhas.com/mcp (HTTP) - ✓ Connected",
+    "w": "conectado"
+   }
+  ],
+  "cam": [
+   {
+    "w": "claude mcp add",
+    "x": 0.5,
+    "y": 0.3,
+    "s": 1.5,
+    "f": 1
+   },
+   {
+    "w": "conectado",
+    "x": 0.5,
+    "y": 0.62,
+    "s": 1.4,
+    "f": 1
+   }
+  ]
+ },
+ {
+  "id": "tokenizar",
+  "chapter": "Paso 2 · Tokenizar",
+  "type": "chat",
+  "chip": "PASO 2 · TOKENIZA DESDE TU IA",
+  "demo": true,
+  "title": "Claude · BeZhas MCP",
+  "minh": 700,
+  "say": "Paso dos. Dile a tu IA: tokeniza este ático de Madrid en diez mil fracciones. Ella prepara las transacciones sin firmar, con el contrato en Polygon. Las firma tu wallet, no la IA. Y las rentas se reparten a prorrata.",
+  "msgs": [
+   {
+    "k": "u",
+    "x": "Tokeniza este ático de Madrid, valorado en 1.200.000 $, en 10.000 fracciones.",
+    "w": "dile a tu"
+   },
+   {
+    "k": "tool",
+    "name": "bezhas_tokenize_prepare",
+    "json": "red: <em>Polygon (137)</em>\nfábrica: <em>activos</em> · comisión <em>100 BEZ</em>\nactivo: Penthouse Madrid Centro\nfracciones: <em>10.000</em> · valoración 1.200.000 $\nprecio/fracción: 16.000 BEZ (≈ 120 $)\ntransacciones: <em>2, sin firmar</em>",
+    "w": "prepara"
+   },
+   {
+    "k": "a",
+    "x": "2 transacciones sin firmar. Las firma tu wallet.",
+    "w": "las firma"
+   }
+  ],
+  "cam": [
+   {
+    "w": "prepara",
+    "x": 0.5,
+    "y": 0.5,
+    "s": 1.2,
+    "f": 1
+   },
+   {
+    "w": "las firma",
+    "x": 0.5,
+    "y": 0.72,
+    "s": 1.2,
+    "f": 1
+   }
+  ]
+ },
+ {
+  "id": "market-flujo",
+  "chapter": "Paso 3 · API Marketplace",
+  "type": "cards",
+  "cols": 4,
+  "colsV": 2,
+  "minh": 0,
+  "chip": "PASO 3 · API MARKETPLACE",
+  "badge": "En desarrollo",
+  "title": "Una tienda de APIs, <em>sin custodia</em>",
+  "say": "Paso tres. API Marketplace: una tienda de APIs. Llamas con tu clave, se mide, hay recibo. Y el cobro es en BEZ, sin custodia. Lo estamos terminando.",
+  "items": [
+   {
+    "icon": "📦",
+    "name": "Proveedor publica",
+    "desc": "Contrato OpenAPI y precio",
+    "w": "llamas"
+   },
+   {
+    "icon": "🛂",
+    "name": "Gateway valida",
+    "desc": "Tu api-key de siempre",
+    "w": "llamas"
+   },
+   {
+    "icon": "🧾",
+    "name": "Medición y recibo",
+    "desc": "Cada llamada queda medida",
+    "w": "mide"
+   },
+   {
+    "icon": "💰",
+    "name": "Cobro en BEZ",
+    "desc": "Sin custodia de BeZhas",
+    "w": "bez"
+   }
+  ],
+  "demo": true,
+  "nameSize": 34,
+  "descSize": 22,
+  "coin": true
+ },
+ {
+  "id": "nomina",
+  "chapter": "Beneficios · Nóminas",
+  "type": "split",
+  "badge": "Fase beta",
+  "title": "Nóminas, <em>fase beta</em>",
+  "say": "Y atención a esto: estamos desarrollando, en fase beta, un sistema para reducir impagos y demoras de las nóminas, aportando liquidez con BEZ-Coin.",
+  "left": {
+   "tag": "HOY",
+   "title": "Pago de nóminas con control",
+   "w": "y atención",
+   "pts": [
+    "Política de importes y simulación previa"
+   ]
+  },
+  "right": {
+   "tag": "FASE BETA · EN DESARROLLO",
+   "title": "Reducir impagos y demoras",
+   "w": "estamos",
+   "pts": [
+    "Objetivo: menos impagos y demoras en nómina",
+    "Liquidez aportada con BEZ-Coin"
+   ]
+  },
+  "foot": "Función en fase beta",
+  "footw": "liquidez",
+  "coin": true
+ },
+ {
+  "id": "mundo",
+  "chapter": "Ejemplos mundiales",
+  "type": "cards",
+  "cols": 3,
+  "colsV": 1,
+  "minh": 260,
+  "nameSize": 34,
+  "descSize": 24,
+  "title": "California · Dubái · Singapur",
+  "say": "Dubái, California y Singapur ya tokenizan. El mercado ronda los cuarenta mil millones de dólares.",
+  "items": [
+   {
+    "icon": "🏙",
+    "name": "Dubái · EAU",
+    "desc": "Dubai Land Department: 1.er inmueble tokenizado (2025) agotado en 1 día",
+    "w": "dubái",
+    "bg": "assets/stock/dubai.jpg",
+    "tint": "#00d4aa66"
+   },
+   {
+    "icon": "🌉",
+    "name": "California · EE. UU.",
+    "desc": "Franklin Templeton (San Mateo): fondo monetario registrado en la SEC con registro en cadena pública desde 2021",
+    "w": "california",
+    "bg": "assets/stock/california.jpg",
+    "tint": "#ffd70066"
+   },
+   {
+    "icon": "🌆",
+    "name": "Singapur",
+    "desc": "MAS",
+    "w": "singapur",
+    "bg": "assets/stock/singapore.jpg",
+    "tint": "#ff6b9d66"
+   }
+  ],
+  "foot": "Fuente: rwa.xyz (nov-2026) · valor en cadena",
+  "footw": "el mercado"
+ },
+ {
+  "id": "planes",
+  "chapter": "Planes",
+  "type": "cards",
+  "cols": 2,
+  "colsV": 2,
+  "minh": 0,
+  "title": "¿Qué necesitas <em>para empezar</em>?",
+  "say": "Para empezar: Creator Pro, desde noventa y nueve euros al mes. Y si pagas con BEZ-Coin, un veinte por ciento menos.",
+  "items": [
+   {
+    "icon": "🚀",
+    "name": "Creator Pro",
+    "desc": "99 €/mes · tokenizar y preparar pagos",
+    "w": "creator pro"
+   },
+   {
+    "icon": "🪙",
+    "name": "BEZ-Coin",
+    "desc": "−20 % en la suscripción",
+    "w": "veinte"
+   }
+  ],
+  "foot": "Precios sin IVA",
+  "footw": "un veinte",
+  "nameSize": 34,
+  "descSize": 24,
+  "coin": true
+ },
+ {
+  "id": "cta",
+  "chapter": "Empieza hoy",
+  "type": "cta",
+  "title": "bezhas.com",
+  "sub": "Conecta tu IA al MCP de BeZhas",
+  "links": [
+   "bezhas.com",
+   "mcp.bezhas.com"
+  ],
+  "w": "bezhas",
+  "say": "Entra en bezhas punto com y conecta tu IA.",
+  "coin": true,
+  "coinSize": 210
+ }
+]

@@ -312,9 +312,11 @@ router.post('/tasks', authenticateGateway, requireSubApp('operant'), requireTena
         });
     }
 
+    // Comprobar la cuota Y reservar la plaza, de forma atómica: con sólo comprobarla, N peticiones
+    // simultáneas veían todas «queda 1» y se ejecutaban las N.
     let quota;
     try {
-        quota = await operantUsage.checkQuota({ appId, planId, department });
+        quota = await operantUsage.reserveTask({ appId, tenantId, planId, department });
     } catch (error) {
         logger.error({ error: error.message }, 'Comprobación de cuota fallida');
         return res.status(503).json({ error: 'No se pudo comprobar la cuota' });
@@ -327,12 +329,49 @@ router.post('/tasks', authenticateGateway, requireSubApp('operant'), requireTena
         });
     }
 
+    // Cuenta prepago: se retira del saldo el doble del coste estimado ANTES de
+    // gastar cómputo (una tarea medida puede costar más que el perfil) y al
+    // terminar se devuelve lo que sobre. Sin saldo para la reserva, no se ejecuta.
+    let hold = null;
+    if (quota.prepaid) {
+        const apiCredits = require('../services/apiCredits');
+        hold = `operant:${require('crypto').randomUUID()}`;
+        let reserva;
+        try {
+            reserva = await apiCredits.reservar(appId, quota.estimatedCredits * 2, hold, { action: 'operant_task', department });
+        } catch (error) {
+            logger.error({ error: error.message }, 'Reserva de saldo fallida');
+            await operantUsage.releaseReservation(appId, quota.reservationId).catch(() => {});
+            return res.status(503).json({ error: 'No se pudo reservar el saldo' });
+        }
+        if (!reserva) {
+            await operantUsage.releaseReservation(appId, quota.reservationId).catch(() => {});
+            return res.status(402).json({
+                error: 'Saldo insuficiente para ejecutar la tarea. Recarga tu saldo de la API para continuar.',
+                code: 'INSUFFICIENT_CREDITS',
+                requiredCredits: quota.estimatedCredits * 2,
+                activate: 'POST /api/gateway/v1/subscription/credits/checkout (recarga de saldo)',
+            });
+        }
+    }
+    const liberarReserva = () => (hold
+        ? require('../services/apiCredits').liberar(appId, hold).catch((e) => logger.error({ error: e.message }, 'No se pudo devolver la reserva de saldo'))
+        : Promise.resolve());
+
     try {
-        const result = await operant.dispatchTask({
-            tenantId, department, input, context,
-            autonomy: req.operantTenant.autonomy,
-            async: req.body.async === true,
-        });
+        let result;
+        try {
+            result = await operant.dispatchTask({
+                tenantId, department, input, context,
+                autonomy: req.operantTenant.autonomy,
+                async: req.body.async === true,
+            });
+        } catch (error) {
+            // La tarea no se ejecutó: el saldo reservado y la plaza de la cuota vuelven enteros.
+            await liberarReserva();
+            await operantUsage.releaseReservation(appId, quota.reservationId).catch((e) => logger.error({ error: e.message }, 'No se pudo devolver la plaza de la cuota'));
+            throw error;
+        }
 
         // Se apunta con los tokens REALES si OPERANT los reporta; si no, con el
         // perfil estimado del catálogo (que es el suelo, nunca por debajo del coste).
@@ -343,6 +382,8 @@ router.post('/tasks', authenticateGateway, requireSubApp('operant'), requireTena
             status: result.status || 'completed',
             auditHash: result.auditHash,
             usage: result.usage,
+            hold,
+            reservationId: quota.reservationId,
         });
 
         res.json({

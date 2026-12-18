@@ -39,13 +39,13 @@ const CORE_CONTRACTS = [
     'BEZCoinV2',
     'ValidatorRegistry',
     'EdgeNodeRewards',
-    'BeZhastreasury',
-    'BeZhasBridge',
-    'BeZhasGovernance',
-    'BeZhasMarketplace',
+    'TreasuryVault',
+    'BeZhasBridgeL2',
+    'GovernanceSystem',
+    'P2PMarketplace',
     'QualityEscrow',
-    'BeZhasStaking',
-    'BeZhasVesting',
+    'StakingPool',
+    'MarketplaceSettlement',
 ];
 
 /** Destination module configurations */

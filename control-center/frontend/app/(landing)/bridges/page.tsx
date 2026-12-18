@@ -31,7 +31,7 @@ export default function BridgesPage() {
                             BRIDGING <span className="text-primary">INDUSTRIES</span>
                         </h1>
                         <p className="text-xl text-on-surface-variant max-w-2xl leading-relaxed">
-                            Securely connect BeZhas industrial intelligence with Ethereum, Solana, and institutional stablecoin pools. Fractionalize real-world assets into liquid on-chain tokens.
+                            BEZ-Coin opera hoy solo en Polygon. No hay ningún puente activo: cada ruta nueva exige caso de negocio, modelo de confianza auditado, límites, pausa y salida.
                         </p>
                     </div>
                 </section>
@@ -43,11 +43,11 @@ export default function BridgesPage() {
                         <div className="flex justify-between items-end mb-12">
                             <div>
                                 <h3 className="text-2xl font-bold italic uppercase tracking-tighter">ASSET BRIDGE</h3>
-                                <p className="text-xs text-on-surface-variant tracking-widest uppercase">ULTRA-LOW LATENCY TRANSFER</p>
+                                <p className="text-xs text-on-surface-variant tracking-widest uppercase">SIN RUTAS ACTIVAS</p>
                             </div>
                             <div className="flex gap-2">
                                 <span className="w-2 h-2 rounded-full bg-green-500 animate-pulse"></span>
-                                <span className="text-[10px] tracking-widest uppercase opacity-60">NETWORK: OPTIMIZED</span>
+                                <span className="text-[10px] tracking-widest uppercase opacity-60">SOLO POLYGON (137)</span>
                             </div>
                         </div>
                         <div className="space-y-6">

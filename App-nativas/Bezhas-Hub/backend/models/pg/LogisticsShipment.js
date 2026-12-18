@@ -34,6 +34,18 @@ class LogisticsShipmentPG {
         return result.rows[0];
     }
 
+    /** Marca como entregados los envíos logísticos con ese número de seguimiento (los adaptadores avisan de la entrega por tracking). */
+    static async markDeliveredByTracking(trackingNumber) {
+        const result = await pool.query(
+            `UPDATE logistics_shipments
+                SET status = 'DELIVERED', metadata = metadata || jsonb_build_object('deliveredAt', to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')),
+                    updated_at = CURRENT_TIMESTAMP
+              WHERE tracking_number = $1 RETURNING *`,
+            [trackingNumber]
+        );
+        return result.rows;
+    }
+
     static async updateStatus(id, newStatus, metadata = {}) {
         const query = `
             UPDATE logistics_shipments 

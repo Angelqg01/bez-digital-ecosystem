@@ -63,8 +63,8 @@ function AgentsFallbackUI() {
                     alert={!!analytics?.critical_alerts_24h}
                 />
                 <StatBox
-                    label="BEZ Burned"
-                    value={analytics?.bez_burned_24h ?? tokenRes?.data?.total_burned ?? '0'}
+                    label="BEZ quemados"
+                    value={analytics?.bez_burned_24h ?? tokenRes?.data?.total_burned ?? 'No medido'}
                     icon={<Flame className="w-5 h-5 text-orange-500" />}
                 />
                 <StatBox

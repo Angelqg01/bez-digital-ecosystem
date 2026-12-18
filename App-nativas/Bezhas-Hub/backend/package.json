@@ -14,7 +14,7 @@
     "test:watch": "jest --env=node --watch",
     "test:coverage": "jest --env=node --coverage",
     "test:ci": "jest --env=node --coverage --ci --reporters=default --reporters=jest-junit",
-    "test:unit": "jest --env=node --testPathPattern=tests/(?!integration)",
+    "test:unit": "jest --env=node --testPathPattern=\"tests/(?!integration)\"",
     "test:integration": "jest --env=node --testPathPattern=tests/integration",
     "test:db": "jest --env=node tests/database-connection.test.js",
     "test:payments": "jest --env=node tests/payment-flow-e2e.test.js",
@@ -25,7 +25,6 @@
     "check-updates": "pnpm outdated",
     "update-safe": "pnpm update",
     "clean": "rm -rf node_modules && pnpm install",
-    "seed:dao": "node seeds/daoSeed.js",
     "health": "curl -s http://localhost:3001/api/health | node -e \"console.log(JSON.parse(require('fs').readFileSync('/dev/stdin').toString()))\"",
     "openapi:export": "node scripts/export-openapi.cjs"
   },
@@ -52,15 +51,15 @@
     "express-validator": "^7.2.1",
     "form-data": "^4.0.5",
     "gcp-metadata": "^5.3.0",
-    "glob": "^13.0.0",
+    "glob": "^14.0.2",
     "google-auth-library": "^10.5.0",
     "helmet": "^8.1.0",
     "ioredis": "^5.8.2",
     "jsonwebtoken": "^9.0.3",
-    "mongoose": "8.22.0",
+    "mongoose": "^9.13.6",
     "multer": "^2.0.2",
     "nanoid": "^5.1.6",
-    "natural": "^8.1.0",
+    "natural": "^8.2.6",
     "node-cache": "^5.1.2",
     "node-cron": "^3.0.3",
     "nodemailer": "^6.9.13",
@@ -83,7 +82,7 @@
     "validator": "^13.11.0",
     "winston": "^3.19.0",
     "ws": "^8.14.2",
-    "zod": "^3.25.76"
+    "zod": "^4.6.6"
   },
   "devDependencies": {
     "@babel/traverse": "^7.29.0",
@@ -100,7 +99,7 @@
   ],
   "author": "BeZhas Team",
   "license": "MIT",
-  "packageManager": "pnpm@11.0.0",
+  "packageManager": "pnpm@11.21.0",
   "engines": {
     "pnpm": ">=11"
   }

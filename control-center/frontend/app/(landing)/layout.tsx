@@ -5,6 +5,8 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useState, useRef, useEffect, ReactNode } from 'react';
 import { useAuth } from '@/lib/auth-context';
 import ThemeToggle from '@/components/ThemeToggle';
+import ClassificationStamp from '@/components/ClassificationStamp';
+import { classifyPath } from '@/lib/page-classification';
 
 // ── Sidebar Navigation: Grouped by logical sections ──
 const sidebarSections = [
@@ -58,6 +60,7 @@ const sidebarSections = [
 // ── Header Dropdown Menus ──
 const headerMenus: Record<string, { label: string; href: string; icon: string; desc: string }[]> = {
   Ecosystem: [
+    { label: 'Q-Trust', href: '/q-trust', icon: 'verified_user', desc: 'Preparación poscuántica para empresas' },
     { label: 'Demo Read-Only', href: '/demo', icon: 'dashboard_customize', desc: 'Vista para clientes sin despliegue cloud' },
     { label: 'Soluciones', href: '/solutions', icon: 'settings_input_component', desc: 'Tokenización, DePIN, IA' },
     { label: 'Comercio', href: '/commerce', icon: 'shopping_cart', desc: 'Supply Chain & Logística' },
@@ -86,7 +89,7 @@ const headerMenus: Record<string, { label: string; href: string; icon: string; d
   ],
   Contacto: [
     { label: 'Demo Clientes', href: '/demo', icon: 'dashboard_customize', desc: 'Ver plataforma sin GCP ni nodo real' },
-    { label: 'Email Comercial', href: 'mailto:info.angelqg@gmail.com', icon: 'mail', desc: 'Outreach, pilotos y partnerships' },
+    { label: 'Email Comercial', href: 'mailto:support@bezhas.com', icon: 'mail', desc: 'Outreach, pilotos y partnerships' },
     { label: 'Deck Enterprise', href: 'https://drive.google.com/file/d/10M3q1iUC_vbu8XaCvOGFKg6OYWuKrKQt/view', icon: 'slideshow', desc: 'Presentacion operativa BeZhas' },
     { label: 'Telegram Bot', href: 'https://t.me/BeZhasBot', icon: 'send', desc: 'Soporte 24/7 y comunidad' },
     { label: 'Política de Privacidad', href: '/privacy', icon: 'gavel', desc: 'RGPD, datos, cookies y permisos' },
@@ -358,6 +361,13 @@ export default function LandingLayout({ children }: { children: ReactNode }) {
               onClose={() => setOpenMenu(null)}
             />
           ))}
+          <Link
+            href="/q-trust"
+            aria-current={pathname === '/q-trust' ? 'page' : undefined}
+            className={`text-[10px] font-bold uppercase tracking-[0.2em] px-3 py-2 transition-all ${pathname === '/q-trust' ? 'text-[#0d33f2]' : 'text-[var(--bz-chrome-text-dim)] hover:text-[var(--bz-chrome-text)]'}`}
+          >
+            Q-Trust
+          </Link>
         </div>
 
         {/* Right Actions - Commented out for security restructuring. Access restricted from core infrastructure page. */}
@@ -534,6 +544,7 @@ export default function LandingLayout({ children }: { children: ReactNode }) {
                           {item.icon}
                         </span>
                         {isSidebarOpen && <span className="whitespace-nowrap">{item.label}</span>}
+                        {isSidebarOpen && item.path.startsWith('/') && <span className="ml-auto pl-2 normal-case tracking-normal not-italic"><ClassificationStamp {...(classifyPath(item.path) || {})} /></span>}
                       </div>
                     </Link>
                   );
@@ -550,6 +561,7 @@ export default function LandingLayout({ children }: { children: ReactNode }) {
                       {item.icon}
                     </span>
                     {isSidebarOpen && <span className="whitespace-nowrap">{item.label}</span>}
+                        {isSidebarOpen && item.path.startsWith('/') && <span className="ml-auto pl-2 normal-case tracking-normal not-italic"><ClassificationStamp {...(classifyPath(item.path) || {})} /></span>}
                   </Link>
                 );
               })}

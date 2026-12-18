@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import styles from './mcp.module.css';
+import SellThroughApi from '../_components/SellThroughApi';
 
 // Endpoints públicos del MCP. Si cambia el dominio al desplegar (GCP), se
 // cambia SOLO aquí: todas las instrucciones y botones de copiar los leen.
@@ -239,7 +240,7 @@ const PLANS: {
         name: 'Starter',
         profile: 'Autónomos y startups',
         price: '0 €',
-        period: 'sin cuota · pago por uso',
+        period: 'sin cuota · saldo prepago',
         cta: { label: 'Empezar 15 días gratis', href: '/register' },
         features: [
             '5 herramientas de consulta, incluido el coste antes de actuar',
@@ -791,6 +792,11 @@ export default function McpPage() {
                     </div>
                 </div>
             </section>
+
+            {/* ── Vender a través de la API / MCP ─────────────────── */}
+            <div className="mb-24">
+                <SellThroughApi />
+            </div>
 
             {/* ── Beneficios ──────────────────────────────────────── */}
             <section id="beneficios" className="mb-24 scroll-mt-40">

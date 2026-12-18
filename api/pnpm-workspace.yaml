@@ -17,12 +17,14 @@ strictDepBuilds: false
 # Kept within the same major as the consuming libraries (e.g. google-cloud)
 # to avoid breaking changes while clearing the advisories.
 overrides:
+  # Auditoría 2026-12-05: aviso de dependencias.
+  'cross-spawn@7': '^7.1.2'
   axios: '^1.20.0'
   fast-xml-builder: '^1.2.0'
-  fast-xml-parser: '^5.8.0'
-  ws: '^8.21.0'
+  fast-xml-parser: '^5.12.1'
+  ws: '^8.23.0'
   qs: '^6.16.0'
-  follow-redirects: '^1.16.1'
+  follow-redirects: '^1.16.2'
   protobufjs: '^7.6.5'
   '@grpc/grpc-js': '^1.14.5'
   # Solo la rama 7: el aviso cubre <=7.29.0 y aqui hay instalado un 8.x que
@@ -66,7 +68,10 @@ overrides:
   '@modelcontextprotocol/sdk@1': '^1.32.0'
   compression@1: '^1.8.2'
   fast-uri@3: '^3.1.8'
-  hono@4: '^4.13.11'
+  hono@4: '^4.13.18'
+  # @hono/node-server <2.1.3 (llega por @modelcontextprotocol/sdk): serveStatic
+  # decodifica la ruta dos veces.
+  '@hono/node-server@2': '^2.1.6'
   morgan@1: '^1.12.1'
   proxy-addr@2: '^2.0.8'
   # zod <4.6.6 (llega por @modelcontextprotocol/sdk): aviso alto.

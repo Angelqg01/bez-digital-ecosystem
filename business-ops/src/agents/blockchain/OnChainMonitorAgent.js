@@ -10,6 +10,18 @@ const BaseAgent = require('../BaseAgent');
  * simulado — este agente lo detecta y lo reporta como la primera anomalía
  * ("el propio stack no responde"), en vez de fingir que todo está bien.
  */
+/**
+ * Avisos de BEZEmissionController (GET /api/emission/status). Solo los críticos y altos: una emisión,
+ * migración o cambio de guardián anunciado, topes distintos, el token en pausa… Este agente no actúa:
+ * pausar o vetar lo hace el SuperAdmin en /admin/profile → «Emisión BEZ», donde firma el guardián.
+ */
+function emissionAlerts(emission) {
+  if (!emission || emission.simulated || !Array.isArray(emission.avisos)) return [];
+  return emission.avisos
+    .filter((a) => a.severidad === 'critica' || a.severidad === 'alta')
+    .map((a) => `Emisión BEZ · ${a.codigo}: ${a.detalle}. Revisar en el panel SuperAdmin → Emisión BEZ.`);
+}
+
 class OnChainMonitorAgent extends BaseAgent {
   constructor(ctx) {
     super({
@@ -29,19 +41,21 @@ class OnChainMonitorAgent extends BaseAgent {
     const core = this.tools['bezhas-core'];
     if (!core) throw new Error('bezhas-core: conector no disponible');
 
-    const [overview, validators, treasury, gas] = await Promise.all([
+    const [overview, validators, treasury, gas, emission] = await Promise.all([
       core.execute('chainOverview'),
       core.execute('validatorStats'),
       core.execute('treasuryStats'),
       core.execute('gasStatus'),
+      core.execute('emissionStatus'),
     ]);
 
-    const snapshot = { overview, validators, treasury, gas };
-    const anyStale = [overview, validators, treasury, gas].some((d) => d.simulated);
+    const snapshot = { overview, validators, treasury, gas, emission };
+    const anyStale = [overview, validators, treasury, gas, emission].some((d) => d.simulated);
 
     const analysis = await this.think(
       `Analiza este snapshot on-chain de BeZhas y di, en 3-5 frases, si hay algo que requiera atención humana ` +
-      `(caída de validadores, tesorería baja, gas anómalo, o que el propio stack no responda). ` +
+      `(caída de validadores, tesorería baja, gas anómalo, emisiones o migraciones de BEZ anunciadas, ` +
+      `o que el propio stack no responda). ` +
       `Si todo está normal, dilo en una frase.\n\nSNAPSHOT:\n${JSON.stringify(snapshot, null, 2)}`,
       { useMemory: false, maxTokens: 400 },
     );
@@ -55,6 +69,8 @@ class OnChainMonitorAgent extends BaseAgent {
       alerts.push(`Tesorería baja: $${treasury.balanceUsd}`);
     }
 
+    alerts.push(...emissionAlerts(emission));
+
     const anomalyDetected = alerts.length > 0;
     if (anomalyDetected) {
       this.bus?.emit('blockchain:anomaly_detected', { tenantId: this.tenantId, alerts, snapshot, timestamp: Date.now() });
@@ -65,3 +81,4 @@ class OnChainMonitorAgent extends BaseAgent {
   }
 }
 module.exports = OnChainMonitorAgent;
+module.exports.emissionAlerts = emissionAlerts;

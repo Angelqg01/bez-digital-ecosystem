@@ -29,6 +29,11 @@ import { toast } from 'react-hot-toast';
 import RealEstateRWAForm from '../components/RealEstateRWAForm';
 import { useRWAContracts, CATEGORY_NAMES } from '../hooks/useRWAContracts';
 import GlobalStatsBar from '../components/GlobalStatsBar';
+import RWASalePanel from '../components/rwa/RWASalePanel';
+import RWARentPanel from '../components/rwa/RWARentPanel';
+import { sessionAddress } from '../lib/rwaOps';
+import { useBezPrice } from '../hooks/useBezPrice';
+import { bezAUsd, usd } from '../lib/rwaPricing';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001';
 
@@ -112,7 +117,7 @@ const StatCard = ({ icon: Icon, label, value, subtext, color = 'blue' }) => {
 };
 
 // Asset Card Component
-const AssetCard = ({ asset, onInvest, onDetails }) => {
+const AssetCard = ({ asset, onInvest, onDetails, precioBezUsd }) => {
     const progress = (asset.sold / asset.totalSupply) * 100;
 
     return (
@@ -148,6 +153,7 @@ const AssetCard = ({ asset, onInvest, onDetails }) => {
                     <div>
                         <div className="text-xs text-gray-500 mb-1">Precio/Fracción</div>
                         <div className="text-lg font-bold text-amber-400">{asset.pricePerFraction} BEZ</div>
+                        {precioBezUsd && <div className="text-xs text-gray-400">≈ {usd(bezAUsd(asset.pricePerFraction, precioBezUsd))}</div>}
                     </div>
                 </div>
 
@@ -195,6 +201,9 @@ const RWAPage = () => {
     const [showCreateModal, setShowCreateModal] = useState(false);
     const [filter, setFilter] = useState('all');
     const [searchTerm, setSearchTerm] = useState('');
+    const [vista, setVista] = useState('mercado'); // mercado | venta | rentas
+    const cuentaSesion = sessionAddress(address);
+    const precioBezUsd = useBezPrice();
 
     // Stats
     const totalValue = assets.reduce((sum, a) => sum + a.valuationUSD, 0);
@@ -248,14 +257,42 @@ const RWAPage = () => {
                             Invierte en activos del mundo real tokenizados
                         </p>
                     </div>
-                    <button
-                        onClick={() => setShowCreateModal(true)}
-                        className="flex items-center gap-2 px-6 py-3 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 rounded-xl text-black font-bold transition-all shadow-lg shadow-amber-500/20"
-                    >
-                        <Plus className="w-5 h-5" />
-                        Tokenizar Activo
-                    </button>
+                    <div className="flex flex-wrap gap-3">
+                        <button
+                            onClick={() => setShowCreateModal(true)}
+                            className="flex items-center gap-2 px-6 py-3 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 rounded-xl text-black font-bold transition-all shadow-lg shadow-amber-500/20"
+                        >
+                            <Plus className="w-5 h-5" />
+                            Tokenizar Activo
+                        </button>
+                    </div>
                 </div>
+
+                {/* Vistas: mercado, venta primaria y rentas */}
+                <div role="tablist" aria-label="Secciones RWA" className="flex gap-2 border-b border-gray-700 mb-6">
+                    {[['mercado', 'Mercado'], ['venta', 'Comprar y vender'], ['rentas', 'Rentas']].map(([id, nombre]) => (
+                        <button key={id} type="button" role="tab" aria-selected={vista === id} onClick={() => setVista(id)}
+                            className={`-mb-px border-b-2 px-4 py-2 text-sm font-medium ${vista === id ? 'border-amber-500 text-white' : 'border-transparent text-gray-400 hover:text-gray-200'}`}>
+                            {nombre}
+                        </button>
+                    ))}
+                </div>
+
+                {vista !== 'mercado' && (
+                    <div className="max-w-3xl">
+                        {!isConnected || !cuentaSesion ? (
+                            <p className="rounded-xl border border-gray-700/50 bg-gray-800/50 p-6 text-gray-300">
+                                Conecta tu wallet para operar con activos tokenizados.
+                            </p>
+                        ) : vista === 'venta' ? <RWASalePanel cuenta={cuentaSesion} /> : <RWARentPanel cuenta={cuentaSesion} />}
+                    </div>
+                )}
+
+                {vista === 'mercado' && (
+                <>
+                <p className="text-xs text-amber-300/80 mb-3" data-testid="aviso-ejemplo">
+                    Datos de ejemplo: las cifras y los activos de esta vista son ilustrativos y no proceden de la cadena.
+                </p>
 
                 {/* Stats */}
                 <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-8">
@@ -331,6 +368,7 @@ const RWAPage = () => {
                                 asset={asset}
                                 onInvest={handleInvest}
                                 onDetails={handleDetails}
+                                precioBezUsd={precioBezUsd}
                             />
                         ))}
                     </div>
@@ -363,20 +401,22 @@ const RWAPage = () => {
                                 </li>
                                 <li className="flex items-center gap-2">
                                     <CheckCircle className="w-4 h-4 text-green-400" />
-                                    Invierte desde 100 BEZ y recibe dividendos proporcionales automáticamente
+                                    Recibe rentas a prorrata de tus fracciones cuando el emisor las reparte
                                 </li>
                                 <li className="flex items-center gap-2">
                                     <CheckCircle className="w-4 h-4 text-green-400" />
-                                    Documentación legal almacenada en IPFS con verificación on-chain
+                                    Documentación legal en IPFS; su huella queda registrada en la cadena
                                 </li>
                                 <li className="flex items-center gap-2">
                                     <CheckCircle className="w-4 h-4 text-green-400" />
-                                    Gobernanza por holders: vota en decisiones sobre el activo
+                                    Sin custodia: cada operación la firma tu propia wallet
                                 </li>
                             </ul>
                         </div>
                     </div>
                 </div>
+                </>
+                )}
             </div>
 
             {/* Create Modal */}
@@ -387,7 +427,7 @@ const RWAPage = () => {
                         <div className="sticky top-0 bg-gray-900 border-b border-gray-700 p-6 flex items-center justify-between">
                             <div>
                                 <h2 className="text-2xl font-bold text-white">Tokenizar Activo Real</h2>
-                                <p className="text-gray-400 text-sm">Convierte tu propiedad en tokens negociables</p>
+                                <p className="text-gray-400 text-sm">Convierte tu propiedad en fracciones digitales</p>
                             </div>
                             <button
                                 onClick={() => setShowCreateModal(false)}

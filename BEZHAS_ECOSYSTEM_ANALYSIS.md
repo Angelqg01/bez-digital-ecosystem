@@ -212,7 +212,7 @@ No existe un whitepaper en el repositorio. Es el documento #1 que piden CoinGeck
 - Necesitas: whitepaper ✅ + pitch deck + métricas de uso
 
 **BNB Chain MVB Program** → Hasta $50K+
-- Contrato en BNB: no desplegado. BNB Chain será un bridge desde Polygon; aplicar cuando esté activo ⏳
+- Contrato en BNB: no desplegado. sin puente por defecto (ADR-005)
 - Igual que Polygon, necesita documentación formal
 
 **Claude puede generar hoy:** Formularios de aplicación completos para ambos grants.

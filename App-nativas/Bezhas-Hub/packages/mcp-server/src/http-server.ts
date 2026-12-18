@@ -27,6 +27,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { registerTools } from './tools/index.js';
 import { config } from './config.js';
 import { createApiKeyAuth } from './middleware/apiKeyAuth.js';
+import { esRepositorio, getPublico } from './middleware/destinos.js';
 
 const app: ReturnType<typeof express> = express();
 app.use(cors());
@@ -431,6 +432,10 @@ app.post('/api/mcp/github', async (req, res) => {
             return res.json({ status: 'FAILED', reasoning: 'GITHUB_TOKEN not configured.' });
         }
 
+        if (!esRepositorio(repository)) {
+            return res.status(400).json({ error: 'repository debe ser propietario/nombre' });
+        }
+
         if (action === 'analyze_repo') {
             const repoRes = await fetch(`${apiBase}/repos/${repository}`, { headers });
             const repo = await repoRes.json() as Record<string, unknown>;
@@ -482,9 +487,9 @@ app.post('/api/mcp/playwright', async (req, res) => {
         }
 
         const startTime = Date.now();
-        const pageRes = await fetch(targetUrl, { signal: AbortSignal.timeout(10000) });
+        const pageRes = await getPublico(targetUrl);
         const loadTime = Date.now() - startTime;
-        const html = await pageRes.text();
+        const html = pageRes.body;
 
         res.json({
             action, targetUrl, status: pageRes.ok ? 'SUCCESS' : 'FAILED',

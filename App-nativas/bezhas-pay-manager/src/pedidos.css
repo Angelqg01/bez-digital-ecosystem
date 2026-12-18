@@ -1,0 +1,27 @@
+/* Área de cliente de Pay (Mis pedidos, detalle) y aviso de KYC de la compra. Variables de index.css. */
+.p-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.p-link { display: inline-flex; align-items: center; gap: .3rem; background: none; border: 0; color: var(--bezhas-primary); cursor: pointer; font: inherit; font-size: .85rem; padding: .2rem 0; text-decoration: none; }
+.p-error { color: var(--bezhas-error); font-size: .85rem; margin-top: .5rem; }
+.p-mono { font-family: var(--font-mono, monospace); font-size: .78rem; word-break: break-all; text-align: right; }
+.p-filtros { display: flex; gap: 6px; flex-wrap: wrap; margin: 12px 0; }
+.p-filtros button { background: var(--bezhas-surface-2); border: 1px solid var(--bezhas-border-subtle); color: var(--bezhas-text-secondary); border-radius: 999px; padding: .3rem .8rem; font: inherit; font-size: .8rem; cursor: pointer; }
+.p-filtros button.on { color: var(--bezhas-text); border-color: var(--bezhas-primary); }
+.p-lista { list-style: none; display: flex; flex-direction: column; gap: 8px; padding: 0; }
+.p-item { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: .8rem 1rem; border: 1px solid var(--bezhas-border-subtle); border-radius: 12px; color: var(--bezhas-text); text-decoration: none; background: rgba(255,255,255,0.02); }
+.p-item:hover { border-color: var(--bezhas-primary); }
+.p-derecha { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.p-badge { display: inline-block; padding: .1rem .55rem; border-radius: 999px; font-size: .72rem; background: var(--bezhas-surface-2); white-space: nowrap; }
+.p-ok { color: var(--bezhas-success); } .p-bad { color: var(--bezhas-error); } .p-warn { color: var(--bezhas-warning); } .p-dim { color: var(--bezhas-text-secondary); }
+.p-pasos { list-style: none; display: flex; flex-direction: column; gap: 6px; padding: 0; margin-top: 12px; font-size: .9rem; color: var(--bezhas-text-secondary); }
+.p-pasos li { display: flex; align-items: center; gap: .45rem; }
+.p-pasos li.hecho { color: var(--bezhas-success); }
+.p-acciones { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
+.p-acciones .btn-secondary { display: flex; justify-content: center; align-items: center; gap: 8px; text-decoration: none; }
+.p-kyc { font-size: .82rem; color: var(--bezhas-text-secondary); background: rgba(255,255,255,0.03); border: 1px solid var(--bezhas-border-subtle); border-radius: 10px; padding: .6rem .8rem; margin: 12px 0; }
+.p-kyc-excede { color: var(--bezhas-warning); border-color: var(--bezhas-warning); }
+@media print {
+  .p-noprint, header, nav, .ai-workspace-bar, [class*="AIWorkspace"] { display: none !important; }
+  body, .pay-app-wrapper, .pay-container { background: #fff !important; color: #000 !important; box-shadow: none !important; }
+  .pay-container::before { display: none !important; }
+  .detail-row span, .detail-row strong, .p-detalle h2 { color: #000 !important; }
+}

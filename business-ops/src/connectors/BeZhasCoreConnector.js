@@ -48,6 +48,8 @@ class BeZhasCoreConnector extends BaseConnector {
       case 'treasuryStats': return this._get('/api/treasury/stats');
       case 'gasStatus': return this._get('/api/gas/status');
       case 'governanceProposals': return this._get('/api/validators/governance/proposals');
+      // BEZEmissionController: topes, cupo, operaciones anunciadas y avisos (solo lectura, datos de Polygon).
+      case 'emissionStatus': return this._get('/api/emission/status');
       default: throw new Error(`bezhas-core: método desconocido ${method}`);
     }
   }
@@ -94,6 +96,9 @@ class BeZhasCoreConnector extends BaseConnector {
     }
     if (path.includes('/governance/proposals')) {
       return { ...base, proposals: [] };
+    }
+    if (path.includes('/emission/status')) {
+      return { ...base, estado: null, avisos: [] };
     }
     return base;
   }

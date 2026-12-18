@@ -1,0 +1,28 @@
+# BeZhas Q-Trust
+
+> Diagnóstico de preparación poscuántica para empresas (Q-Readiness, disponible hoy) y hoja de ruta hacia una capa de confianza con sellado, documentos, identidades y activos digitales en la era cuántica (en desarrollo). La ofrece BeZhas, empresa tecnológica con sede en Algeciras (España).
+
+Datos clave:
+- Estándares NIST: firma ML-DSA-65 (FIPS 204) implementada en la API y por activar; FIPS 203 (ML-KEM) y FIPS 205 (SLH-DSA) están en la hoja de ruta. El modo híbrido con algoritmos clásicos es un principio de diseño. Sin algoritmos propios.
+- Siete capas del diseño: Q1 transporte (previsto), Q2 API y avisos (ML-DSA-65 implementada, por activar), Q3 datos guardados (previsto), Q4 identidad (previsto), Q5 sellado a largo plazo (previsto), Q6 cuentas en cadena (previsto), Q7 gobierno criptográfico (previsto).
+- Contrato BEZ-Coin en Polygon (chainId 137): 0xEcBa873B534C54DE2B62acDE232ADCa4369f11A8. Token de utilidad; no es una inversión.
+- Las fechas de la hoja de ruta son objetivos, no compromisos.
+
+## Páginas
+- [Inicio y productos](index.html): problema, test de exposición, capas, productos y precios orientativos.
+- [Hoja de ruta](index.html#hoja): estado de cada hito (investigación, especificación, desarrollo, pruebas, producción).
+- [Seguridad y transparencia](index.html#seguridad): principios, divulgación responsable y uso de las aportaciones.
+- [Apoya Q-Trust](index.html#apoya): crowdfunding para la organización Q-Trust, en fase de constitución en Dubái, con destino del dinero y créditos de uso; no es una inversión.
+- [Aviso legal y privacidad](legal.html)
+
+## Contacto
+- Correo: yoelceo@bezhas.com
+- Telegram: https://t.me/BeZhas
+- LinkedIn: https://www.linkedin.com/company/bezhas/
+
+## English
+> Post-quantum readiness assessment for companies (Q-Readiness, available today) and roadmap towards a trust layer for sealing, documents, identities and digital assets in the quantum era (in development). Offered by BeZhas, a technology company based in Algeciras, Spain.
+
+- NIST standards: ML-DSA-65 (FIPS 204) signature built into the API and not yet enabled; FIPS 203 (ML-KEM) and FIPS 205 (SLH-DSA) are on the roadmap. Hybrid mode with classical algorithms is a design principle. No home-made algorithms.
+- BEZ-Coin is a utility token on Polygon (0xEcBa873B534C54DE2B62acDE232ADCa4369f11A8), not an investment. Roadmap dates are targets, not commitments.
+- [Home and products](index-en.html) · [Roadmap](index-en.html#hoja) · [Security and transparency](index-en.html#seguridad) · [Support Q-Trust: crowdfunding for the organisation being incorporated in Dubai](index-en.html#apoya) · [Legal notice and privacy](legal-en.html)

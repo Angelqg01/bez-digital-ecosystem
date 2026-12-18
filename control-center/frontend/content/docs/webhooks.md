@@ -32,7 +32,9 @@ Cada entrega es un `POST` con el evento en el cuerpo y estas cabeceras:
 
 | Cabecera | Contenido |
 |---|---|
-| `X-BeZhas-Signature` | `sha256=<hex(HMAC-SHA256(secret, cuerpo_en_bruto))>` |
+| `X-BeZhas-Timestamp` | Segundos Unix del envío |
+| `X-BeZhas-Signature-V2` | `v1=<hex(HMAC-SHA256(secret, timestamp + "." + cuerpo_en_bruto))>` |
+| `X-BeZhas-Signature` | `sha256=<hex(HMAC-SHA256(secret, cuerpo_en_bruto))>` (heredada; sin marca de tiempo) |
 | `X-BeZhas-Event` | Nombre del evento, p. ej. `payment.settled` |
 | `X-BeZhas-Delivery` | Identificador de la entrega. Úsalo para ignorar duplicados. |
 
@@ -40,18 +42,26 @@ Responde con un código `2xx` en menos de 10 segundos. Cualquier otra respuesta,
 
 ## Verificar la firma
 
-Calcula el HMAC sobre el **cuerpo en bruto**, tal como llega, antes de parsear el JSON. Si lo parseas y lo vuelves a serializar, el orden o los espacios pueden cambiar y la firma no coincidirá.
+Verifica `X-BeZhas-Signature-V2`: firma la hora del envío además del cuerpo, así que una entrega
+capturada no sirve pasados unos minutos. Calcula el HMAC sobre el **cuerpo en bruto**, tal como llega,
+antes de parsear el JSON. Si lo parseas y lo vuelves a serializar, el orden o los espacios pueden
+cambiar y la firma no coincidirá.
 
 ```js
 const crypto = require('crypto');
 
-function firmaValida(secret, rawBody, cabecera) {
-    const esperada = 'sha256=' + crypto.createHmac('sha256', secret).update(rawBody).digest('hex');
+function firmaValida(secret, rawBody, timestamp, cabeceraV2, toleranciaSeg = 300) {
+    if (!/^\d+$/.test(String(timestamp || ''))) return false;
+    if (Math.abs(Date.now() / 1000 - Number(timestamp)) > toleranciaSeg) return false; // reenvío antiguo
+    const esperada = 'v1=' + crypto.createHmac('sha256', secret).update(`${timestamp}.${rawBody}`).digest('hex');
     const a = Buffer.from(esperada);
-    const b = Buffer.from(String(cabecera || ''));
+    const b = Buffer.from(String(cabeceraV2 || ''));
     return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 ```
+
+Además, guarda los `X-BeZhas-Delivery` ya procesados y descarta los repetidos. La cabecera heredada
+`X-BeZhas-Signature` se retirará cuando el SDK verifique la V2.
 
 Usa siempre una comparación en tiempo constante (`timingSafeEqual`). Una comparación normal de cadenas permite adivinar la firma midiendo el tiempo de respuesta.
 

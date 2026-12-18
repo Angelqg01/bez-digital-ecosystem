@@ -196,14 +196,13 @@ FiatOrderSchema.statics.generateReferenceCode = function (walletAddress) {
 };
 
 // Pre-save hook to add to status history
-FiatOrderSchema.pre('save', function (next) {
+FiatOrderSchema.pre('save', function () {
     if (this.isModified('status') && !this.isNew) {
         this.statusHistory.push({
             status: this.status,
             timestamp: new Date()
         });
     }
-    next();
 });
 
 module.exports = mongoose.model('FiatOrder', FiatOrderSchema);

@@ -4,7 +4,7 @@ on:
   push:
     branches: [main, develop]
   pull_request:
-    branches: [main, develop]
+    branches: [main, develop, 'release/**']
   schedule:
     # Run security audit every day at 2 AM UTC
     - cron: "0 2 * * *"
@@ -45,6 +45,11 @@ jobs:
             path: api
           - name: frontend
             path: control-center/frontend
+          # El Hub es el código con más superficie y no pasaba por ninguna
+          # auditoría: sus workflows propios están en App-nativas/Bezhas-Hub/.github,
+          # donde GitHub no los ejecuta.
+          - name: hub
+            path: App-nativas/Bezhas-Hub
 
     steps:
       - name: Checkout Code
@@ -71,7 +76,7 @@ jobs:
 
       - name: Install Dependencies
         working-directory: ./${{ matrix.path }}
-        run: pnpm install --frozen-lockfile --audit=false --ignore-scripts
+        run: pnpm install --frozen-lockfile --ignore-scripts
 
       - name: Run NPM Audit (JSON Report)
         id: npm-audit

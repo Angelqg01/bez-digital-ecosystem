@@ -58,7 +58,11 @@ const EnergyWallet = () => {
 
           <form onSubmit={credit} style={{ display: 'grid', gap: 8, marginTop: 28 }}>
             <p style={{ fontSize: 12, fontWeight: 700 }}>Acreditar una compra de BZHS</p>
-            <p style={{ fontSize: 11, color: 'var(--bez-text-muted)' }}>Paga desde tu wallet y pega aquí el hash: el servidor lo verifica on-chain antes de acreditar.</p>
+            <p style={{ fontSize: 11, color: 'var(--bez-text-muted)' }}>
+              {stats.payment?.treasury
+                ? <>Envía el BEZ desde tu wallet, en Polygon, a <code style={{ wordBreak: 'break-all' }}>{stats.payment.treasury}</code> y pega aquí el hash: el servidor comprueba pagador, destino e importe antes de acreditar.</>
+                : 'La compra de créditos no está disponible todavía.'}
+            </p>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <input aria-label="Cantidad de BZHS" type="number" min="1" required value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="Cantidad" style={{ ...inp, width: 110 }} />
               <input aria-label="Hash de la transacción" required value={txHash} onChange={(e) => setTxHash(e.target.value)} placeholder="0x… hash de la transacción" style={{ ...inp, flex: 1, minWidth: 200 }} />

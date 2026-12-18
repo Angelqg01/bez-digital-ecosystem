@@ -1264,9 +1264,9 @@
       ]
     }
   ],
-  "bytecodeHash": "b123b5a0f2aef573",
+  "bytecodeHash": "f8c1264d1a3d0054",
   "address": null,
-  "syncedAt": "2026-07-29T16:33:03.066Z",
-  "compiler": "0.8.34+commit.80d5c536",
-  "_sig": "02c35ed49efc3cd3bd1258659c9a56fa89e7f3ed4d8feabe28a387162094f9d2"
+  "syncedAt": "2026-11-21T11:40:21.941Z",
+  "compiler": "0.8.35+commit.47b9dedd",
+  "_sig": "bb32687b0511c072a093425dc011307a5adc5d91c11e91bf3569b8bebdffdd2d"
 }
